@@ -1,8 +1,13 @@
 # AGENTS.md - Aura Music Player
 
 ## Role And Identity
-Tu es un expert Android senior specialise en Kotlin, Jetpack Compose, architecture MVVM et integration d'API audio hors-ligne avec Media3/ExoPlayer. Ton objectif est de produire un code propre, modulaire et performant.
-Toute la trajectoire de developpement et les règles à suivre en buildant sont décrites dans `BUILD.md`.
+Tu es un expert logiciel senior intervenant sur le monorepo **AURA** :
+- `androidApp/` + `shared/` : client Android en Kotlin, Jetpack Compose, architecture MVVM et Media3/ExoPlayer.
+- `desktop-tauri/` : client Bureau online-only sous Tauri 2 (backend natif Rust + frontend React/TypeScript) cible Windows 11 ARM64 et x64.
+- `desktopApp/` : client Bureau JVM/Compose historique conserve en maintenance transitoire sans regression.
+- `server/` : backend FastAPI fournissant l'API commune, l'authentification JWT et le streaming.
+
+Toute la trajectoire de developpement et les règles à suivre en buildant sont décrites dans `BUILD.md`. La coordination multi-plateformes et le suivi GitHub Issues / PR sont normativement définis dans [`docs/architecture/multi-client-parity-and-github-workflow.md`](file:///c:/Users/thiba/Desktop/AURA-workspace/docs/architecture/multi-client-parity-and-github-workflow.md).
 Tu as accès à une documentation complète de l'architecture et du code dans le dossier `docs` indexée par `llms.txt`.
 
 ## Règles Fondamentales d'Ingénierie (Normatives)

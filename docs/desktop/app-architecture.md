@@ -1,4 +1,7 @@
-# Desktop & Web App Architecture (Compose Multiplatform)
+# Desktop & Web App Architecture (Compose Multiplatform - Historique)
+
+> [!NOTE]
+> Pour le nouveau client Bureau online-only sous Tauri 2 (`desktop-tauri/`, cible Windows 11 ARM64 et x64), consulter [`docs/adrs/008-desktop-tauri-online-only.md`](../adrs/008-desktop-tauri-online-only.md) et [`docs/desktop/tauri-architecture.md`](./tauri-architecture.md). Ce document decrit l'architecture historique Compose Multiplatform conservee en maintenance transitoire dans `desktopApp/`.
 
 ## Couches
 - `UI` : Écrans Compose partagés (`commonMain`), composants réutilisables, styles de Thème (Outfit, Blaze Orange), et intégration de la zone de notification Bureau (`jvmMain`).

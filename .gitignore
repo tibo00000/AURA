@@ -58,6 +58,10 @@ Thumbs.db
 # Node / Web
 kotlin-js-store/
 node_modules/
+desktop-tauri/dist/
+desktop-tauri/src-tauri/target/
+desktop-tauri/.cargo/
+desktop-tauri/src-tauri/gen/schemas/
 
 # Generated build config containing local secrets/IPs
 shared/src/commonMain/kotlin/com/aura/music/data/network/BuildConfig.kt

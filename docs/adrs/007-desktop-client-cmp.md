@@ -1,7 +1,7 @@
 # ADR 007 - Compose Multiplatform Desktop and Web Client
 
 ## Statut
-Accepte
+Remplace progressivement par ADR 008 pour le client Bureau (maintenance transitoire de `desktopApp/` sans nouvelle evolution majeure)
 
 ## Contexte
 AURA doit étendre ses capacités en proposant un client Bureau (Windows/macOS/Linux) et un client Web. Le profil des utilisateurs comprend des joueurs de jeux vidéo exigeants, ce qui impose des contraintes strictes sur la consommation de ressources en arrière-plan (CPU/GPU/RAM) pour éviter toute baisse de framerate ou saccade audio. De plus, pour des raisons de maintenance, le projet vise une réutilisation maximale du code UI et de la logique métier.

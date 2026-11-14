@@ -1,0 +1,35 @@
+name: Bug Report
+description: Signaler un dysfonctionnement sur Backend, Android ou Desktop Tauri
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Composant touche
+      options:
+        - Desktop Tauri (Windows ARM64)
+        - Desktop Tauri (Windows x64)
+        - Android
+        - Backend FastAPI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Comportement observe vs attendu
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Etapes de reproduction et environnement
+      description: Version applicative, etat reseau, architecture CPU, journaux expurges de tout secret/JWT.
+    validations:
+      required: true
+  - type: checkboxes
+    id: cross_client
+    attributes:
+      label: Verification inter-clients
+      options:
+        - label: Le bug affecte egalement l'autre client ou l'API partagee

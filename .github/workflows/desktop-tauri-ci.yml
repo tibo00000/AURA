@@ -1,0 +1,130 @@
+name: AURA Desktop Tauri CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+    paths:
+      - "desktop-tauri/**"
+      - ".github/workflows/desktop-tauri-ci.yml"
+  pull_request:
+    paths:
+      - "desktop-tauri/**"
+      - ".github/workflows/desktop-tauri-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  frontend-checks:
+    name: Frontend TypeScript, Vite & Vitest
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest unit tests
+        run: npm test
+
+      - name: Typecheck & build frontend bundle
+        run: npm run build
+
+  build-windows-arm64:
+    name: Build & Test Windows ARM64 (NSIS)
+    needs: frontend-checks
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        working-directory: desktop-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - name: Install Rust toolchain (aarch64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run Rust unit & mock HTTP tests (ARM64)
+        working-directory: desktop-tauri/src-tauri
+        run: cargo test --target aarch64-pc-windows-msvc
+
+      - name: Build Tauri NSIS installer (Windows ARM64)
+        run: npx tauri build --target aarch64-pc-windows-msvc --bundles nsis
+
+      - name: Upload Windows ARM64 NSIS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-desktop-windows-arm64-nsis
+          path: |
+            desktop-tauri/src-tauri/target/aarch64-pc-windows-msvc/release/bundle/nsis/*.exe
+            desktop-tauri/src-tauri/target/aarch64-pc-windows-msvc/release/aura-desktop-tauri.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  build-windows-x64:
+    name: Build & Test Windows x64 (NSIS)
+    needs: frontend-checks
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - name: Install Rust toolchain (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run Rust unit & mock HTTP tests (x64)
+        working-directory: desktop-tauri/src-tauri
+        run: cargo test --target x86_64-pc-windows-msvc
+
+      - name: Build Tauri NSIS installer (Windows x64)
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Upload Windows x64 NSIS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-desktop-windows-x64-nsis
+          path: |
+            desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/aura-desktop-tauri.exe
+          if-no-files-found: error
+          retention-days: 14

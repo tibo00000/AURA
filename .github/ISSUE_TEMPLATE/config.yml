@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Architecture & Documentation AURA
+    url: https://github.com/tibo00000/AURA/blob/main/docs/architecture/multi-client-parity-and-github-workflow.md
+    about: Regles de parite multi-clients et repartition Issues / BUILD.md / docs

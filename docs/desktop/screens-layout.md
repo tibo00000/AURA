@@ -1,5 +1,8 @@
 # Desktop Layout Specification - AURA
 
+> [!NOTE]
+> Ces principes visuels a 3 volets (Sidebar, Contenu central, File d'attente, Barre de lecture inferieure, palette sombre `DeepBlack`/`OffBlack`/`BlazeOrange`) inspirent egalement le client Bureau Tauri 2 (`desktop-tauri/`), sans les panneaux de bibliotheque locale ni de synchronisation de fichiers disque (voir [`docs/desktop/tauri-architecture.md`](./tauri-architecture.md)).
+
 This document defines the layout architecture and visual design system of the AURA Desktop application.
 
 ## Layout Structure

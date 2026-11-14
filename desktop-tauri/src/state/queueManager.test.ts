@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildQueueFromContext,
+  cycleRepeatMode,
+  enqueueLast,
+  enqueueNext,
+  getActiveItem,
+  jumpToInternalId,
+  moveNext,
+  movePrevious,
+  moveQueueItemByInternalId,
+  removeByInternalId,
+  toggleShuffle,
+} from "./queueManager";
+import type { CloudTrack } from "../types";
+
+function makeTrack(id: string, title = `Track ${id}`): CloudTrack {
+  return {
+    id,
+    title,
+    artist_name: "AURA Artist",
+    album_title: "AURA Album",
+    duration_ms: 180_000,
+    size_bytes: 1024,
+    mime_type: "audio/mpeg",
+    cover_uri: null,
+    artist_id: null,
+    album_id: null,
+    updated_at: null,
+    is_liked: false,
+  };
+}
+
+function deterministicRng(): () => number {
+  let seed = 42;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+}
+
+describe("QueueManager invariants (Rule 4)", () => {
+  const sampleTracks = [
+    makeTrack("t1"),
+    makeTrack("t2"),
+    makeTrack("t3"),
+    makeTrack("t4"),
+  ];
+
+  it("anchors active track strictly at index 0 when shuffle is enabled", () => {
+    const state = buildQueueFromContext(
+      sampleTracks,
+      2,
+      "LIBRARY",
+      null,
+      true,
+      "NONE",
+      deterministicRng(),
+    );
+
+    expect(state.items).toHaveLength(4);
+    expect(state.items[0].track.id).toBe("t3");
+    expect(state.currentInternalId).toBe(state.items[0].internalId);
+    const restIds = state.items.slice(1).map((i) => i.track.id).sort();
+    expect(restIds).toEqual(["t1", "t2", "t4"]);
+  });
+
+  it("preserves active track across shuffle toggles and restores canonical order", () => {
+    const initial = buildQueueFromContext(
+      sampleTracks,
+      1,
+      "LIBRARY",
+      null,
+      false,
+      "NONE",
+      deterministicRng(),
+    );
+    expect(getActiveItem(initial)?.track.id).toBe("t2");
+
+    const shuffled = toggleShuffle(initial, deterministicRng());
+    expect(shuffled.shuffleEnabled).toBe(true);
+    expect(shuffled.items[0].track.id).toBe("t2");
+
+    const unshuffled = toggleShuffle(shuffled, deterministicRng());
+    expect(unshuffled.shuffleEnabled).toBe(false);
+    expect(unshuffled.items.map((i) => i.track.id)).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(getActiveItem(unshuffled)?.track.id).toBe("t2");
+  });
+
+  it("jumps to queue item without reshuffling", () => {
+    const shuffled = buildQueueFromContext(
+      sampleTracks,
+      0,
+      "LIBRARY",
+      null,
+      true,
+      "NONE",
+      deterministicRng(),
+    );
+    const orderBefore = shuffled.items.map((i) => i.internalId);
+    const jumped = jumpToInternalId(shuffled, shuffled.items[2].internalId);
+    expect(jumped.items.map((i) => i.internalId)).toEqual(orderBefore);
+    expect(getActiveItem(jumped)?.internalId).toBe(shuffled.items[2].internalId);
+  });
+
+  it("handles enqueueNext vs enqueueLast and removal/reorder by stable internalId", () => {
+    let q = buildQueueFromContext([sampleTracks[0], sampleTracks[1]], 0, "LIBRARY", null, false, "NONE");
+    q = enqueueNext(q, sampleTracks[2]);
+    expect(q.items.map((i) => i.track.id)).toEqual(["t1", "t3", "t2"]);
+
+    q = enqueueLast(q, sampleTracks[3]);
+    expect(q.items.map((i) => i.track.id)).toEqual(["t1", "t3", "t2", "t4"]);
+
+    const idToMove = q.items[3].internalId;
+    const idTarget = q.items[1].internalId;
+    q = moveQueueItemByInternalId(q, idToMove, idTarget);
+    expect(q.items.map((i) => i.track.id)).toEqual(["t1", "t4", "t3", "t2"]);
+
+    q = removeByInternalId(q, q.items[0].internalId);
+    expect(getActiveItem(q)?.track.id).toBe("t4");
+  });
+
+  it("respects repeat NONE / ALL / ONE and 3-second rewind threshold", () => {
+    let q = buildQueueFromContext([sampleTracks[0], sampleTracks[1]], 1, "LIBRARY", null, false, "NONE");
+    expect(moveNext(q, true).reachedEnd).toBe(true);
+
+    q = cycleRepeatMode(q); // ALL
+    expect(q.repeatMode).toBe("ALL");
+    const wrapped = moveNext(q, true);
+    expect(wrapped.reachedEnd).toBe(false);
+    expect(getActiveItem(wrapped.state)?.track.id).toBe("t1");
+
+    q = cycleRepeatMode(q); // ONE
+    const repeated = moveNext(q, true);
+    expect(repeated.restartCurrent).toBe(true);
+
+    const prevRestart = movePrevious(q, 5000);
+    expect(prevRestart.restartCurrent).toBe(true);
+    const prevBack = movePrevious(q, 1000);
+    expect(getActiveItem(prevBack.state)?.track.id).toBe("t1");
+  });
+});

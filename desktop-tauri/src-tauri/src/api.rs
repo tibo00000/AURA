@@ -1,0 +1,1004 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Instant;
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
+use reqwest::{redirect::Policy, Client, Method, StatusCode};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, RwLock};
+
+use crate::models::{
+    AuraUiError, CloudTrack, DesktopPreferences, ErrorKind, HealthStatus, LibraryBootstrap,
+    LikeRecord, PlaybackSnapshot, Playlist, ResponseEnvelope, SearchResponseData, SessionStatus,
+    SyncFilesResponse,
+};
+use crate::security::{
+    account_scope_hash, epoch_now_s, redact_secrets, resolve_runtime_config, to_session_status,
+    ResolvedRuntimeConfig, SecureVaultStore, StoredSession, VaultData,
+};
+
+#[derive(Debug, Deserialize)]
+struct SupabaseUserPayload {
+    id: Option<String>,
+    email: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SupabaseTokenResponse {
+    access_token: Option<String>,
+    refresh_token: Option<String>,
+    expires_in: Option<u64>,
+    user: Option<SupabaseUserPayload>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HealthDataPayload {
+    status: Option<String>,
+    service: Option<String>,
+    time: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct EmptyLikeBody {}
+
+pub struct AuraApiClient {
+    http: Client,
+    stream_http: Client,
+    vault_store: SecureVaultStore,
+    vault_lock: Mutex<()>,
+    refresh_lock: Mutex<()>,
+    last_auth_reason: RwLock<Option<String>>,
+}
+
+impl AuraApiClient {
+    pub fn new(vault_store: SecureVaultStore) -> Result<Self, AuraUiError> {
+        let http = Client::builder()
+            .redirect(Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
+            .map_err(|e| {
+                AuraUiError::new(
+                    ErrorKind::Unknown,
+                    "http_init_failed",
+                    format!("Impossible d'initialiser le client HTTP : {e}"),
+                    false,
+                )
+            })?;
+
+        let stream_http = Client::builder()
+            .redirect(Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(180))
+            .build()
+            .map_err(|e| {
+                AuraUiError::new(
+                    ErrorKind::Unknown,
+                    "stream_http_init_failed",
+                    format!("Impossible d'initialiser le client de streaming : {e}"),
+                    false,
+                )
+            })?;
+
+        Ok(Self {
+            http,
+            stream_http,
+            vault_store,
+            vault_lock: Mutex::new(()),
+            refresh_lock: Mutex::new(()),
+            last_auth_reason: RwLock::new(None),
+        })
+    }
+
+    pub async fn read_vault(&self) -> Result<VaultData, AuraUiError> {
+        let _guard = self.vault_lock.lock().await;
+        self.vault_store.load()
+    }
+
+    pub async fn resolved_config(&self) -> Result<ResolvedRuntimeConfig, AuraUiError> {
+        let vault = self.read_vault().await?;
+        Ok(resolve_runtime_config(&vault))
+    }
+
+    pub async fn save_config(
+        &self,
+        api_base_url: String,
+        supabase_url: String,
+        supabase_anon_key: Option<String>,
+    ) -> Result<ResolvedRuntimeConfig, AuraUiError> {
+        let _guard = self.vault_lock.lock().await;
+        let mut vault = self.vault_store.load()?;
+        vault.api_base_url = Some(api_base_url);
+        vault.supabase_url = Some(supabase_url);
+        if let Some(key) = supabase_anon_key {
+            let trimmed = key.trim().to_string();
+            if !trimmed.is_empty() {
+                vault.supabase_anon_key = Some(trimmed);
+            }
+        }
+        self.vault_store.save(&vault)?;
+        Ok(resolve_runtime_config(&vault))
+    }
+
+    pub async fn get_preferences(&self) -> Result<DesktopPreferences, AuraUiError> {
+        let vault = self.read_vault().await?;
+        Ok(vault.preferences.unwrap_or_default())
+    }
+
+    pub async fn save_preferences(&self, prefs: DesktopPreferences) -> Result<DesktopPreferences, AuraUiError> {
+        let clamped = DesktopPreferences {
+            volume: prefs.volume.clamp(0.0, 1.0),
+            muted: prefs.muted,
+        };
+        let _guard = self.vault_lock.lock().await;
+        let mut vault = self.vault_store.load()?;
+        vault.preferences = Some(clamped.clone());
+        self.vault_store.save(&vault)?;
+        Ok(clamped)
+    }
+
+    pub async fn current_account_scope(&self) -> Result<Option<(String, String)>, AuraUiError> {
+        let vault = self.read_vault().await?;
+        let cfg = resolve_runtime_config(&vault);
+        match vault.session {
+            Some(ref s) if !s.user_id.is_empty() && !cfg.api_base_url.is_empty() => {
+                Ok(Some((
+                    account_scope_hash(&cfg.api_base_url, &s.user_id),
+                    cfg.api_base_url,
+                )))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub async fn session_status(&self) -> Result<SessionStatus, AuraUiError> {
+        let vault = self.read_vault().await?;
+        let reason = self.last_auth_reason.read().await.clone();
+        Ok(to_session_status(vault.session.as_ref(), reason))
+    }
+
+    pub async fn check_health(&self) -> Result<HealthStatus, AuraUiError> {
+        let cfg = self.resolved_config().await?;
+        if cfg.api_base_url.is_empty() {
+            return Ok(HealthStatus {
+                ok: false,
+                service: "aura-api".to_string(),
+                server_time: None,
+                latency_ms: 0,
+                message: "URL backend non configuree. Renseignez l'adresse du serveur dans Parametres.".to_string(),
+            });
+        }
+        let url = format!("{}/health", cfg.api_base_url);
+        let started = Instant::now();
+        let resp = self.http.get(&url).send().await;
+        let latency_ms = started.elapsed().as_millis() as u64;
+
+        match resp {
+            Ok(r) => {
+                let status = r.status();
+                let body = r.text().await.unwrap_or_default();
+                if !status.is_success() {
+                    return Ok(HealthStatus {
+                        ok: false,
+                        service: "aura-api".to_string(),
+                        server_time: None,
+                        latency_ms,
+                        message: format!("Serveur joignable mais statut HTTP {status}"),
+                    });
+                }
+                if let Ok(env) = serde_json::from_str::<ResponseEnvelope<HealthDataPayload>>(&body) {
+                    if let Some(data) = env.data {
+                        return Ok(HealthStatus {
+                            ok: data.status.as_deref() == Some("ok"),
+                            service: data.service.unwrap_or_else(|| "aura-api".to_string()),
+                            server_time: data.time,
+                            latency_ms,
+                            message: "Backend AURA operationnel".to_string(),
+                        });
+                    }
+                }
+                Ok(HealthStatus {
+                    ok: true,
+                    service: "aura-api".to_string(),
+                    server_time: None,
+                    latency_ms,
+                    message: "Serveur joignable".to_string(),
+                })
+            }
+            Err(e) => Ok(HealthStatus {
+                ok: false,
+                service: "aura-api".to_string(),
+                server_time: None,
+                latency_ms,
+                message: classify_reqwest_message(&e),
+            }),
+        }
+    }
+
+    pub async fn login_with_password(
+        &self,
+        email: String,
+        password: String,
+    ) -> Result<SessionStatus, AuraUiError> {
+        let email_trimmed = email.trim().to_string();
+        if email_trimmed.is_empty() || password.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "missing_credentials",
+                "Email et mot de passe requis.",
+                false,
+            ));
+        }
+        let cfg = self.resolved_config().await?;
+        if cfg.supabase_url.is_empty() || cfg.supabase_anon_key.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "missing_supabase_config",
+                "Configuration Supabase incomplete (URL ou cle anon manquante).",
+                false,
+            ));
+        }
+
+        let token_url = format!("{}/auth/v1/token?grant_type=password", cfg.supabase_url);
+        let resp = self
+            .http
+            .post(&token_url)
+            .header("apikey", &cfg.supabase_anon_key)
+            .header(CONTENT_TYPE, "application/json")
+            .json(&serde_json::json!({
+                "email": email_trimmed,
+                "password": password,
+            }))
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[&cfg.supabase_anon_key, &password]))?;
+
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let safe_body = redact_secrets(&body, &[&cfg.supabase_anon_key, &password]);
+            let message = extract_supabase_error_message(&safe_body)
+                .unwrap_or_else(|| format!("Echec d'authentification Supabase ({status})."));
+            return Err(AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "supabase_login_failed",
+                message,
+                status.is_server_error(),
+            ));
+        }
+
+        let parsed: SupabaseTokenResponse = serde_json::from_str(&body).map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Unknown,
+                "supabase_parse_failed",
+                format!("Reponse Supabase invalide : {e}"),
+                false,
+            )
+        })?;
+
+        let session = build_stored_session(parsed, Some(email_trimmed))?;
+        {
+            let _guard = self.vault_lock.lock().await;
+            let mut vault = self.vault_store.load()?;
+            vault.session = Some(session.clone());
+            self.vault_store.save(&vault)?;
+        }
+        *self.last_auth_reason.write().await = None;
+        Ok(to_session_status(Some(&session), None))
+    }
+
+    pub async fn logout(&self) -> Result<(), AuraUiError> {
+        let _guard = self.vault_lock.lock().await;
+        let mut vault = self.vault_store.load()?;
+        vault.session = None;
+        self.vault_store.save(&vault)?;
+        *self.last_auth_reason.write().await = None;
+        Ok(())
+    }
+
+    pub async fn bootstrap_library(&self) -> Result<LibraryBootstrap, AuraUiError> {
+        let (files_res, likes_res, playlists_res, snapshot_res, prefs) = tokio::join!(
+            self.api_json::<SyncFilesResponse>(Method::GET, "/me/sync/files", None::<&()>),
+            self.api_json::<Vec<LikeRecord>>(Method::GET, "/me/likes", None::<&()>),
+            self.api_json::<Vec<Playlist>>(Method::GET, "/me/playlists", None::<&()>),
+            self.api_json::<Option<PlaybackSnapshot>>(
+                Method::GET,
+                "/me/playback-snapshot",
+                None::<&()>
+            ),
+            self.get_preferences()
+        );
+
+        let sync_files = files_res?;
+        let likes = likes_res?;
+        let playlists = playlists_res?;
+        let snapshot = snapshot_res.unwrap_or(None);
+
+        let liked_set: HashSet<String> = likes.iter().map(|l| l.track_id.clone()).collect();
+        let liked_track_ids: Vec<String> = likes.into_iter().map(|l| l.track_id).collect();
+
+        let mut tracks: Vec<CloudTrack> = sync_files
+            .items
+            .into_iter()
+            .filter(|item| item.synced)
+            .map(|item| {
+                let is_liked = liked_set.contains(&item.track_id);
+                CloudTrack {
+                    id: item.track_id,
+                    title: non_empty_or(item.title, "Piste sans titre"),
+                    artist_name: non_empty_or(item.artist_name, "Artiste inconnu"),
+                    album_title: non_empty_or(item.album_title, "Album inconnu"),
+                    duration_ms: item.duration_ms.unwrap_or(0),
+                    size_bytes: item.size_bytes,
+                    mime_type: item.mime_type,
+                    cover_uri: item.cover_uri.filter(|s| !s.trim().is_empty()),
+                    artist_id: item.artist_id,
+                    album_id: item.album_id,
+                    updated_at: item.updated_at.or(item.uploaded_at),
+                    is_liked,
+                }
+            })
+            .collect();
+
+        tracks.sort_by(|a, b| {
+            a.artist_name
+                .to_lowercase()
+                .cmp(&b.artist_name.to_lowercase())
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
+
+        Ok(LibraryBootstrap {
+            tracks,
+            playlists,
+            liked_track_ids,
+            snapshot,
+            preferences: prefs.unwrap_or_default(),
+            fetched_at_epoch_s: epoch_now_s(),
+        })
+    }
+
+    pub async fn search_online(&self, query: String) -> Result<SearchResponseData, AuraUiError> {
+        let trimmed = query.trim().to_string();
+        if trimmed.chars().count() < 3 {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "query_too_short",
+                "Saisissez au moins 3 caracteres pour la recherche en ligne.",
+                false,
+            ));
+        }
+        let encoded_url = url::Url::parse_with_params(
+            "https://placeholder.local/search",
+            &[
+                ("q", trimmed.as_str()),
+                ("limit_tracks", "20"),
+                ("limit_artists", "8"),
+                ("limit_albums", "8"),
+            ],
+        )
+        .map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Validation,
+                "invalid_query",
+                format!("Requete invalide : {e}"),
+                false,
+            )
+        })?;
+        let path_with_query = format!(
+            "/search?{}",
+            encoded_url.query().unwrap_or_default()
+        );
+        self.api_json(Method::GET, &path_with_query, None::<&()>).await
+    }
+
+    pub async fn set_track_like(
+        &self,
+        track_id: &str,
+        liked: bool,
+    ) -> Result<LikeRecord, AuraUiError> {
+        let path = format!("/me/tracks/{}/like", url_encode_segment(track_id));
+        if liked {
+            let body = EmptyLikeBody {};
+            self.api_json(Method::PUT, &path, Some(&body)).await
+        } else {
+            self.api_json(Method::DELETE, &path, None::<&()>).await
+        }
+    }
+
+    pub async fn save_playback_snapshot(
+        &self,
+        snapshot: &PlaybackSnapshot,
+    ) -> Result<PlaybackSnapshot, AuraUiError> {
+        self.api_json(Method::PUT, "/me/playback-snapshot", Some(snapshot))
+            .await
+    }
+
+    pub async fn download_authenticated_track(
+        &self,
+        track_id: &str,
+    ) -> Result<(Vec<u8>, Option<String>), AuraUiError> {
+        let (cfg, initial_token) = self.require_auth_context().await?;
+        let url = format!(
+            "{}/me/sync/files/{}",
+            cfg.api_base_url,
+            url_encode_segment(track_id)
+        );
+
+        let resp = self
+            .stream_http
+            .get(&url)
+            .header(AUTHORIZATION, format!("Bearer {initial_token}"))
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[&initial_token]))?;
+
+        let final_resp = if resp.status() == StatusCode::UNAUTHORIZED {
+            let refreshed = self.refresh_session_single_flight(&initial_token).await?;
+            self.stream_http
+                .get(&url)
+                .header(AUTHORIZATION, format!("Bearer {refreshed}"))
+                .send()
+                .await
+                .map_err(|e| map_reqwest_error(&e, &[&refreshed]))?
+        } else {
+            resp
+        };
+
+        let status = final_resp.status();
+        let content_type = final_resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "stream_unauthorized",
+                "Session expiree pour l'acces au flux audio.",
+                false,
+            ));
+        }
+        if status == StatusCode::NOT_FOUND {
+            return Err(AuraUiError::new(
+                ErrorKind::Stream,
+                "track_not_in_cloud",
+                "Ce morceau n'est plus present dans votre bibliotheque Cloud.",
+                false,
+            ));
+        }
+        if !status.is_success() {
+            return Err(AuraUiError::new(
+                ErrorKind::ServerUnavailable,
+                format!("http_{}", status.as_u16()),
+                format!("Le serveur audio a repondu HTTP {status}."),
+                status.is_server_error(),
+            ));
+        }
+
+        let bytes = final_resp.bytes().await.map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Stream,
+                "stream_read_failed",
+                format!("Interruption pendant le telechargement du flux : {e}"),
+                true,
+            )
+        })?;
+
+        Ok((bytes.to_vec(), content_type))
+    }
+
+    async fn api_json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        json_body: Option<&impl Serialize>,
+    ) -> Result<T, AuraUiError> {
+        let (cfg, initial_token) = self.require_auth_context().await?;
+        let url = format!("{}{}", cfg.api_base_url, path);
+
+        let resp = self
+            .send_authorized_json(&method, &url, &initial_token, json_body)
+            .await?;
+
+        let final_resp = if resp.status() == StatusCode::UNAUTHORIZED {
+            let refreshed_token = self.refresh_session_single_flight(&initial_token).await?;
+            self.send_authorized_json(&method, &url, &refreshed_token, json_body)
+                .await?
+        } else {
+            resp
+        };
+
+        let status = final_resp.status();
+        let body = final_resp.text().await.unwrap_or_default();
+
+        if status == StatusCode::UNAUTHORIZED {
+            self.handle_hard_session_expiry("Session expiree : reconnectez-vous.").await;
+            return Err(AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "session_expired",
+                "Votre session a expire. Reconnectez-vous dans Parametres.",
+                false,
+            ));
+        }
+
+        let safe_body = redact_secrets(&body, &[&initial_token]);
+        if !status.is_success() {
+            return Err(parse_http_error(status, &safe_body));
+        }
+
+        let envelope: ResponseEnvelope<T> = serde_json::from_str(&body).map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Unknown,
+                "json_decode_failed",
+                format!("Reponse serveur inattendue ({path}) : {e}"),
+                false,
+            )
+        })?;
+
+        if let Some(err) = envelope.error {
+            return Err(AuraUiError::new(
+                if status.is_server_error() {
+                    ErrorKind::ServerUnavailable
+                } else {
+                    ErrorKind::Unknown
+                },
+                err.code,
+                err.message,
+                err.retryable,
+            ));
+        }
+
+        envelope.data.ok_or_else(|| {
+            AuraUiError::new(
+                ErrorKind::Unknown,
+                "empty_envelope_data",
+                format!("Aucune donnee retournee pour {path}."),
+                false,
+            )
+        })
+    }
+
+    async fn send_authorized_json(
+        &self,
+        method: &Method,
+        url: &str,
+        bearer_token: &str,
+        json_body: Option<&impl Serialize>,
+    ) -> Result<reqwest::Response, AuraUiError> {
+        let mut req = self
+            .http
+            .request(method.clone(), url)
+            .header(AUTHORIZATION, format!("Bearer {bearer_token}"));
+        if let Some(payload) = json_body {
+            req = req.json(payload);
+        }
+        req.send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[bearer_token]))
+    }
+
+    async fn require_auth_context(&self) -> Result<(ResolvedRuntimeConfig, String), AuraUiError> {
+        let vault = self.read_vault().await?;
+        let cfg = resolve_runtime_config(&vault);
+        if cfg.api_base_url.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "missing_api_url",
+                "URL du backend non configuree. Ouvrez Parametres pour la saisir.",
+                false,
+            ));
+        }
+        let session = vault.session.ok_or_else(|| {
+            AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "not_authenticated",
+                "Connectez-vous a votre compte AURA pour acceder a votre bibliotheque Cloud.",
+                false,
+            )
+        })?;
+        if session.access_token.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "empty_token",
+                "Session locale vide. Connectez-vous a nouveau.",
+                false,
+            ));
+        }
+        Ok((cfg, session.access_token))
+    }
+
+    async fn refresh_session_single_flight(&self, failed_token: &str) -> Result<String, AuraUiError> {
+        let _refresh_guard = self.refresh_lock.lock().await;
+        let vault = self.read_vault().await?;
+        let cfg = resolve_runtime_config(&vault);
+        let current_session = vault.session.ok_or_else(|| {
+            AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "session_missing",
+                "Session introuvable. Reconnectez-vous.",
+                false,
+            )
+        })?;
+
+        if !current_session.access_token.is_empty() && current_session.access_token != failed_token {
+            return Ok(current_session.access_token);
+        }
+        if current_session.refresh_token.is_empty()
+            || cfg.supabase_url.is_empty()
+            || cfg.supabase_anon_key.is_empty()
+        {
+            self.handle_hard_session_expiry("Session expiree : rafraichissement impossible.").await;
+            return Err(AuraUiError::new(
+                ErrorKind::Unauthorized,
+                "refresh_unavailable",
+                "Session expiree. Reconnectez-vous dans Parametres.",
+                false,
+            ));
+        }
+
+        let refresh_url = format!("{}/auth/v1/token?grant_type=refresh_token", cfg.supabase_url);
+        let resp = self
+            .http
+            .post(&refresh_url)
+            .header("apikey", &cfg.supabase_anon_key)
+            .header(CONTENT_TYPE, "application/json")
+            .json(&serde_json::json!({
+                "refresh_token": current_session.refresh_token,
+            }))
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[&current_session.refresh_token, &cfg.supabase_anon_key]))?;
+
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            if status == StatusCode::BAD_REQUEST
+                || status == StatusCode::UNAUTHORIZED
+                || status == StatusCode::FORBIDDEN
+            {
+                self.handle_hard_session_expiry("Session expiree : veuillez vous reconnecter.").await;
+                return Err(AuraUiError::new(
+                    ErrorKind::Unauthorized,
+                    "refresh_rejected",
+                    "Votre session a expire ou ete revoquee. Reconnectez-vous.",
+                    false,
+                ));
+            }
+            return Err(AuraUiError::new(
+                ErrorKind::ServerUnavailable,
+                "refresh_temporary_error",
+                format!("Service d'authentification indisponible ({status})."),
+                true,
+            ));
+        }
+
+        let parsed: SupabaseTokenResponse = serde_json::from_str(&body).map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Unknown,
+                "refresh_parse_error",
+                format!("Reponse de renouvellement invalide : {e}"),
+                false,
+            )
+        })?;
+        let new_session = build_stored_session(parsed, current_session.email.clone())?;
+        let new_token = new_session.access_token.clone();
+        {
+            let _vault_guard = self.vault_lock.lock().await;
+            let mut latest_vault = self.vault_store.load()?;
+            latest_vault.session = Some(new_session);
+            self.vault_store.save(&latest_vault)?;
+        }
+        *self.last_auth_reason.write().await = None;
+        Ok(new_token)
+    }
+
+    async fn handle_hard_session_expiry(&self, reason: &str) {
+        {
+            let _guard = self.vault_lock.lock().await;
+            if let Ok(mut vault) = self.vault_store.load() {
+                vault.session = None;
+                let _ = self.vault_store.save(&vault);
+            }
+        }
+        *self.last_auth_reason.write().await = Some(reason.to_string());
+    }
+}
+
+fn build_stored_session(
+    resp: SupabaseTokenResponse,
+    fallback_email: Option<String>,
+) -> Result<StoredSession, AuraUiError> {
+    let access_token = resp.access_token.unwrap_or_default();
+    let refresh_token = resp.refresh_token.unwrap_or_default();
+    if access_token.is_empty() || refresh_token.is_empty() {
+        return Err(AuraUiError::new(
+            ErrorKind::Unauthorized,
+            "incomplete_tokens",
+            "Jetons de session absents dans la reponse d'authentification.",
+            false,
+        ));
+    }
+
+    let jwt_claims = decode_jwt_claims(&access_token);
+    let user_id = resp
+        .user
+        .as_ref()
+        .and_then(|u| u.id.clone())
+        .or_else(|| jwt_claims.as_ref().and_then(|c| c.sub.clone()))
+        .unwrap_or_default();
+
+    if user_id.is_empty() {
+        return Err(AuraUiError::new(
+            ErrorKind::Unauthorized,
+            "missing_user_id",
+            "Identifiant utilisateur introuvable dans le jeton.",
+            false,
+        ));
+    }
+
+    let email = resp
+        .user
+        .and_then(|u| u.email)
+        .or_else(|| jwt_claims.as_ref().and_then(|c| c.email.clone()))
+        .or(fallback_email);
+
+    let expires_at_epoch_s = jwt_claims
+        .and_then(|c| c.exp)
+        .or_else(|| resp.expires_in.map(|sec| epoch_now_s().saturating_add(sec)));
+
+    Ok(StoredSession {
+        access_token,
+        refresh_token,
+        user_id,
+        email,
+        expires_at_epoch_s,
+    })
+}
+
+#[derive(Deserialize)]
+struct JwtClaims {
+    sub: Option<String>,
+    email: Option<String>,
+    exp: Option<u64>,
+}
+
+fn decode_jwt_claims(token: &str) -> Option<JwtClaims> {
+    let payload_b64 = token.split('.').nth(1)?;
+    let decoded = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
+    serde_json::from_slice::<JwtClaims>(&decoded).ok()
+}
+
+fn non_empty_or(val: Option<String>, fallback: &str) -> String {
+    match val {
+        Some(s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => fallback.to_string(),
+    }
+}
+
+fn url_encode_segment(raw: &str) -> String {
+    url::form_urlencoded::byte_serialize(raw.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
+}
+
+fn extract_supabase_error_message(body: &str) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(body).ok()?;
+    for key in ["error_description", "msg", "message", "error"] {
+        if let Some(s) = val.get(key).and_then(|v| v.as_str()) {
+            if !s.trim().is_empty() {
+                return Some(s.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn parse_http_error(status: StatusCode, safe_body: &str) -> AuraUiError {
+    if let Ok(env) = serde_json::from_str::<ResponseEnvelope<serde_json::Value>>(safe_body) {
+        if let Some(err) = env.error {
+            let kind = if status == StatusCode::UNAUTHORIZED {
+                ErrorKind::Unauthorized
+            } else if status.is_server_error() {
+                ErrorKind::ServerUnavailable
+            } else {
+                ErrorKind::Unknown
+            };
+            return AuraUiError::new(kind, err.code, err.message, err.retryable);
+        }
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(safe_body) {
+        if let Some(detail) = val.get("detail").and_then(|v| v.as_str()) {
+            return AuraUiError::new(
+                if status.is_server_error() {
+                    ErrorKind::ServerUnavailable
+                } else {
+                    ErrorKind::Unknown
+                },
+                format!("http_{}", status.as_u16()),
+                detail.to_string(),
+                status.is_server_error(),
+            );
+        }
+    }
+    AuraUiError::new(
+        if status.is_server_error() {
+            ErrorKind::ServerUnavailable
+        } else {
+            ErrorKind::Unknown
+        },
+        format!("http_{}", status.as_u16()),
+        format!("Erreur serveur HTTP {status}"),
+        status.is_server_error(),
+    )
+}
+
+fn classify_reqwest_message(err: &reqwest::Error) -> String {
+    if err.is_timeout() {
+        "Le serveur AURA met trop de temps a repondre (delai depasse).".to_string()
+    } else if err.is_connect() {
+        "Impossible de joindre le serveur AURA. Verifiez votre connexion reseau ou l'URL backend."
+            .to_string()
+    } else {
+        "Erreur reseau lors de la communication avec le serveur AURA.".to_string()
+    }
+}
+
+fn map_reqwest_error(err: &reqwest::Error, secrets: &[&str]) -> AuraUiError {
+    let raw = err.to_string();
+    let _safe = redact_secrets(&raw, secrets);
+    let kind = if err.is_connect() {
+        ErrorKind::Offline
+    } else if err.is_timeout() {
+        ErrorKind::ServerUnavailable
+    } else {
+        ErrorKind::ServerUnavailable
+    };
+    AuraUiError::new(kind, "network_unavailable", classify_reqwest_message(err), true)
+}
+
+pub type SharedApiClient = Arc<AuraApiClient>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn spawn_mock_server(handler: fn(String) -> String) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            for _ in 0..8 {
+                if let Ok((mut socket, _)) = listener.accept().await {
+                    let mut buf = vec![0u8; 8192];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let resp = handler(req);
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+        (format!("http://127.0.0.1:{}", addr.port()), handle)
+    }
+
+    #[tokio::test]
+    async fn refresh_token_retries_401_and_loads_cloud_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+
+        let (base_url, _server) = spawn_mock_server(|req| {
+            let first_line = req.lines().next().unwrap_or("");
+            if first_line.starts_with("POST /auth/v1/token?grant_type=refresh_token") {
+                let body = serde_json::json!({
+                    "access_token": "fresh.jwt.token",
+                    "refresh_token": "fresh-refresh-token",
+                    "expires_in": 3600,
+                    "user": { "id": "user-1", "email": "user@aura.test" }
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/sync/files") {
+                if req.contains("Bearer expired.jwt.token") {
+                    let body = r#"{"detail":"Token expired"}"#;
+                    format!(
+                        "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    let body = serde_json::json!({
+                        "data": {
+                            "items": [{
+                                "track_id": "t-1",
+                                "synced": true,
+                                "size_bytes": 1024,
+                                "mime_type": "audio/mpeg",
+                                "title": "Midnight Pulse",
+                                "artist_name": "AURA Artist",
+                                "album_title": "Test Album",
+                                "duration_ms": 180000
+                            }]
+                        },
+                        "error": null
+                    })
+                    .to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                }
+            } else if first_line.starts_with("GET /me/likes") || first_line.starts_with("GET /me/playlists") {
+                let body = r#"{"data":[],"error":null}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/playback-snapshot") {
+                let body = r#"{"data":null,"error":null}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+        })
+        .await;
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url.clone()),
+                supabase_anon_key: Some("anon-key-test".to_string()),
+                session: Some(StoredSession {
+                    access_token: "expired.jwt.token".to_string(),
+                    refresh_token: "old-refresh-token".to_string(),
+                    user_id: "user-1".to_string(),
+                    email: Some("user@aura.test".to_string()),
+                    expires_at_epoch_s: Some(100),
+                }),
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store.clone()).unwrap();
+        let library = client.bootstrap_library().await.unwrap();
+        assert_eq!(library.tracks.len(), 1);
+        assert_eq!(library.tracks[0].title, "Midnight Pulse");
+
+        let persisted = store.load().unwrap().session.unwrap();
+        assert_eq!(persisted.access_token, "fresh.jwt.token");
+    }
+
+    #[tokio::test]
+    async fn health_check_reports_unavailable_explicitly_when_connection_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(format!("http://127.0.0.1:{dead_port}")),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        let health = client.check_health().await.unwrap();
+        assert!(!health.ok);
+        assert!(!health.message.is_empty());
+    }
+}

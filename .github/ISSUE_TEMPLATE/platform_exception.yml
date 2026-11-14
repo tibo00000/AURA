@@ -1,0 +1,27 @@
+name: Platform Exception
+description: Documenter une fonctionnalite ou exemption volontairement specifique a une seule plateforme
+title: "[Platform Exception] "
+labels: ["platform-exception"]
+body:
+  - type: dropdown
+    id: target_platform
+    attributes:
+      label: Plateforme concernee
+      options:
+        - platform-only:desktop
+        - platform-only:android
+        - platform-only:backend
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Justification technique ou produit
+      description: Pourquoi cette capacite ne doit-elle pas etre portee sur les autres clients (ex. offline-only vs online-only, integration OS) ?
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: References (ADR / Issue parente)
+      description: Exemple - ADR 008, Issue #...

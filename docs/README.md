@@ -20,7 +20,9 @@ Ce dossier contient la source de verite documentaire du projet AURA.
 7. `docs/adrs/005-mcp-bridge.md`
 8. `docs/adrs/006-online-search-backend-only.md`
 9. `docs/adrs/007-desktop-client-cmp.md`
-10. `docs/architecture/engineering-rules.md`
+10. `docs/adrs/008-desktop-tauri-online-only.md`
+11. `docs/architecture/engineering-rules.md`
+12. `docs/architecture/multi-client-parity-and-github-workflow.md`
 11. `docs/documentation/style-guide.md`
 12. `docs/product/vision.md`
 13. `docs/product/navigation.md`
@@ -64,8 +66,10 @@ Ce dossier contient la source de verite documentaire du projet AURA.
 50. `docs/android/screens/settings.md`
 51. `docs/android/screens/cloud-sync.md`
 52. `docs/android/screens/cloud-sync-layout.md`
-53. `docs/desktop/app-architecture.md`
-54. `docs/server/architecture.md`
+67. `docs/desktop/app-architecture.md`
+    - `docs/desktop/tauri-architecture.md`
+    - `docs/desktop/tauri-install-and-test.md`
+68. `docs/server/architecture.md`
 55. `docs/server/api-contract.md`
 56. `docs/server/sync-conflict-resolution.md`
 57. `docs/server/sync-batch-api.md`

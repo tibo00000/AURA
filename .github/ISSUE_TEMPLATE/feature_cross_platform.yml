@@ -1,0 +1,47 @@
+name: Feature Cross-Platform
+description: Specifier une fonctionnalite utilisateur commune et suivre sa parite Android / Desktop / Backend
+title: "[Feature] "
+labels: ["enhancement", "cross-platform"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Utilisez ce modele pour toute evolution significative pouvant toucher plusieurs clients AURA.
+        Consulter `docs/architecture/multi-client-parity-and-github-workflow.md` pour la matrice de parite.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Specification fonctionnelle commune
+      description: Quel comportement utilisateur doit etre garanti quel que soit l'ecran ?
+    validations:
+      required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Plateformes concernees
+      options:
+        - label: Backend FastAPI (`server/`)
+        - label: Android (`androidApp/` + `shared/`)
+        - label: Desktop Tauri (`desktop-tauri/`)
+        - label: Documentation canonique (`docs/`)
+  - type: textarea
+    id: api_contract
+    attributes:
+      label: Contrat API et schema de donnees
+      description: Endpoints utilises ou a faire evoluer, gestion hors-ligne / erreurs, compatibilite ascendante.
+  - type: textarea
+    id: subtasks
+    attributes:
+      label: Sous-taches par plateforme
+      value: |
+        - [ ] Backend : ...
+        - [ ] Android : ...
+        - [ ] Desktop Tauri : ...
+        - [ ] Docs (`docs/server/api-contract.md`, `BUILD.md`) : ...
+  - type: textarea
+    id: verification
+    attributes:
+      label: Criteres d'acceptation et tests cibles
+      description: Tests automatises (pytest, gradle, vitest/cargo) et validations manuelles sur appareil reel (Android / Windows ARM64).
+    validations:
+      required: true
