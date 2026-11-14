@@ -212,15 +212,22 @@ pub fn run() {
             });
         })
         .setup(|app| {
-            let show_item = MenuItem::with_id(app, "show", "Ouvrir AURA", true, None::<&str>)?;
+            let show_item =
+                MenuItem::with_id(app, "show", "Ouvrir AURA Tauri (Preview)", true, None::<&str>)?;
             let toggle_item =
                 MenuItem::with_id(app, "toggle", "Lecture / Pause", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quitter AURA", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(
+                app,
+                "quit",
+                "Quitter AURA Tauri (Preview)",
+                true,
+                None::<&str>,
+            )?;
             let menu = Menu::with_items(app, &[&show_item, &toggle_item, &quit_item])?;
 
-            let mut tray_builder = TrayIconBuilder::with_id("aura-tray")
+            let mut tray_builder = TrayIconBuilder::with_id("aura-tauri-tray")
                 .menu(&menu)
-                .tooltip("AURA — Lecteur Cloud")
+                .tooltip("AURA Tauri (Preview) — Lecteur Cloud")
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main_window(app),

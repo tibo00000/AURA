@@ -45,7 +45,7 @@ export function TitleBar({ health, isAuthenticated }: TitleBarProps) {
           AURA
         </span>
         <span style={{ color: "var(--hairline-dark)" }}>|</span>
-        <span>Desktop Cloud Player</span>
+        <span>Tauri (Preview) • Cloud Player</span>
         <span className="aura-titlebar-badge" data-tauri-drag-region>
           <span className={`aura-dot ${dotClass}`} />
           {statusLabel}

@@ -101,13 +101,12 @@ pub fn redact_secrets(input: &str, secrets: &[&str]) -> String {
 pub fn default_vault_path() -> PathBuf {
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
         return PathBuf::from(local_app_data)
-            .join("AURA")
-            .join("desktop-tauri")
+            .join("com.aura.music.desktop.tauri")
             .join("secure")
             .join("vault.dpapi");
     }
     std::env::temp_dir()
-        .join("aura-desktop-tauri")
+        .join("aura-desktop-tauri-preview")
         .join("secure")
         .join("vault.dpapi")
 }
@@ -115,13 +114,12 @@ pub fn default_vault_path() -> PathBuf {
 pub fn default_cache_root() -> PathBuf {
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
         return PathBuf::from(local_app_data)
-            .join("AURA")
-            .join("desktop-tauri")
+            .join("com.aura.music.desktop.tauri")
             .join("cache")
             .join("streams");
     }
     std::env::temp_dir()
-        .join("aura-desktop-tauri")
+        .join("aura-desktop-tauri-preview")
         .join("cache")
         .join("streams")
 }

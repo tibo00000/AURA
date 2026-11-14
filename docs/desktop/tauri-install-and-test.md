@@ -11,11 +11,23 @@
 3. Dans la section **Artifacts**, telecharger :
    - `aura-desktop-windows-arm64-nsis` pour un PC Windows 11 ARM64 ;
    - `aura-desktop-windows-x64-nsis` pour un PC Windows x64.
-4. Extraire l'archive ZIP telechargee : elle contient l'installeur NSIS (`AURA_*_arm64-setup.exe` ou `x64-setup.exe`) ainsi que l'executable autonome `aura-desktop-tauri.exe`.
+4. Extraire l'archive ZIP telechargee : elle contient l'installeur NSIS (`AURA Tauri (Preview)_*_arm64-setup.exe` ou `x64-setup.exe`) ainsi que l'executable autonome `aura-desktop-tauri.exe`.
+
+## Cohabitation garantie avec l'ancienne application AURA JVM
+`AURA Tauri (Preview)` utilise un nom produit, un `identifier`, un binaire, des raccourcis et des dossiers utilisateurs strictement separes de l'ancien client JVM (`desktopApp/`) :
+
+| Element Windows | Ancienne app AURA JVM | Nouvelle app AURA Tauri (Preview) |
+| :--- | :--- | :--- |
+| Nom affiche & desinstallation (`HKCU\...\Uninstall`) | `AURA` (`upgradeUuid` MSI) | `AURA Tauri (Preview)` (`HKCU\...\Uninstall\AURA Tauri (Preview)`) |
+| Identifiant applicatif (`BundleId` / `AppUserModelId`) | `AURA` (`com.aura.music.desktop.MainKt`) | `com.aura.music.desktop.tauri` |
+| Dossier d'installation (`currentUser`) | `%LOCALAPPDATA%\AURA` | `%LOCALAPPDATA%\AURA Tauri (Preview)` |
+| Executable principal | `AURA.exe` | `aura-desktop-tauri.exe` |
+| Raccourcis Bureau & Menu Demarrer | `AURA.lnk` | `AURA Tauri (Preview).lnk` |
+| Donnees applicatives & cache WebView2 | `%USERPROFILE%\.aura\` (`aura.db`, `tokens.dpapi`, `instance.lock`) & `%LOCALAPPDATA%\AURA\updates` | `%LOCALAPPDATA%\com.aura.music.desktop.tauri\` (`secure\vault.dpapi`, `cache\streams`, `EBWebView`) |
 
 ## Installation et lancement
-1. Executer l'installeur NSIS (mode `currentUser`, aucune elevation administrateur requise).
-2. Lancer **AURA** depuis le menu Demarrer ou directement via `aura-desktop-tauri.exe`.
+1. Executer l'installeur NSIS `AURA Tauri (Preview)_0.1.0_arm64-setup.exe` (mode `currentUser`, aucune elevation administrateur requise ; n'ecrase ni `%LOCALAPPDATA%\AURA` ni `%USERPROFILE%\.aura\`).
+2. Lancer **AURA Tauri (Preview)** depuis le menu Demarrer ou directement via `aura-desktop-tauri.exe`.
 3. Au premier demarrage :
    - Ouvrir **Parametres** si l'URL backend FastAPI, l'URL Supabase ou la cle anon ne sont pas deja preconfigurees.
    - Cliquer sur **Tester `/health`** pour confirmer la joignabilite du backend (temps de reponse en ms).
@@ -31,7 +43,7 @@
 
 ## Protocole de test fonctionnel et de mesure d'empreinte (ARM64)
 1. **Verification PE natif** : dans le Gestionnaire des taches Windows (`Details` -> colonne `Architecture`), verifier que `aura-desktop-tauri.exe` affiche `ARM64` (et non `x64` emule).
-2. **Authentification & DPAPI** : fermer puis relancer AURA ; la session doit rester active sans re-saisir le mot de passe et `%LOCALAPPDATA%\AURA\desktop-tauri\secure\vault.dpapi` ne doit contenir aucun texte en clair.
+2. **Authentification & DPAPI** : fermer puis relancer AURA Tauri (Preview) ; la session doit rester active sans re-saisir le mot de passe et `%LOCALAPPDATA%\com.aura.music.desktop.tauri\secure\vault.dpapi` ne doit contenir aucun texte en clair.
 3. **Lecture audio & navigation temporelle** : lancer un morceau Cloud, verifier l'absence de jeton dans les URL, deplacer le curseur de position a plusieurs endroits (`Range 206`) et enchainer avec un saut dans la file d'attente.
 4. **Resilience hors-ligne** : couper temporairement le reseau ou renseigner une URL invalide ; l'application doit afficher le bandeau **Serveur indisponible** avec le bouton **Reessayer** sans figer l'interface.
 5. **Mesure d'empreinte en arriere-plan (session de jeu)** :
