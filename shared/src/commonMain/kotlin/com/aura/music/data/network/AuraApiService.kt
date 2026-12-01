@@ -7,6 +7,8 @@ import io.ktor.client.statement.HttpResponse
  * Defines all public catalog, download, resolve, and sync endpoints.
  */
 interface AuraApiService {
+    suspend fun weeklyMix(token: String): AuraResponse<WeeklyMixData> = error("Weekly mix unsupported")
+    suspend fun registerWeeklyMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> = error("Weekly mix unsupported")
     suspend fun resolveMissingMetadata(token: String, request: MetadataResolveRequestDto): AuraResponse<MetadataResolveResultDto> = error("Metadata transition unsupported by this client")
 
     suspend fun search(

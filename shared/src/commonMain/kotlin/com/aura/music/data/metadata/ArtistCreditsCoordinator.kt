@@ -14,7 +14,7 @@ class ArtistCreditsPlan internal constructor(
     private val renames: List<ArtistRename> = emptyList(),
 ) {
     internal data class ArtistRename(val id: String, val expectedName: String, val name: String)
-    internal data class Change(val expected: TrackEntity, val credits: List<TrackArtistEntity>, val label: String)
+    internal data class Change(val expected: TrackEntity, val previous: List<TrackArtistEntity>, val credits: List<TrackArtistEntity>, val label: String)
     val hasChanges: Boolean get() = changes.isNotEmpty() || renames.isNotEmpty()
 
     suspend fun apply(database: AuraDatabase, isCurrent: () -> Boolean) {
@@ -29,6 +29,7 @@ class ArtistCreditsPlan internal constructor(
             val live = database.trackDao().getRawTrackById(change.expected.id) ?: continue
             val previous = dao.getCredits(live.id)
             if (previous.any { it.origin == "manual" }) continue
+            if (previous != change.previous) continue
             // A concurrent manual rename/artist edit must not be replaced by this plan.
             if (live.displayArtistName != change.expected.displayArtistName || live.primaryArtistId != change.expected.primaryArtistId) continue
             val wanted = change.credits
@@ -51,7 +52,6 @@ suspend fun prepareArtistCredits(
     val dao = database.trackArtistDao()
     val existingArtists = dao.getArtistIdentities()
     val byId = existingArtists.associateBy { it.id }.toMutableMap()
-    val byName = existingArtists.groupBy { it.name.trim().lowercase() }
     val existingCredits = dao.getAllCredits().groupBy { it.trackId }
     val created = linkedMapOf<String, ArtistEntity>()
     val changes = mutableListOf<ArtistCreditsPlan.Change>()
@@ -62,27 +62,37 @@ suspend fun prepareArtistCredits(
         if (credits.isEmpty()) continue
         val previous = existingCredits[id].orEmpty()
         if (previous.any { it.origin == "manual" }) continue
-        val usedArtistIds = hashSetOf<String>()
+        if (previous.isEmpty() && track.primaryArtistId != null && byId.containsKey(track.primaryArtistId) &&
+            credits.none { it.id == track.primaryArtistId } &&
+            track.displayArtistName !in setOf("Téléchargement", "Artiste Inconnu", "Artiste inconnu", "Unknown artist", "Unknown Artist", "")) continue
         val resolved = credits.map { credit ->
-            // Reuse an unambiguous exact legacy artist label; never split it into names.
-            val existing = byId[credit.id] ?: byName[credit.name.trim().lowercase()]?.singleOrNull()?.takeIf { it.id !in usedArtistIds }
+            // Equal names are not evidence that two provider identities are one artist.
+            val existing = byId[credit.id]
             val artist = existing ?: created.getOrPut(credit.id) {
                 ArtistEntity(credit.id, credit.name, credit.name.lowercase().trim(),
                     pictureUri = credit.pictureUri, createdAt = now, updatedAt = now)
             }
             byId[credit.id] = artist
-            usedArtistIds.add(artist.id)
             artist to credit
         }.distinctBy { it.first.id }
-        val wanted = resolved.mapIndexed { index, (artist, credit) ->
+        val requested = resolved.mapIndexed { index, (artist, credit) ->
             TrackArtistEntity(id, artist.id, index, if (index == 0) "primary" else credit.role, "catalogue")
         }
-        // Search results and old clients may only know the principal. Preserve
-        // already known guest credits when such a partial list arrives later.
-        if (wanted.size < previous.size && wanted.all { fresh -> previous.any { it.artistId == fresh.artistId } }) continue
-        val label = credits.joinToString(", ") { it.name }
+        if (previous.isNotEmpty() && requested.none { fresh -> previous.any { it.artistId == fresh.artistId } }) continue
+        val wanted = if (previous.isEmpty()) requested else {
+            val retained = previous.map { old ->
+                val fresh = requested.firstOrNull { it.artistId == old.artistId }
+                if (old.role == "performer" && fresh?.role == "featured") old.copy(role = "featured") else old
+            }
+            (retained + requested.filter { fresh -> previous.none { it.artistId == fresh.artistId } }
+                .take((32 - retained.size).coerceAtLeast(0)).map { it.copy(role = if (it.role == "primary") "performer" else it.role) })
+                .mapIndexed { index, credit -> credit.copy(position = index) }
+        }
+        val names = credits.associateBy { it.id }
+        val label = wanted.joinToString(", ") { names[it.artistId]?.name ?: byId.getValue(it.artistId).name }
+        val previousLabel = previous.joinToString(", ") { byId.getValue(it.artistId).name }
         // A title that still has a custom scalar artist label keeps that label.
-        val allowed = setOf(credits.first().name, label, "Téléchargement", "Artiste Inconnu", "Artiste inconnu", "Unknown artist", "Unknown Artist", "")
+        val allowed = setOf(credits.first().name, label, previousLabel, "Téléchargement", "Artiste Inconnu", "Artiste inconnu", "Unknown artist", "Unknown Artist", "")
         if (track.displayArtistName !in allowed) continue // Preserve a custom legacy artist selection.
         val display = label
         if (credits.size > 1) for ((artist, credit) in resolved) {
@@ -93,7 +103,7 @@ suspend fun prepareArtistCredits(
             }
         }
         if (wanted != previous || track.primaryArtistId != wanted.first().artistId || display != track.displayArtistName) {
-            changes += ArtistCreditsPlan.Change(track, wanted, display)
+            changes += ArtistCreditsPlan.Change(track, previous, wanted, display)
         }
     }
     return ArtistCreditsPlan(created, changes, now, renames.values.toList())

@@ -146,6 +146,9 @@ fun HomeScreen(
             item {
                 HomeHeader(hasAudioPermission = hasAudioPermission, onRequestAudioPermission = onRequestAudioPermission)
             }
+            item(key = "weekly-discovery") {
+                WeeklyMixSection(repository = repository, onPlay = onPlayTrackInList)
+            }
             
             item {
                 ResumeRail(
@@ -164,10 +167,6 @@ fun HomeScreen(
                     tracks = homeData?.recentDownloadedTracks, 
                     onPlayTrackInList = onPlayTrackInList
                 )
-            }
-            
-            item {
-                DiscoveryMixCard()
             }
             
             item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -475,50 +474,5 @@ private fun DenseTrackRow(track: TrackListRow, onClick: () -> Unit) {
             Text(track.artistName ?: "Inconnu", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = TextPrimary)
-    }
-}
-
-@Composable
-private fun DiscoveryMixCard() {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            text = "Mix Découvertes",
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-        ) {
-            Column(
-                modifier = Modifier
-                    .background(Brush.linearGradient(listOf(DeepViolet, ElectricCyan)))
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "AURA Mix",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Généré à partir de votre bibliothèque locale.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextPrimary.copy(alpha = 0.9f)
-                )
-                Button(
-                    onClick = { /* TODO */ },
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepBlack, contentColor = TextPrimary),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text("JOUER LE MIX", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
     }
 }

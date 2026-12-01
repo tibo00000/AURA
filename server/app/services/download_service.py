@@ -22,7 +22,7 @@ from app.core.aura_id_codec import parse_aura_id
 from app.core.id_generator import generate_id
 from app.domain.models import DownloadJob
 from app.providers.deezer.client import DeezerClient
-from app.schemas.artist_credits import deezer_artist_credits
+from app.services.catalogue_metadata import download_metadata, merge_metadata
 from app.services.audio_matching import artist_match_score, title_match_score
 from app.services.exceptions import AmbiguousMutation, BadRequest, Conflict, NotFound, ProviderUnavailable, RequiresResolutionException
 from app.services.download_lifecycle import (
@@ -200,6 +200,7 @@ def _link_cached_track_to_user(
     cached_audio: Path,
     metadata: dict,
     override_metadata: Optional[dict] = None,
+    *, replace_audio: bool = False,
 ) -> bool:
     """
     Crée un hardlink atomique depuis le cache global vers le répertoire personnel d'un utilisateur.
@@ -209,27 +210,50 @@ def _link_cached_track_to_user(
     import json
     import shutil
     import tempfile
-    trusted = _find_globally_cached_track(track_id)
-    if not trusted or trusted[0] != cached_audio:
-        return False
-    metadata = trusted[1]
     try:
-        user_dir = _get_sync_base() / hashlib.sha256(user_id.encode('utf-8')).hexdigest()
-        if user_dir.is_symlink() or user_dir.is_junction():
-            return False
-        user_dir.mkdir(parents=True, exist_ok=True)
-        target_audio = user_dir / (_get_track_key(track_id) + '.audio')
-        target_json = target_audio.with_suffix('.json')
-        now = datetime.now(timezone.utc).isoformat()
-        user_meta = {**metadata, 'track_id': track_id, 'synced': True,
-                     'uploaded_at': now, 'updated_at': now, 'cache_origin': 'native_v1'}
-        if override_metadata:
-            for name in ('title', 'artist_name', 'album_title', 'cover_uri', 'duration_ms', 'artist_id', 'album_id', 'artists'):
-                if override_metadata.get(name):
-                    user_meta[name] = override_metadata[name]
-        with cached_audio.open('rb') as stream:
-            user_meta['cache_sha256'] = __import__('hashlib').file_digest(stream, 'sha256').hexdigest()
         with _STORAGE_LOCK:
+            trusted = _find_globally_cached_track(track_id)
+            if not trusted or trusted[0] != cached_audio:
+                return False
+            metadata = trusted[1]
+            user_dir = _get_sync_base() / hashlib.sha256(user_id.encode('utf-8')).hexdigest()
+            if user_dir.is_symlink() or user_dir.is_junction():
+                return False
+            user_dir.mkdir(parents=True, exist_ok=True)
+            target_audio = user_dir / (_get_track_key(track_id) + '.audio')
+            target_json = target_audio.with_suffix('.json')
+            if any(path.is_symlink() or path.is_junction() for path in (target_audio, target_json)):
+                return False
+            existing = json.loads(target_json.read_text(encoding='utf-8')) if regular_file(target_json) else None
+            if existing is not None and (not isinstance(existing, dict) or existing.get('track_id') != track_id):
+                return False
+            with cached_audio.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            keep_audio = target_audio.exists() and not replace_audio
+            if keep_audio:
+                if not regular_file(target_audio) or not existing or existing.get('cache_origin') != 'native_v1':
+                    return False  # Automatic metadata enrichment never adopts a private upload.
+                with target_audio.open('rb') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                        return False
+            user_meta = merge_metadata(existing or metadata, metadata, source='native_cache:' + track_id)
+            user_meta = merge_metadata(user_meta, override_metadata or {}, source='acquisition_hint:' + track_id)
+            now = datetime.now(timezone.utc).isoformat()
+            user_meta.update(track_id=track_id, synced=True, cache_origin='native_v1', cache_sha256=digest,
+                             size_bytes=cached_audio.stat().st_size,
+                             mime_type=metadata.get('mime_type') or 'audio/mpeg')
+            if not existing:
+                user_meta['uploaded_at'] = now
+            if keep_audio and user_meta == existing:
+                return True
+            user_meta['updated_at'] = now
+            if keep_audio:
+                staged_json = stage_json(target_json, user_meta)
+                try:
+                    os.replace(staged_json, target_json)
+                finally:
+                    staged_json.unlink(missing_ok=True)
+                return True
             fd, temporary = tempfile.mkstemp(dir=user_dir, prefix='_link_')
             os.close(fd)
             temp = Path(temporary)
@@ -248,13 +272,14 @@ def _link_cached_track_to_user(
             finally:
                 temp.unlink(missing_ok=True)
         return True
-    except OSError:
+    except (OSError, ValueError, TypeError):
         logger.warning('Personal cache link unavailable')
         return False
 
 
 def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, artist_name=None,
-        album_title=None, duration_ms=None, artist_id=None, album_id=None, cover_uri=None, *, artists=None, attempt=None):
+        album_title=None, duration_ms=None, artist_id=None, album_id=None, cover_uri=None, *, artists=None,
+        recording_metadata=None, metadata_provenance=None, attempt=None):
     """Publish only an authorized attempt's private native output, never an arbitrary file."""
     if (attempt is None or attempt.job.user_id != user_id or attempt.job.track_id != track_id
             or attempt.cancelled.is_set() or attempt.workspace is None
@@ -271,8 +296,13 @@ def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, arti
         mime_type=mime, title=title, artist_name=artist_name, album_title=album_title,
         duration_ms=duration_ms, artist_id=artist_id, album_id=album_id, cover_uri=cover_uri, artists=artists or [],
         uploaded_at=now, updated_at=now)
+    if recording_metadata:
+        metadata['recording_metadata'] = recording_metadata
+    if metadata_provenance:
+        metadata['metadata_provenance'] = metadata_provenance
     cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata)
-    return _link_cached_track_to_user(user_id, track_id, cached, metadata)
+    return _link_cached_track_to_user(user_id, track_id, cached, metadata,
+                                     replace_audio=attempt.job.operation_type == 'manual_reassign')
 
 
 def _propagate_reassigned_track_to_all_users(
@@ -326,10 +356,7 @@ def _propagate_reassigned_track_to_all_users(
                         data['cache_sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
                     data['updated_at'] = datetime.now(timezone.utc).isoformat()
                     data['size_bytes'] = cached_audio.stat().st_size
-                    for name, value in dict(title=title, artist_name=artist_name, album_title=album_title,
-                                           duration_ms=duration_ms, cover_uri=cover_uri).items():
-                        if value:
-                            data[name] = value
+                    data = merge_metadata(data, trusted[1], source='native_reassignment:' + track_id)
                     staged_json = stage_json(meta, data)
                     try:
                         replace_pair(staged, audio, staged_json, meta, _get_sync_base())
@@ -1071,6 +1098,27 @@ class DownloadService:
     async def retry_job(self, user_id, job_id):
         return await self._command(self._admit_restart(user_id, job_id, increment=True))
 
+    async def resume_background_job(self, user_id, job_id, source_hint):
+        """Resume a persisted normal job after process restart (single API worker).
+
+        Internal scheduler only; existing owner/pair gates and SQL CAS still apply.
+        Active attempts, playlist leases and manual audio replacements are untouched.
+        """
+        async def resume():
+            snapshot = await blocking(self.get_job, user_id, job_id)
+            async with self._admission(user_id, snapshot.track_id):
+                resumed = await self._resume_pending_pair(user_id, snapshot.track_id)
+                if resumed is not None:
+                    return resumed
+                async with self._job_gate(job_id):
+                    current = await blocking(self.get_job, user_id, job_id)
+                    if current.playlist_acquisition or current.operation_type == 'manual_reassign':
+                        raise Conflict('Background job ownership changed')
+                    if job_id in self._attempts or current.status not in ('queued', 'running'):
+                        return current
+                    return await self._restart_locked(current, source_hint=source_hint)
+        return await self._command(resume())
+
     async def resolve_job(self, user_id, job_id, video_id):
         return await self._command(self._admit_restart(user_id, job_id,
                                   source_hint={'resolved_video_id': video_id}))
@@ -1437,16 +1485,8 @@ class DownloadService:
     async def _execute_download_workflow(self, attempt: DownloadAttempt, source_hint: Optional[dict] = None) -> None:
         job = attempt.job
         job_id = job.id
-        # 1. Resolve track metadata to get the YouTube search query
-        query = None
-        artist = None
-        title = None
-        album = None
-        duration_ms = None
-        artist_id = None
-        album_id = None
-        cover_uri = None
-        artist_credits = []
+        # Resolve catalogue metadata separately from the audio extractor's tags.
+        track_data = None
         has_intent_metadata = (
             job.playlist_acquisition
             and source_hint is not None
@@ -1458,43 +1498,13 @@ class DownloadService:
             if ref.provider_name == "deezer" and not has_intent_metadata:
                 logger.info("Resolving Deezer metadata for track: %s", ref.provider_id)
                 track_data = await self.deezer_client.get_track(ref.provider_id)
-                artist_credits = deezer_artist_credits(track_data)
-                title = track_data.get("title", "")
-                artist = track_data.get("artist", {}).get("name", "")
-                album = track_data.get("album", {}).get("title", "")
-                duration_ms = int(track_data.get("duration", 0)) * 1000 if track_data.get("duration") else None
-                artist_id = f"artist:{artist.lower().strip()}" if artist else None
-                album_id = f"album:{artist.lower().strip()}:{album.lower().strip()}" if artist and album else None
-                cover_uri = (
-                    track_data.get("album", {}).get("cover_xl")
-                    or track_data.get("album", {}).get("cover_big")
-                    or track_data.get("album", {}).get("cover_medium")
-                    or track_data.get("album", {}).get("cover")
-                )
-                query = f"{artist} {title}".strip()
-                logger.info("Resolved query: %r, album: %r, cover: %r from Deezer ID: %s", query, album, cover_uri, ref.provider_id)
         except ValueError:
             # Fallback for manual/test IDs (e.g. trk_cloud_...)
             pass
 
-        if source_hint:
-            artist_credits = source_hint.get("artists") or artist_credits
-            if not title and source_hint.get("title"):
-                title = source_hint["title"]
-            if not artist and source_hint.get("artist_name"):
-                artist = source_hint["artist_name"]
-            if not album and source_hint.get("album_title"):
-                album = source_hint["album_title"]
-            if not cover_uri and source_hint.get("cover_uri"):
-                cover_uri = source_hint["cover_uri"]
-            if duration_ms is None:
-                duration_ms = source_hint.get("duration_ms")
-            if artist and not artist_id:
-                artist_id = f"artist:{artist.lower().strip()}"
-            if artist and album and not album_id:
-                album_id = f"album:{artist.lower().strip()}:{album.lower().strip()}"
-            if artist and title and not query:
-                query = f"{artist} {title}".strip()
+        metadata = download_metadata(job.track_id, track_data, source_hint, playlist=job.playlist_acquisition)
+        artist, title, album = (metadata.get(key) for key in ('artist_name', 'title', 'album_title'))
+        query = f"{artist} {title}".strip() if artist and title else None
 
         # Try to resolve targeted YouTube Music videoId
         resolved_video_id = None
@@ -1605,9 +1615,6 @@ class DownloadService:
         if result['status'] != 'succeeded':
             await self._update_job_status(attempt, **result)
             return
-        if artist_credits: artist_id = artist_credits[0]["id"]
-        metadata = dict(title=title, artist_name=artist, album_title=album, duration_ms=duration_ms,
-                        artist_id=artist_id, album_id=album_id, cover_uri=cover_uri, artists=artist_credits)
         published = await self._publish_audio(attempt, result['audio'], metadata, source_hint)
         if published and job.operation_type == 'manual_reassign':
             try:

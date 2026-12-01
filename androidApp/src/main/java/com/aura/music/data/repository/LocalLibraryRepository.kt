@@ -81,6 +81,53 @@ class LocalLibraryRepository(
     private val context: android.content.Context,
 ) {
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    internal val weeklyMixSession get() = com.aura.music.core.AuthSessionManager.getInstance(context)
+
+    suspend fun loadWeeklyMix(register: Boolean = false, refresh: Boolean = false): com.aura.music.data.network.WeeklyMixData = withContext(Dispatchers.IO) {
+        val auth = weeklyMixSession
+        val owner = auth.captureScope()
+        val lease = auth.validSession(scope = owner)
+        val response = if (register || refresh) {
+            val all = database.trackDao().getAllTracks()
+            check(all.size <= 50000) { "Bibliothèque trop grande pour ce premier mix expérimental." }
+            val liked = database.trackDao().getLikedTracks()
+            val recent = getRecentPlaybackHistory(50)
+            val identities = database.trackArtistDao().getArtistIdentities().associateBy { it.id }
+            val credits = database.trackArtistDao().getAllCredits().groupBy { it.trackId }
+            val weights = linkedMapOf<String, Int>()
+            fun add(rows: List<TrackListRow>, weight: Int) {
+                for (row in rows) {
+                    val ids = credits[row.id]?.map { it.artistId }.orEmpty().ifEmpty { listOfNotNull(row.artistId) }
+                    for (id in ids) weights[id] = weights.getOrDefault(id, 0) + weight
+                }
+            }
+            add(liked, 4); add(recent, 8)
+            if (weights.isEmpty()) add(all, 1)
+            val seeds = weights.entries.sortedWith(compareByDescending<Map.Entry<String,Int>> { it.value }.thenBy { it.key })
+                .mapNotNull { (id, _) -> identities[id]?.let { artist ->
+                    val parts = runCatching { String(java.util.Base64.getUrlDecoder().decode(id.removePrefix("art_")), Charsets.UTF_8).split(':') }.getOrNull()
+                    val deezerId = parts?.takeIf { it.size == 4 && it[1] == "artist" && it[2] == "deezer" }?.get(3)?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
+                    com.aura.music.data.network.WeeklySeed(artist.name.take(250), deezerId)
+                } }.distinctBy { it.deezerId ?: "name:${it.name.lowercase()}" }.take(20)
+            apiService.registerWeeklyMix(lease.bearer, com.aura.music.data.network.WeeklyProfile(
+                seeds, all.map { it.id }.distinct().take(50000), all.map { it.title.take(250) }.filter { it.isNotBlank() }.distinct().take(50000)), refresh)
+        } else apiService.weeklyMix(lease.bearer)
+        if (!auth.isCurrent(owner)) throw com.aura.music.core.SessionUnavailableException()
+        response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
+    }
+
+    suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean): List<TrackListRow> = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val current = loadWeeklyMix()
+        check(current.status == "ready" && current.week == mix.week && current.tracks.map { it.id } == mix.tracks.map { it.id }) { "Le mix est en préparation." }
+        cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+        val rows = current.tracks.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
+        check(rows.size == 30)
+        val queue = if (withFavorites) (rows + database.trackDao().getLikedTracks()).distinctBy { it.id }.shuffled() else rows
+        check(weeklyMixSession.isCurrent(owner))
+        queue
+    }
     private val syncRepository: SyncRepository get() = syncRepositoryProvider()
     private val searchIndexRef = AtomicReference<LocalSearchIndex?>(null)
     private val searchIndexLock = Any()

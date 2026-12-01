@@ -36,6 +36,64 @@ class MultiArtistTransitionTest {
         canonicalAudioSourceType = "local", isLiked = true, isDownloadedByAura = false, createdAt = 1, updatedAt = 2)
     private val credits = listOf(ArtistCreditDto("principal", "SDM"), ArtistCreditDto("guest", "Josman"))
 
+    private suspend fun enrich(db: AuraDatabase, incoming: List<ArtistCreditDto>) {
+        val raw = db.trackDao().getRawTrackById(track().id)!!
+        val plan = prepareArtistCredits(db, mapOf(raw.id to raw), mapOf(raw.id to incoming), 10)
+        db.useWriterConnection { writer -> writer.immediateTransaction { plan.apply(db) { true } } }
+    }
+
+    @Test fun anchoredPartialResponseKeepsPreviousGuestsRolesAndOrder() = runBlocking {
+        val db = open(temp.newFile("partial-union.db"))
+        try {
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
+            db.trackDao().upsertTrack(track())
+            enrich(db, listOf(credits[0], credits[1].copy(role="featured")))
+            enrich(db, listOf(credits[0].copy(role="performer"), ArtistCreditDto("another", "Another", role="featured")))
+            val result = db.trackArtistDao().getCredits(track().id)
+            assertEquals(listOf("principal", "guest", "another"), result.map { it.artistId })
+            assertEquals(listOf("primary", "featured", "featured"), result.map { it.role })
+            assertEquals("SDM, Josman, Another", db.trackDao().getRawTrackById(track().id)!!.displayArtistName)
+        } finally { db.close() }
+    }
+
+    @Test fun homonymousProviderIdentityDoesNotReuseAnArtistByName() = runBlocking {
+        val db = open(temp.newFile("homonym.db"))
+        try {
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("other-id", "SDM", "sdm", createdAt=1, updatedAt=1)))
+            db.trackDao().upsertTrack(track().copy(primaryArtistId=null))
+            enrich(db, credits.take(1))
+            assertEquals("principal", db.trackArtistDao().getCredits(track().id).single().artistId)
+            val identities = db.trackArtistDao().getArtistIdentities()
+            assertEquals(setOf("other-id", "principal"), identities.filter { it.name == "SDM" }.map { it.id }.toSet())
+        } finally { db.close() }
+    }
+
+    @Test fun disjointResponseDoesNotReplaceKnownLegacyArtist() = runBlocking {
+        val db = open(temp.newFile("legacy-identity.db"))
+        try {
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
+            db.trackDao().upsertTrack(track())
+            enrich(db, listOf(ArtistCreditDto("other-provider-id", "SDM")))
+            assertEquals("principal", db.trackDao().getRawTrackById(track().id)!!.primaryArtistId)
+            assertTrue(db.trackArtistDao().getCredits(track().id).isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun preparedPlanCannotEraseConcurrentlyAddedCredits() = runBlocking {
+        val db = open(temp.newFile("credit-race.db"))
+        try {
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
+            db.trackDao().upsertTrack(track())
+            enrich(db, credits)
+            val raw = db.trackDao().getRawTrackById(track().id)!!
+            val plan = prepareArtistCredits(db, mapOf(raw.id to raw), mapOf(raw.id to credits + ArtistCreditDto("planned", "Planned")), 20)
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("concurrent", "Concurrent", "concurrent", createdAt=1, updatedAt=1)))
+            db.trackArtistDao().insertCredits(listOf(TrackArtistEntity(raw.id, "concurrent", 2, "featured", "catalogue")))
+            db.useWriterConnection { writer -> writer.immediateTransaction { plan.apply(db) { true } } }
+            assertEquals(listOf("principal", "guest", "concurrent"), db.trackArtistDao().getCredits(raw.id).map { it.artistId })
+        } finally { db.close() }
+    }
+
     @Test fun manualEditorStoresOrderedArtistsWithoutSplittingPunctuationAndSupportsRemoval() = runBlocking {
         val db = open(temp.newFile("manual.db"))
         try {

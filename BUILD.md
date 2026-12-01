@@ -402,7 +402,19 @@ Resultat attendu :
 | --- | --- | --- | --- | --- | --- | --- |
 | SYNC-PARENTS-001 | android/shared | Restaurer les fiches artiste/album absentes sans modifier les pistes existantes | completed | MULTI-002 | `docs/android/room-schema.md` | 24 références artiste et 46 album déjà absentes en Room 9 ; erreur 787 reproduite sur téléphone Room 10 |
 
+## Mix découverte hebdomadaire
+
+| ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
 ## Journal des changements
+
+- 2026-12-02T00:18:37+01:00 | release, code, docs | WEEK-MIX-001 completed, [RELEASE v0.8.0], `docs/ops/weekly-discovery-release.md` | Backend validé publié après arrêt gracieux mono-processus, configuration et volumes conservés ; Android 0.8.0/code 14 signé puis publié en OTA atomique. Descripteur/notes, certificat historique et SHA du téléchargement public vérifiés ; santé 200, privé anonyme 401. Aucun audio réel de test, SQL, installation native ou push.
+
+- 2026-12-02T00:04:24+01:00 | code, api, docs | WEEK-MIX-001 | Mix hebdomadaire durable de trente références nouvelles, profil AURA, radios Deezer, acquisitions bornées et ouverture après trente paires personnelles disponibles ; accueil, renouvellement et mélange aux favoris raccordés. Correctif conservateur des crédits/cache importé et adapté aux remplacements audio explicites ; aucun changement de tags MP3, Room ou SQL. Validation Linux et publication en préparation.
+
+- 2026-12-01T23:41:07+01:00 | code, docs | WEEK-MIX-001 in_progress | Début de préparation dans `feat/weekly-discovery` depuis main dbe150a1 ; accès SSH de publication vérifié en lecture seule. Contrat et brouillon backend isolé, sans route ni worker actif ; reprise des acquisitions et inventaire de nouveauté restent à valider. Aucun test fonctionnel, APK, commit, version, donnée réelle ou déploiement modifié.
 
 - 2026-12-01T23:16:19+01:00 | code, docs, decision | REL-072 | `docs/ops/ota-deployment-guide.md` | Android0.7.2/code13 publié sur demande depuis `db4319b2` intégré localement à main, après 23 tests ciblés et assembleDebug. APK93 038 645octets, certificat historique identique à0.7.1, SHA-256 `18881e3384e2859b1d2bbf27dac4ee3cc43b3a2a5ea9f33848c9d3e8388fbd7d` ; publication atomique, ancien APK/descripteur conservés. Version, notes UTF-8 et empreinte du téléchargement public vérifiées à23:16:18 ; santé200 et accès privé anonyme401. Conteneur/image backend inchangés, Room10 et seuil minimal2 conservés, aucune migration/configuration distante ni installation téléphone/Bureau. Reçu et descripteur antérieur sous `/root/aura-ota-0.7.2-20261201`. Aucun push ; action requise : installer la mise à jour Android via Paramètres et vérifier les deux parcours.
 
@@ -1129,3 +1141,14 @@ Publication explicitement demandée depuis le commit `f9729eea`, intégré local
 - Corrige un échec lors de la récupération de certaines versions audio YouTube.
 
 Publication explicitement demandée depuis le commit de release db4319b2 intégré localement à main, avec les corrections e0452276 et le correctif serveur YouTube déjà actif. Les 23 tests ciblés passent, dont trois scénarios UI natifs Robolectric ; essai physique laissé à l’utilisateur. APK /app/updates/aura-0.7.2.apk de 93 038 645 octets, SHA-256 18881e3384e2859b1d2bbf27dac4ee3cc43b3a2a5ea9f33848c9d3e8388fbd7d, signature et certificat historique contrôlés. Descripteur, notes et SHA du téléchargement public vérifiés le 1er décembre à 23:16:18, heure de Paris ; santé 200 et privé anonyme 401. Room 10 et seuil minimal 2 conservés, aucune migration ou configuration nécessaire. Backend 95cd77e162d4 conservé sans redémarrage ; ancien descripteur et reçu sous /root/aura-ota-0.7.2-20261201. Aucun push ni installation automatique. Action requise : Paramètres → Vérifier les mises à jour, installer 0.7.2 puis tester ; le prochain rafraîchissement cloud corrige les dates locales lorsque la date d’origine plus ancienne est connue.
+
+### [RELEASE v0.8.0] - 2026-12-02 (versionCode: 14)
+
+**Nouveautés pour l’utilisateur :**
+
+- Un mix de 30 nouveaux titres arrive sur l’accueil, renouvelé le lundi ou à la demande.
+- La préparation continue dans le cloud quand l’application est fermée ; le mix s’ouvre quand tous ses titres sont prêts.
+- Écoute le mix seul ou mélangé à tes favoris.
+- Les artistes invités et les corrections des titres sont mieux préservés lors des imports et de la réutilisation des fichiers cloud.
+
+Publication explicitement demandée et vérifiée le 2026-12-02T00:18:37+01:00 : backend `aura-api:weekly-0.8.0-20261202`, image `1d297a096643fb99a9bee97d275a4f258986c3977e75e476ac704b4efc772d10`, arrêt gracieux avant activation et autres conteneurs inchangés. 502 tests backend Linux réussis, 24 Android ciblés et 12 Shared ; rendu Compose inspecté, lint sans erreur. APK `/app/updates/aura-0.8.0.apk`, 93 120 565 octets, SHA-256 `d1387a9af9cd21c4668399852e80e41138cf8f01f18b67e8ec08a53f848783d9` ; signature v2 et certificat historique identiques, descripteur/notes et téléchargement public contrôlés. Room 10 et seuil minimal 2 conservés, aucune migration ou configuration métier. Reçus et repli privés VPS sous `/root/aura-weekly-0.8.0-20261202`. Aucun push ni installation automatique. Action requise : installer 0.8.0 via Paramètres → Vérifier les mises à jour puis ouvrir l’accueil connecté ; premier mix lancé à l’inscription du profil, lot inaccessible avant trente titres prêts. Lundi 06:00 Europe/Paris ensuite, renouvellement manuel et écoute avec favoris disponibles ; qualité subjective et écoute physique laissées au test utilisateur.

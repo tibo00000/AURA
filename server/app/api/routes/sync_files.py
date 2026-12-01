@@ -4,6 +4,7 @@ import logging
 import os
 import stat
 import tempfile
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from app.schemas.responses import ResponseEnvelope
 from app.api.upload_admission import UploadAdmissionRoute
 from app.services.download_lifecycle import blocking
 from app.services.storage_safety import StorageLimit, replace_pair, stage_json
+from app.services.catalogue_metadata import merge_metadata, mark_source
 
 logger = logging.getLogger(__name__)
 
@@ -127,9 +129,21 @@ async def upload_sync_file(
     from app.services.download_service import _STORAGE_LOCK
     staged_metadata = None
     def publish():
-        nonlocal staged_metadata
-        staged_metadata = stage_json(metadata_file, metadata)
+        nonlocal staged_metadata, metadata
         with _STORAGE_LOCK:
+            existing = _read_metadata(metadata_file)
+            if existing:
+                preserved = merge_metadata(existing, metadata, source='personal_upload')
+                for key in ('size_bytes', 'mime_type', 'updated_at'):
+                    preserved[key] = metadata[key]
+                # A private upload must not inherit an obsolete native receipt.
+                preserved.pop('cache_origin', None)
+                preserved.pop('cache_sha256', None)
+                metadata = preserved
+            else:
+                known = merge_metadata({}, metadata, source='personal_upload')
+                metadata.update(known)
+            staged_metadata = stage_json(metadata_file, metadata)
             replace_pair(staged, target_file, staged_metadata, metadata_file, _base_dir())
     try:
         await blocking(publish)
@@ -264,14 +278,14 @@ def apply_metadata_update(user_id, track_id, payload):
             if not existing or not target_file.is_file():raise HTTPException(404,"Cloud file unavailable")
             if existing.get('updated_at') != payload.get('expected_updated_at'):
                 raise HTTPException(409,"Metadata changed concurrently")
-            if existing.get('metadata_transition_version',0)>=1 and (existing.get('metadata_transition_status')=='resolved' or not artists):return existing
+            if existing.get('metadata_transition_version',0)>=1 and not artists:return existing
             result=dict(payload,status='resolved' if artists else 'unidentified',artists=artists or [])
             updated=fill_missing(existing,result)
         else:
             existing=existing or dict(track_id=track_id,synced=True,
                 size_bytes=target_file.stat().st_size if target_file.exists() else 0,mime_type='audio/mpeg',
                 uploaded_at=datetime.now(timezone.utc).isoformat())
-            updated=dict(existing)
+            updated=deepcopy(existing)
             for key in ('title','artist_name','duration_ms'):
                 if payload.get(key):updated[key]=payload[key]
             for key in ('album_title','artist_id','album_id','cover_uri'):
@@ -283,6 +297,12 @@ def apply_metadata_update(user_id, track_id, payload):
                 labels=[existing.get('artist_name'),', '.join(a['name'] for a in known)]
                 if payload['artist_name'] not in labels:
                     updated['artists']=[];updated['artists_origin']='manual'
+            for key in ('title','artist_name','album_title','duration_ms','artist_id','album_id','cover_uri'):
+                if key in payload:
+                    mark_source(updated, key, 'manual')
+            if updated.get('artists_origin') == 'manual':
+                for credit in updated.get('artists') or []:
+                    mark_source(updated, 'artists:' + credit['id'], 'manual')
         if updated==existing:return existing
         updated['updated_at']=datetime.now(timezone.utc).isoformat()
         staged=stage_json(metadata_file,updated)

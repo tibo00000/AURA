@@ -149,6 +149,21 @@ class PlaylistSourceReaderTest {
         assertTrue(runCatching { offline.readTrackMetadata("track:deezer:19") }.exceptionOrNull() is PlaylistSourceReadException)
     }
 
+    @Test
+    fun deezerFeaturedRoleIsKeptWithoutInferringRolesFromNames() = runBlocking {
+        val reader = PlaylistSourceReader({ null }) { _, _ -> JSONObject("""{
+            "id":19,"title":"Song","artist":{"id":1,"name":"Principal"},
+            "contributors":[{"id":1,"name":"Principal","role":"Main"},
+                {"id":2,"name":"Guest, With Comma","role":"Featured"},
+                {"id":3,"name":"Collaborator","role":"Main"},
+                {"id":4,"name":"Unknown role","role":null}]
+        }""") }
+        val result = reader.readTrackMetadata("track:deezer:19")!!
+        assertEquals(listOf("primary", "featured", "performer", "performer"), result.artists.map { it.role })
+        assertEquals("Guest, With Comma", result.artists[1].name)
+        assertEquals(listOf("1", "2", "3", "4"), result.artists.map { it.providerId })
+    }
+
     private fun page(trackId: String, title: String, next: String?, total: Int, offset: Int = 0): JSONObject = JSONObject("""
         {"total":$total,"offset":$offset,"items":[{"item":{
             "id":"$trackId","name":"$title","artists":[{"name":"Artist"}],"duration_ms":210000,

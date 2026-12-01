@@ -112,3 +112,7 @@ Verification Tools
 - `docs/ops/security-lot3-preflight.md`: SEC-003.4 terminé, SEC-003.3 déployé et production rouverte le21 octobre ;329 tests VPS,110 hashes, téléchargement/DELETE/streaming réels, reçus expurgés et wrapper courant six fichiers.
 
 - [Transition multi-artistes](docs/architecture/multi-artist-transition.md): contrats, reprise unique et conservation des données.
+
+- `docs/architecture/weekly-discovery.md`: mix hebdomadaire Android, nouveautés, admission durable et lecture.
+- `docs/architecture/metadata-conservation.md`: fusion contrôlée des crédits, champs additionnels et provenance cloud.
+- `docs/ops/weekly-discovery-release.md`: preuves de validation, publication backend/OTA 0.8.0 et reprise.

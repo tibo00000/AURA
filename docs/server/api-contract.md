@@ -907,3 +907,28 @@ Les résumés catalogue, métadonnées source de playlist et fichiers cloud acce
 Le PUT de métadonnées existant accepte `fill_missing_only`, `expected_updated_at` et `metadata_transition_version`. Il exige un vrai fichier cloud personnel et compare la révision sous le verrou existant (409 si édition concurrente). Les champs déjà renseignés et les crédits manuels sont conservés. Une transition non résolue peut être complétée ensuite depuis une référence fournisseur exacte. Les résultats contiennent `metadata_transition_version` et `metadata_transition_status`.
 
 Dans la RPC d'actualisation existante, une confirmation de bibliothèque `confirmed_links[source] = "aura-track-link:" + targetTrackId` réutilise directement le pointeur audio sans occurrence intermédiaire. Pour un titre déjà importé, seules ses occurrences source changent de pointeur ; IDs, ordre et éditions sont conservés. Les exclusions manuelles priment, les baux actifs ne sont pas écrasés.
+
+## Mix découverte hebdomadaire
+
+JWT vérifié obligatoire pour `GET /me/weekly-mix`, `POST /me/weekly-mix` et
+`POST /me/weekly-mix/refresh`. Le propriétaire est exclusivement le sujet authentifié.
+GET ne crée aucune inscription ni acquisition. POST inscrit/actualise le profil ;
+refresh demande explicitement une nouvelle génération. Corps :
+`{"artists":[{"name":"Artiste","deezer_id":"123"}],"known_ids":["trk_..."],"known_titles":["Titre"]}`.
+Limites : vingt graines, cinquante mille références/titres, libellés de 250 caractères,
+ID artiste Deezer numérique optionnel. Un profil de préparation est figé ; le suivant
+est conservé séparément. Doublons de commande en cours coalescés ; 429 si renouvellement
+rapproché dans les soixante secondes.
+
+Enveloppe habituelle, data contient `status` (`uninitialized`, `pending`, `preparing`,
+`ready`, `failed`), `ready_count`, `total=30`, `week` (date du lundi Europe/Paris),
+`message` optionnel et `tracks`. Le tableau reste vide avant trente paires audio/JSON
+personnelles valides et distinctes ; le statut des jobs ou le cache global seul ne
+suffisent pas. Une piste prête expose seulement `id`, `title`, `artist_name`,
+`album_title`, `duration_ms`, `cover_uri`. Aucun chemin local, source audio ou job
+interne n'est exposé. L'accès audio garde les endpoints authentifiés existants.
+Contrat complet : `docs/architecture/weekly-discovery.md`.
+
+Les métadonnées cloud/cache conservent de façon additive `metadata_provenance` et
+`recording_metadata` ; voir `docs/architecture/metadata-conservation.md`. Ces objets
+ne modifient pas les tags physiques et sont ignorables par les anciens clients.

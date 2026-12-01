@@ -1,0 +1,89 @@
+package com.aura.music.ui.screens
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import com.aura.music.ui.theme.DeepBlack
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import com.aura.music.data.network.WeeklyMixData
+import com.aura.music.data.network.WeeklyMixTrack
+import com.aura.music.ui.theme.AuraTheme
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WeeklyMixUiTest {
+    @get:Rule val compose = createComposeRule()
+    private val ready = WeeklyMixData(status = "ready", readyCount = 30,
+        tracks = (1..30).map { WeeklyMixTrack("track-$it", "Découverte $it", "Artiste · Invité") })
+
+    private fun capture(name: String) {
+        val root = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").exists() }
+        val output = File(root, "scratch/weekly-mix/$name.png").apply { parentFile!!.mkdirs() }
+        compose.runOnIdle {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
+            val view = (ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window ?: activity.window).decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun incompleteOrDuplicateMixCannotExposePlayback() {
+        var value by mutableStateOf(ready.copy(status = "preparing", readyCount = 29))
+        var opened = false
+        compose.setContent { AuraTheme { Box(Modifier.fillMaxSize().background(DeepBlack)) {
+            WeeklyMixContent(value, true, null, false, false, { opened = true }, {}, {}, {}, {})
+        } } }
+        compose.onNodeWithText("29/30 titres prêts. Tu peux fermer l’application.").assertExists()
+        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        compose.onNodeWithText("Mélanger avec mes favoris").assertDoesNotExist()
+        capture("preparing")
+        compose.runOnIdle { value = ready.copy(tracks = ready.tracks.take(29)) }
+        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        compose.runOnIdle { value = ready.copy(tracks = List(30) { ready.tracks.first() }) }
+        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        assertFalse(opened)
+    }
+
+    @Test fun readyMixOpensAndOffersBothPlaybackModesAndManualRenewal() {
+        var opened by mutableStateOf(false)
+        val playback = mutableListOf<Boolean>()
+        var renewals = 0
+        compose.setContent { AuraTheme { Box(Modifier.fillMaxSize().background(DeepBlack)) {
+            WeeklyMixContent(ready, true, null, false, opened, { opened = true }, { opened = false },
+                { renewals++ }, {}, { playback.add(it) })
+            SideEffect { ShadowDialog.getLatestDialog()?.window?.setLayout(822, 1_782) }
+        } } }
+        compose.onNodeWithText("Ouvrir mon mix").assertExists()
+        capture("ready")
+        compose.onNodeWithText("Renouveler maintenant").performClick()
+        compose.runOnIdle { assertEquals(1, renewals); assertTrue(playback.isEmpty()) }
+        compose.onNodeWithText("Ouvrir mon mix").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Écouter les 30 titres").performClick()
+        compose.onNodeWithText("Mélanger avec mes favoris").performClick()
+        capture("list")
+        compose.runOnIdle { assertEquals(listOf(false, true), playback) }
+    }
+}

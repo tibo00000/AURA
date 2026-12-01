@@ -1,0 +1,34 @@
+package com.aura.music.data.network
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+
+@Serializable
+data class WeeklySeed(val name: String, @SerialName("deezer_id") val deezerId: String? = null)
+
+@Serializable
+data class WeeklyProfile(
+    val artists: List<WeeklySeed>,
+    @SerialName("known_ids") val knownIds: List<String>,
+    @SerialName("known_titles") val knownTitles: List<String>,
+)
+
+@Serializable
+data class WeeklyMixData(
+    val status: String = "uninitialized",
+    @SerialName("ready_count") val readyCount: Int = 0,
+    val total: Int = 30,
+    val week: String = "",
+    val message: String? = null,
+    val tracks: List<WeeklyMixTrack> = emptyList(),
+)
+
+@Serializable
+data class WeeklyMixTrack(
+    val id: String,
+    val title: String? = null,
+    @SerialName("artist_name") val artistName: String? = null,
+    @SerialName("album_title") val albumTitle: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("cover_uri") val coverUri: String? = null,
+)

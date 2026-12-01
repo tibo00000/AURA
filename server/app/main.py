@@ -19,6 +19,8 @@ async def lifespan(app: FastAPI):
     worker = None
     worker_task = None
     metadata_task = None
+    mix_task = None
+    from app.api.routes.weekly_mix import service as weekly_mix
     if settings.app_env != "test":
         from app.services.metadata_transition import resume_transitions
         metadata_task = asyncio.create_task(resume_transitions(download_service.deezer_client))
@@ -38,10 +40,17 @@ async def lifespan(app: FastAPI):
             download_service._backfill_global_cache()
         except Exception as e:
             logger.warning("Startup global cache backfill failed: %s", e)
+    if settings.app_env != 'test':
+        weekly_mix.stopping.clear()
+        mix_task = asyncio.create_task(weekly_mix.run())
     try:
         yield
     finally:
         try:
+            if mix_task is not None:
+                weekly_mix.stopping.set()
+                mix_task.cancel()
+                await asyncio.gather(mix_task, return_exceptions=True)
             if metadata_task is not None:
                 metadata_task.cancel()
                 await asyncio.gather(metadata_task, return_exceptions=True)

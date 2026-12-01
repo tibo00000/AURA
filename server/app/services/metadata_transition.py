@@ -4,6 +4,7 @@ from app.core.aura_id_codec import parse_aura_id, build_aura_id
 from app.schemas.artist_credits import deezer_artist_credits
 from app.services.audio_matching import title_match_score
 from app.providers.deezer.exceptions import DeezerNotFound
+from app.services.catalogue_metadata import merge_metadata, deezer_recording_fields
 
 VERSION = 1
 
@@ -60,22 +61,17 @@ async def resolve_metadata(client, track_id, metadata):
     return {'status':'resolved','version':VERSION,'artists':credits,'title':candidate.get('title'),
         'album_title':album.get('title'),'duration_ms':(candidate.get('duration') or 0)*1000,
         'album_id':build_aura_id('album','deezer',str(album['id'])) if album.get('id') else None,
-        'cover_uri':album.get('cover_big') or album.get('cover_medium')}
+        'cover_uri':album.get('cover_big') or album.get('cover_medium'),
+        'recording_metadata':deezer_recording_fields(candidate)}
 
 
 def fill_missing(existing, result):
     updated=dict(existing)
     if result['status']=='resolved':
-        old_credits=updated.get('artists') or []
-        old_ids={a.get('id') for a in old_credits}
-        new_ids={a.get('id') for a in result['artists']}
-        if updated.get('artists_origin') != 'manual' and not updated.get('artist_correction') and old_ids.issubset(new_ids):
-            updated['artists']=result['artists'] if len(result['artists'])>=len(old_credits) else old_credits
-        if not updated.get('artist_id') and result['artists'] and updated.get('artists_origin')!='manual' and not updated.get('artist_correction'):updated['artist_id']=result['artists'][0]['id']
-        if not updated.get('artist_name') and result['artists']:updated['artist_name']=', '.join(a['name'] for a in result['artists'])
-        if not updated.get('album_id') and result.get('album_id') and (not updated.get('album_title') or label(updated['album_title'])==label(result.get('album_title'))):updated['album_id']=result['album_id']
-        for key in ('title','album_title','duration_ms','cover_uri'):
-            if not updated.get(key) and result.get(key):updated[key]=result[key]
+        incoming = dict(result)
+        if updated.get('album_title') and label(updated['album_title']) != label(result.get('album_title')):
+            incoming.pop('album_id', None)
+        updated = merge_metadata(updated, incoming, source='metadata_transition')
     updated['metadata_transition_version']=VERSION
     updated['metadata_transition_status']=result['status']
     return updated

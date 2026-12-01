@@ -95,7 +95,7 @@ internal class PlaylistSourceReader(
                             id = "art_" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
                                 "v1:artist:${provider}:$id".toByteArray(Charsets.UTF_8)),
                             name = name, provider = provider, providerId = id,
-                            role = if (index == 0) "primary" else "performer",
+                            role = if (index == 0) "primary" else if (!spotify && value.optString("role") == "Featured") "featured" else "performer",
                         )
                     }.distinctBy { it.id },
                 album = album?.optionalText(if (spotify) "name" else "title"),

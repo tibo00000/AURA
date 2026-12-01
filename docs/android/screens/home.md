@@ -29,10 +29,14 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - toucher une carte ouvre `Playlist Detail`
 
 ## Mixes et recommandations
-- cartes de categorie a fort impact visuel
-- scroll horizontal
-- peut contenir des mixes locaux ou des recommandations derivees plus tard
-- si la recommandation online n'est pas disponible, la section peut etre masquee sans casser l'ecran
+- la section « Ta découverte de la semaine » remplace l'ancienne carte AURA Mix inactive
+- trente titres inconnus du compte, préparés dans le cloud depuis les écoutes et favoris AURA
+- nouvel ensemble le lundi à partir de 06:00 Europe/Paris ; renouvellement manuel depuis la carte prête ou en échec
+- pendant la préparation, seul le compteur est visible ; carte et lecture inaccessibles avant trente titres disponibles
+- « Ouvrir mon mix » présente une feuille avec les titres et deux actions : écouter les trente titres ou les mélanger aux favoris
+- aucune modification des favoris ni copie hors ligne automatique ; la préparation continue app fermée
+- une erreur de connexion reste locale à cette section, sans bloquer la bibliothèque
+- contrat et limites : `docs/architecture/weekly-discovery.md`
 
 ## Acces rapide aux downloads
 - carte ou ligne dediee

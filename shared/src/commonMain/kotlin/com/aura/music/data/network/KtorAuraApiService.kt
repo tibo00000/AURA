@@ -30,6 +30,16 @@ class KtorAuraApiService(
 
     private val cleanBaseUrl = baseUrl.removeSuffix("/")
 
+    override suspend fun weeklyMix(token: String): AuraResponse<WeeklyMixData> =
+        client.get("$cleanBaseUrl/me/weekly-mix") { header("Authorization", token) }.body()
+
+    override suspend fun registerWeeklyMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> =
+        client.post("$cleanBaseUrl/me/weekly-mix" + if (refresh) "/refresh" else "") {
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(profile)
+        }.body()
+
     override suspend fun resolveMissingMetadata(token: String, request: MetadataResolveRequestDto): AuraResponse<MetadataResolveResultDto> =
         client.post("$cleanBaseUrl/me/metadata/resolve") {
             header("Authorization", token)
