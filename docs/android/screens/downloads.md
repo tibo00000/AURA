@@ -34,6 +34,12 @@ Suivre l'etat des traitements lies a la disponibilite locale des pistes.
   dialogue précise cette portée ; une erreur de recherche ou de soumission est
   affichée distinctement d'une recherche sans résultat, avec le motif serveur
   disponible et le statut HTTP en repli. Aucun POST n'est rejoué automatiquement.
+  La saisie annule immédiatement la recherche précédente et lance la suivante
+  après 400 ms ; une réponse tardive ne remplace pas les derniers résultats. La liste affichée
+  reste un instantané immuable pendant son affichage différé Compose, y compris
+  lorsqu'on efface la recherche. Les vidéos sans identifiant sont ignorées et
+  chaque identifiant n'apparaît qu'une fois. Pendant l'envoi d'un choix, recherche,
+  aperçu et annulation sont désactivés ; un refus rend le choix à nouveau possible.
   Après réussite du job manuel le plus récent de la piste, la nouvelle copie
   privée est téléchargée et validée avant remplacement atomique. Le fichier
   MediaStore d'origine, les favoris et les métadonnées sont conservés. Une
