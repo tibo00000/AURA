@@ -5,7 +5,8 @@ Pydantic schemas for the /me endpoints.
 import re
 from typing import Optional, List, Literal
 from uuid import UUID
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_validator, field_validator
+from datetime import datetime, timezone
 
 
 class UserSettingsResponse(BaseModel):
@@ -59,6 +60,17 @@ class PlaylistTrackMetadata(BaseModel):
     album: str | None = Field(default=None, max_length=512)
     duration_ms: int | None = Field(default=None, ge=0, le=999999999)
     cover_uri: str | None = Field(default=None, max_length=1200)
+    source_added_at: str | None = Field(default=None, max_length=64)
+
+    @field_validator('source_added_at')
+    @classmethod
+    def valid_source_added_at(cls, value):
+        if value is None:
+            return None
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if parsed.tzinfo is None:
+            raise ValueError('Source addition date requires a timezone')
+        return parsed.astimezone(timezone.utc).isoformat()
 
 
 class PlaylistRefreshTrack(PlaylistTrackMetadata):
@@ -85,6 +97,7 @@ class PlaylistRefreshResult(BaseModel):
     excluded_count: int
     present_count: int
     uncertain: list[PlaylistUncertainTrack] = Field(default_factory=list)
+    source_added_at_by_item: dict[str, str] = Field(default_factory=dict)
 
 
 class PlaylistItemResponse(BaseModel):

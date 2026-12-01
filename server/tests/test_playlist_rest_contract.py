@@ -60,6 +60,7 @@ def test_playlist_refresh_passes_canonical_track_identity_and_stable_request_to_
         "status": "applied", "request_id": request_id, "source_revision": 1,
         "completed_at": "2026-11-14T10:30:00Z", "added_count": 1,
         "excluded_count": 0, "present_count": 0, "uncertain": [],
+        "source_added_at_by_item": {"occurrence": "2020-03-01T10:00:00Z"},
     }
     api = FastAPI()
     api.include_router(me.router)
@@ -67,7 +68,7 @@ def test_playlist_refresh_passes_canonical_track_identity_and_stable_request_to_
     api.dependency_overrides[get_current_user_client] = lambda: db
     response = TestClient(api).post("/me/playlists/playlist:original/refresh", json={
         "request_id": request_id, "source_revision": 1,
-        "tracks": [{"provider": "deezer", "provider_id": "789", "title": "Title", "artist": "Artist"}],
+        "tracks": [{"provider": "deezer", "provider_id": "789", "title": "Title", "artist": "Artist", "source_added_at": "2020-03-01T11:00:00+01:00"}],
     })
     assert response.status_code == 200
     assert response.json()["data"]["request_id"] == request_id
@@ -75,6 +76,16 @@ def test_playlist_refresh_passes_canonical_track_identity_and_stable_request_to_
     assert name == "aura_commit_playlist_refresh"
     assert args["p_request_id"] == request_id
     assert args["p_tracks"][0]["track_id"] == build_aura_id("track", "deezer", "789")
+    assert args["p_tracks"][0]["source_added_at"] == "2020-03-01T10:00:00+00:00"
+    assert response.json()["data"]["source_added_at_by_item"]["occurrence"] == "2020-03-01T10:00:00Z"
+
+
+@pytest.mark.parametrize('date', ['not-a-date', '2020-03-01', '2020-99-01T10:00:00Z'])
+def test_source_date_requires_a_real_timestamp_with_timezone(date):
+    from app.schemas.me import PlaylistTrackMetadata
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        PlaylistTrackMetadata(provider='deezer', provider_id='789', title='Song', artist='Artist', source_added_at=date)
 
 
 @pytest.mark.parametrize("reason,expected_header", [("playlist_link_changed", "playlist_link_changed"), (None, None)])

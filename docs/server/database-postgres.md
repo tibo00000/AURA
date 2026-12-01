@@ -1,5 +1,13 @@
 # Postgres Schema
 
+## Dates d'ajout des playlists source
+`playlist_items.source_metadata.source_added_at` conserve une date source connue,
+séparée de `added_at` qui reste l'ajout à Aura. La fonction transactionnelle
+`aura_commit_playlist_refresh` complète les occurrences exactes déjà importées et
+retourne `source_added_at_by_item` dans le bilan conservé et synchronisé. Aucun
+changement de table, d'ordre, d'identité audio ou de règle d'appartenance n'est requis.
+Migration : `20261201141129_playlist_source_added_dates.sql`.
+
 ## Confirmation d'une copie déjà associée
 
 La migration `20261119005133_playlist_confirmed_occurrence_reuse.sql` remplace

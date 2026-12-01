@@ -50,7 +50,8 @@ fun EditTrackMetadataBottomSheet(
     val scope = rememberCoroutineScope()
 
     var title by remember(track.id) { mutableStateOf(track.title) }
-    var artistName by remember(track.id) { mutableStateOf(track.artistName ?: "") }
+    var artistNames by remember(track.id) { mutableStateOf(listOf(ArtistNameField(name = track.artistName))) }
+    var isLoadingArtists by remember(track.id) { mutableStateOf(true) }
     var albumTitle by remember(track.id) { mutableStateOf(track.albumTitle ?: "") }
     var trackNumber by remember(track.id) { mutableStateOf("") }
     var year by remember(track.id) { mutableStateOf("") }
@@ -75,6 +76,16 @@ fun EditTrackMetadataBottomSheet(
 
     // Recherche automatique des suggestions Deezer au montage
     LaunchedEffect(track.id) {
+        try {
+            val names = localLibraryRepository.getTrackArtistNames(track.id)
+            if (names.isNotEmpty()) artistNames = names.map { ArtistNameField(name = it) }
+            isLoadingArtists = false
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            isSearchingSuggestions = false
+            errorMessage = "Impossible de charger les artistes. Ferme cette fenêtre puis réessaie."
+            return@LaunchedEffect
+        }
         withContext(Dispatchers.IO) {
             try {
                 val query = "${track.title} ${track.artistName ?: ""}".trim()
@@ -280,7 +291,7 @@ fun EditTrackMetadataBottomSheet(
                             .fillMaxWidth()
                             .clickable {
                                 title = suggestion.title
-                                artistName = suggestion.displayArtistName
+                                artistNames = (suggestion.artists.map { it.name }.ifEmpty { listOf(suggestion.displayArtistName) }).map { ArtistNameField(name = it) }
                                 albumTitle = suggestion.displayAlbumTitle ?: ""
                                 if (!suggestion.coverUri.isNullOrBlank()) {
                                     selectedCoverUriOrUrl = suggestion.coverUri
@@ -338,7 +349,7 @@ fun EditTrackMetadataBottomSheet(
                             TextButton(
                                 onClick = {
                                     title = suggestion.title
-                                    artistName = suggestion.displayArtistName
+                                    artistNames = (suggestion.artists.map { it.name }.ifEmpty { listOf(suggestion.displayArtistName) }).map { ArtistNameField(name = it) }
                                     albumTitle = suggestion.displayAlbumTitle ?: ""
                                     if (!suggestion.coverUri.isNullOrBlank()) {
                                         selectedCoverUriOrUrl = suggestion.coverUri
@@ -380,23 +391,7 @@ fun EditTrackMetadataBottomSheet(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    OutlinedTextField(
-                        value = artistName,
-                        onValueChange = { artistName = it },
-                        label = { Text("Artiste") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = BlazeOrange,
-                            unfocusedBorderColor = HairlineDark,
-                            focusedLabelColor = BlazeOrange,
-                            unfocusedLabelColor = TextMuted,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    )
+                    TrackArtistFields(artistNames, { artistNames = it }, enabled = !isSaving && !isLoadingArtists)
 
                     OutlinedTextField(
                         value = albumTitle,
@@ -495,13 +490,18 @@ fun EditTrackMetadataBottomSheet(
                                 errorMessage = "Le titre ne peut pas être vide"
                                 return@Button
                             }
+                            if (artistNames.any { it.name.isBlank() }) {
+                                errorMessage = "Renseigne chaque artiste ou retire le champ vide."
+                                return@Button
+                            }
                             isSaving = true
                             errorMessage = null
                             scope.launch {
                                 val result = localLibraryRepository.updateTrackMetadata(
                                     trackId = track.id,
                                     newTitle = title,
-                                    newArtistName = artistName,
+                                    newArtistName = artistNames.joinToString(", ") { it.name.trim() },
+                                    newArtistNames = artistNames.map { it.name },
                                     newAlbumTitle = albumTitle.ifBlank { null },
                                     coverSourceUriOrUrl = selectedCoverUriOrUrl,
                                     trackNumber = trackNumber.ifBlank { null },
@@ -524,7 +524,7 @@ fun EditTrackMetadataBottomSheet(
                             containerColor = BlazeOrange,
                             contentColor = TextOnAccent
                         ),
-                        enabled = !isSaving
+                        enabled = !isSaving && !isLoadingArtists
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(
@@ -540,6 +540,36 @@ fun EditTrackMetadataBottomSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+internal data class ArtistNameField(val key: String = java.util.UUID.randomUUID().toString(), val name: String)
+
+@Composable
+internal fun TrackArtistFields(fields: List<ArtistNameField>, onChange: (List<ArtistNameField>) -> Unit, enabled: Boolean = true) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        fields.forEachIndexed { index, field -> key(field.key) {
+            OutlinedTextField(
+                value = field.name,
+                onValueChange = { value -> onChange(fields.map { if (it.key == field.key) it.copy(name = value) else it }) },
+                label = { Text(if (index == 0) "Artiste principal" else "Artiste ${index + 1}") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = enabled,
+                trailingIcon = if (fields.size > 1) {{ IconButton(
+                    onClick = { onChange(fields.filterNot { it.key == field.key }) }, enabled = enabled,
+                ) { Icon(Icons.Rounded.Close, "Retirer ${field.name.ifBlank { "l’artiste ${index + 1}" }}", tint = TextMuted) } }} else null,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BlazeOrange, unfocusedBorderColor = HairlineDark,
+                    focusedLabelColor = BlazeOrange, unfocusedLabelColor = TextMuted,
+                    focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary,
+                ), shape = RoundedCornerShape(12.dp),
+            )
+        } }
+        TextButton(onClick = { onChange(fields + ArtistNameField(name = "")) }, enabled = enabled && fields.size < 32) {
+            Icon(Icons.Rounded.Add, null, tint = BlazeOrange, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Ajouter un artiste", color = BlazeOrange)
         }
     }
 }

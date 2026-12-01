@@ -1,5 +1,16 @@
 # Playlists Screens
 
+## Tri d'affichage
+Le menu de la playlist propose `Trier` : ordre de la playlist, plus récents et artiste.
+Le choix agit sur l'affichage et la lecture lancée depuis cette liste, sans modifier
+les positions synchronisées. Le réordonnancement manuel reste réservé à l'ordre de
+la playlist. Le tri artiste utilise le nom du principal, puis le titre ; les égalités
+conservent l'ordre stable des occurrences, y compris les doublons.
+`Plus récents` utilise la date d'ajout dans la source lorsqu'elle est connue, puis
+la date d'ajout à Aura. Une actualisation de la source peut compléter les dates des
+titres déjà importés sans ajouter de doublon. Une date absente ou ambiguë n'est
+jamais inventée à partir de la date de sortie ou de la position de la piste.
+
 ## Demande de fichiers cloud : retour et versions ambiguës
 
 La confirmation indique le nombre de titres indisponibles dans le dernier

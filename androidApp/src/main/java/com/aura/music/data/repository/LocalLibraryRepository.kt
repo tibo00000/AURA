@@ -933,6 +933,7 @@ class LocalLibraryRepository(
         coverSourceBytes: ByteArray? = null,
         trackNumber: String? = null,
         year: String? = null,
+        newArtistNames: List<String>? = null,
     ): Result<TrackListRow> = audioMetadataEditor.updateTrackMetadata(
         trackId = trackId,
         newTitle = newTitle,
@@ -942,7 +943,12 @@ class LocalLibraryRepository(
         coverSourceBytes = coverSourceBytes,
         trackNumber = trackNumber,
         year = year,
+        newArtistNames = newArtistNames,
     )
+
+    suspend fun getTrackArtistNames(trackId: String): List<String> = withContext(Dispatchers.IO) {
+        database.trackArtistDao().getArtists(trackId).map { it.name }
+    }
 
     companion object {
         const val ACTIVE_SNAPSHOT_ID = "active"

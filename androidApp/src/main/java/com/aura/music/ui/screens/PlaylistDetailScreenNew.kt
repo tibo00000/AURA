@@ -44,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,6 +117,7 @@ fun PlaylistDetailScreenNew(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showMenuOpen by remember { mutableStateOf(false) }
+    var showSortOptions by remember(playlistId) { mutableStateOf(false) }
     var exportReport by remember { mutableStateOf<com.aura.music.data.playlist.ExportReport?>(null) }
     val detail = detailState.value
  
@@ -153,6 +155,13 @@ fun PlaylistDetailScreenNew(
     var trackToLink by remember(playlistId, auraScope) { mutableStateOf<com.aura.music.data.network.PlaylistTrackMetadata?>(null) }
     val lastRefresh = remember(sourceState?.lastRefreshJson) {
         sourceState?.lastRefreshJson?.let { runCatching { Json.decodeFromString<PlaylistRefreshResult>(it) }.getOrNull() }
+    }
+    val sortPreferenceKey = "playlist_sort_${auraScope?.userId.orEmpty()}:$playlistId"
+    var selectedSort by remember(sortPreferenceKey) {
+        mutableStateOf(PlaylistSort.entries.firstOrNull { it.name == sharedPrefs.getString(sortPreferenceKey, null) } ?: PlaylistSort.PlaylistOrder)
+    }
+    val displayedTracks = remember(detail?.tracks, selectedSort, lastRefresh?.sourceAddedAtByItem) {
+        sortedPlaylistTracks(detail?.tracks.orEmpty(), selectedSort, lastRefresh?.sourceAddedAtByItem.orEmpty())
     }
     androidx.compose.runtime.LaunchedEffect(playlistId, auraScope, lastRefresh?.requestId) {
         if (lastRefresh?.uncertain?.isNotEmpty() == true) showUncertainTracks = true
@@ -475,7 +484,7 @@ fun PlaylistDetailScreenNew(
                             // Grand bouton Play principal
                             IconButton(
                                 onClick = {
-                                    playEntries(detail.tracks, false)
+                                    playEntries(displayedTracks, false)
                                 },
                                 modifier = Modifier
                                     .size(56.dp)
@@ -493,7 +502,7 @@ fun PlaylistDetailScreenNew(
                             // Bouton Shuffle secondaire
                             IconButton(
                                 onClick = {
-                                    playEntries(detail.tracks, true)
+                                    playEntries(displayedTracks, true)
                                 },
                                 modifier = Modifier
                                     .size(44.dp)
@@ -578,7 +587,7 @@ fun PlaylistDetailScreenNew(
 
                             Box {
                                 IconButton(
-                                    onClick = { showSyncOptions = false; showMenuOpen = true },
+                                    onClick = { showSyncOptions = false; showSortOptions = false; showMenuOpen = true },
                                     modifier = Modifier.size(40.dp)
                                 ) {
                                     Icon(
@@ -590,9 +599,15 @@ fun PlaylistDetailScreenNew(
 
                                 DropdownMenu(
                                     expanded = showMenuOpen,
-                                    onDismissRequest = { showMenuOpen = false; showSyncOptions = false },
+                                    onDismissRequest = { showMenuOpen = false; showSyncOptions = false; showSortOptions = false },
                                 ) {
-                                    if (showSyncOptions) {
+                                    if (showSortOptions) {
+                                        PlaylistSortOptions(selectedSort, onSelect = {
+                                            selectedSort = it
+                                            sharedPrefs.edit().putString(sortPreferenceKey, it.name).apply()
+                                            showMenuOpen = false
+                                        }, onBack = { showSortOptions = false })
+                                    } else if (showSyncOptions) {
                                         DropdownMenuItem(
                                             text = { Text("Retour") },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null) },
@@ -622,6 +637,11 @@ fun PlaylistDetailScreenNew(
                                             onClick = { showMenuOpen = false; requestCloud() },
                                         )
                                     } else {
+                                        DropdownMenuItem(
+                                            text = { Text("Trier") },
+                                            leadingIcon = { Icon(Icons.Rounded.Sort, contentDescription = null) },
+                                            onClick = { showSortOptions = true },
+                                        )
                                         DropdownMenuItem(
                                             text = { Text(if (sourceName == null) "Associer une source" else "Actualiser depuis $sourceName") },
                                             leadingIcon = { Icon(if (sourceName == null) Icons.Rounded.Link else Icons.Rounded.Refresh, contentDescription = null) },
@@ -728,12 +748,12 @@ fun PlaylistDetailScreenNew(
                     }
                 } else {
                     itemsIndexed(
-                        items = detail.tracks,
+                        items = displayedTracks,
                         key = { _, track -> track.playlistItemId },
                         contentType = { _, _ -> "track_row" }
                     ) { index, track ->
-                        val onPlayTrackClick = remember(track.playlistItemId, detail.tracks) {
-                            { playEntries(detail.tracks, false, track.playlistItemId) }
+                        val onPlayTrackClick = remember(track.playlistItemId, displayedTracks) {
+                            { playEntries(displayedTracks, false, track.playlistItemId) }
                         }
                         val onRefreshClick = remember { { refreshTick++; Unit } }
                         val onAddToPlaylistClick = remember { { t: PlaylistTrackRow -> activeTrackForPlaylist = t } }
@@ -765,8 +785,8 @@ fun PlaylistDetailScreenNew(
                             onAddToQueue = onAddToQueueClick,
                             verifiedCloud = acquisitionsByTrack[track.trackId]?.availability?.let { it == "available" }
                                 ?: (track.trackId in syncedCloudTrackIds),
-                            canMoveUp = index > 0,
-                            canMoveDown = index < detail.tracks.lastIndex,
+                            canMoveUp = selectedSort == PlaylistSort.PlaylistOrder && index > 0,
+                            canMoveDown = selectedSort == PlaylistSort.PlaylistOrder && index < displayedTracks.lastIndex,
                             cloudFileRepository = cloudFileRepository,
                             job = jobsByTrack[track.trackId],
                             acquisition = acquisitionsByTrack[track.trackId],

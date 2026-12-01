@@ -1,5 +1,13 @@
 # Titres à plusieurs artistes : transition
 
+## Édition manuelle des crédits
+La feuille de modification conserve son formulaire et présente un champ par artiste,
+avec ajout et retrait explicites. Le premier artiste est le principal. Les noms ne
+sont jamais découpés sur une virgule. Les suggestions officielles et la réouverture
+restaurent la liste structurée ; l'enregistrement remplace les crédits ordonnés et
+leurs champs de compatibilité dans la même transaction Room. Une modification du
+titre seule conserve les crédits existants et leur provenance.
+
 ## Périmètre et autorisation
 
 Android reste la priorité. Les corrections déjà testées de demandes cloud servent

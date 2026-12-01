@@ -22,6 +22,18 @@ class PlaylistSourceReaderTest {
     private val link = PlaylistSourceReference("spotify", "0123456789ABCDEFGHIJKL")
     private val endpoint = "https://api.spotify.com/v1/playlists/${link.externalId}/items"
 
+    @Test fun spotifyPreservesSourceAdditionDatesAndIgnoresMissingOrInvalidValues() = runBlocking {
+        for (date in listOf("2021-03-01T10:00:00Z", "invalid", null)) {
+            val reader = PlaylistSourceReader({ "fixture-token" }) { uri, _ ->
+                if (uri.query == "fields=snapshot_id") JSONObject("""{"snapshot_id":"fixture"}""")
+                else page("0123456789ABCDEFGHIJKN", "Song", null, 1).apply {
+                    getJSONArray("items").getJSONObject(0).put("added_at", date ?: JSONObject.NULL)
+                }
+            }
+            assertEquals(date?.takeUnless { it == "invalid" }, reader.read(link).single().sourceAddedAt)
+        }
+    }
+
     @Test
     fun spotifyReadsEveryPageAndKeepsMusicalMetadata() = runBlocking {
         val reader = PlaylistSourceReader({ "fixture-token" }) { uri, token ->

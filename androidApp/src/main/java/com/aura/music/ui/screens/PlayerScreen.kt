@@ -1558,7 +1558,7 @@ fun SleepTimerDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    onSetTimer(15, false)
+                                    onSetTimer(5, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1568,11 +1568,11 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("15 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("5 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                             Button(
                                 onClick = {
-                                    onSetTimer(30, false)
+                                    onSetTimer(10, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1582,7 +1582,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("30 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("10 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Row(
@@ -1591,7 +1591,7 @@ fun SleepTimerDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    onSetTimer(45, false)
+                                    onSetTimer(20, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1601,7 +1601,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("45 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("20 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                             Button(
                                 onClick = {
@@ -1615,7 +1615,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("60 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("1 h", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

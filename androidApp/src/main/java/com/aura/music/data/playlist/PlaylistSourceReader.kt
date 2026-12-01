@@ -53,8 +53,14 @@ internal class PlaylistSourceReader(
                 if (value.optString("type") == "episode" || value.optBoolean("is_local")) return@mapNotNull null
                 value
             } else entry
-            parseTrack(track, reference.provider)
-        }.distinctBy { it.providerId }
+            parseTrack(track, reference.provider).copy(sourceAddedAt = if (spotify) {
+                entry.optionalText("added_at")?.let { value -> runCatching { java.time.Instant.parse(value).toString() }.getOrNull() }
+            } else null)
+        }.groupBy { it.providerId }.values.map { occurrences ->
+            // This importer keeps one occurrence per provider ID. Never attribute
+            // one of several different occurrence dates to that merged entry.
+            occurrences.first().copy(sourceAddedAt = occurrences.map { it.sourceAddedAt }.distinct().singleOrNull())
+        }
     }
 
     internal suspend fun readTrackMetadata(trackId: String): PlaylistTrackMetadata? = withContext(Dispatchers.IO) {

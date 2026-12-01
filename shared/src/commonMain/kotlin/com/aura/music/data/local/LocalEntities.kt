@@ -302,6 +302,7 @@ data class PlaylistTrackRow(
     @ColumnInfo(name = "artist_id") val artistId: String? = null,
     @ColumnInfo(name = "album_id") val albumId: String? = null,
     @ColumnInfo(name = "is_liked") val isLiked: Boolean = false,
+    @ColumnInfo(name = "primary_artist_name") val primaryArtistName: String? = null,
 )
 
 @Immutable

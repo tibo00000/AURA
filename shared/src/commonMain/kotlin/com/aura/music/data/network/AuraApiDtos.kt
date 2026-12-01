@@ -531,6 +531,7 @@ data class PlaylistTrackMetadata(
     @SerialName("requires_confirmation") val requiresConfirmation: Boolean = false,
     @SerialName("track_id") val trackId: String? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
+    @SerialName("source_added_at") val sourceAddedAt: String? = null,
 )
 
 @Serializable
@@ -551,6 +552,7 @@ data class PlaylistRefreshResult(
     @SerialName("excluded_count") val excludedCount: Int,
     @SerialName("present_count") val presentCount: Int,
     val uncertain: List<PlaylistTrackMetadata> = emptyList(),
+    @SerialName("source_added_at_by_item") val sourceAddedAtByItem: Map<String, String> = emptyMap(),
 )
 
 @Serializable

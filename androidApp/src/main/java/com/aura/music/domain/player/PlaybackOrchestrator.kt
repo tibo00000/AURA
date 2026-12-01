@@ -503,6 +503,7 @@ class PlaybackOrchestrator(
         if (state.repeatMode == RepeatMode.One) {
             android.util.Log.d("PlaybackOrchestrator", "handleNext: RepeatOne active, seeking to 0")
             controller?.seekTo(0)
+            controller?.play()
             return
         }
 
@@ -526,6 +527,7 @@ class PlaybackOrchestrator(
             saveSnapshot()
             syncUiState()
         }
+        ctrl.play()
     }
 
     private fun handlePrevious() {

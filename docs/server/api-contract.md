@@ -1,5 +1,18 @@
 # API Contract
 
+## Dates d'ajout des playlists importées
+Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601
+avec fuseau, optionnelle. Spotify fournit `added_at` par occurrence ; l'importeur
+la conserve quand elle est valide. Une date manquante ou ambiguë reste inconnue.
+Le bilan `PlaylistRefreshResult` expose `source_added_at_by_item` (ID d'occurrence
+Aura → date source). Cette carte est conservée dans le résultat transactionnel et
+le snapshot existants, sans nouvelle table ni migration Room. Le client peut trier
+avec cette date, puis `playlist_items.added_at` en repli.
+La migration `20261201141129_playlist_source_added_dates.sql` complète aussi les
+occurrences existantes portant une référence fournisseur exacte lors du prochain
+rafraîchissement. Elle conserve ID, positions, favoris, fichiers et date d'ajout à
+Aura ; elle n'ajoute pas de demande audio pour ce complément de date.
+
 ## Métadonnées des jobs et relance des fichiers de playlist
 
 `GET /downloads` fournit deux champs facultatifs : `metadata` (titre, artiste,
