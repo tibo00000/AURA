@@ -219,6 +219,19 @@ contrôle les préconditions/RLS du lot 2 et les predicates CAS/rollback du lot 
 Les tests ASGI utilisent des JWT signés synthétiques et le test SDK un transport
 HTTP local simulé. Ils ne constituent pas une intégration Supabase réelle.
 
+## Compatibilité du lecteur YouTube
+
+- Le backend fixe `yt-dlp==2026.11.23` pour intégrer la correction du lecteur
+  YouTube provoquant `a.addOnDisposeCallback is not a function` dans le solveur
+  JavaScript, puis `Requested format is not available`. Le runtime Deno et le
+  solveur EJS restent nécessaires ; une recherche de catalogue réussie ne valide
+  pas l'extraction audio.
+- Toute mise à jour de cet outil se valide dans une image candidate avec un
+  contrôle de dépendances, les tests backend et une extraction de la vidéo
+  concernée sans publication dans le cache ou les fichiers des utilisateurs.
+  Les cookies, jetons et URL signées ne sont pas inclus dans le diagnostic rendu.
+- Source du correctif : https://github.com/yt-dlp/yt-dlp/issues/18123.
+
 ## Integration produit
 - L'ecran `Downloads` consomme directement cet etat.
 - Les logs applicatifs lient chaque job a ses erreurs et a son provider source.
