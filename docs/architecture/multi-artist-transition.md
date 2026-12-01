@@ -99,7 +99,11 @@ Une réponse partielle ne retire jamais des artistes invités déjà connus. La 
 
 Un résultat de métadonnées non identifié signifie que le fournisseur n'a pas donné une correspondance assez sûre pour compléter les champs. Il ne signifie pas que le fichier audio est absent ou illisible. Les choix de version audio déjà en attente dans les téléchargements restent indépendants de ce rattrapage.
 
-## État livré et résultats en production
+## Mise à jour du 1er décembre 2026
+
+Backend actif : `sha256:ccdc92af32834af5ceccd385628989aabe07bd4f2e235b1fb8dd7553e5bea79d`, 456 tests Linux natifs réussis et 64 empreintes runtime vérifiées ; configuration et protections conservées. Android 0.7.0/code 11 publiée, avec édition ordonnée multi-artistes, changement audio manuel rétabli et tri des playlists. Migration complémentaire `20261201141129_playlist_source_added_dates.sql` nominativement approuvée et appliquée ; détails de contrôle dans `BUILD.md`.
+
+## État historique de la livraison 0.6.0
 
 Backend actif : `sha256:3b72b8fd4d526537edec19df14f8535eb159225bbaf955c5f27dc345b9b3f7a3`, runtime serveur du commit `16024fee`, 441 tests de l'image réussis. Configuration d'acquisition automatique et protections conservées ; OTA 0.6.0/code 10 publiée le 21 novembre après validation téléphone. Le correctif d'identifiants historiques ne modifie que la validation introduite par ce lot : les 11 IDs audio `track_…` existants restent utilisables, avec les mêmes protections d'appartenance et d'exclusion. Migration complémentaire `20261119171920_playlist_legacy_audio_identity_reuse.sql`, autorisée par l'instruction générale utilisateur et appliquée (historique `20261119172246`) ; corps normalisé `bb5160ce4e765f8c6d72a420cece9a22`, droits contrôlés, empreinte Titi inchangée. Les deux migrations sont validées dans PostgreSQL isolé avec la confirmation d'un ID historique.
 
