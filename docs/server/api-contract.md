@@ -847,7 +847,15 @@ peut se terminer. Une réponse 204 ne révoque pas les fichiers déjà synchroni
 
 `POST /downloads/reassign` conserve son contrat201/job existant et accepte en
 plus `reason` optionnel : `incorrect_audio`, `quality`, `wrong_version`, `other`.
-Le champ n'est pas du texte libre ; source_hint, tokens, URL source et email ne
+Le `track_id` conserve exactement l'identité audio persistée, y compris les
+formats historiques `track_…` et `track:…`, en plus de `trk_…`. Il est borné à
+250 caractères ASCII alphanumériques, `_`, `-` et `:` après le préfixe ; aucun
+décodage, renommage ou rapprochement par métadonnées n'est effectué. Une identité
+invalide donne HTTP400 avant mutation. Le choix reste explicite, global et audité ;
+la propagation ne remplace que les copies natives prouvées, jamais les uploads
+privés d'autres membres. Les gardes JWT, propriétaire du job et tentative restent
+obligatoires.
+Le motif `reason` n'est pas du texte libre ; source_hint, tokens, URL source et email ne
 sont pas recopiés dans l'historique. L'acteur vient du JWT vérifié, jamais du payload.
 
 `GET /me/audio-replacements` exige un JWT valide. Cet historique des actions

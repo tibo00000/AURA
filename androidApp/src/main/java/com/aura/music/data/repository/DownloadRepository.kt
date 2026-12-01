@@ -53,6 +53,8 @@ data class DownloadResolutionAlert(
     val singleTitle: String? = null
 )
 
+internal enum class AudioVersionRefresh { APPLIED, ALREADY_APPLIED, FAILED }
+
 /**
  * Repository to orchestrate background downloads of tracks from the AURA backend.
  *
@@ -78,6 +80,9 @@ class DownloadRepository(
 
     private val _audioVersionReassignedFlow = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val audioVersionReassignedFlow = _audioVersionReassignedFlow.asSharedFlow()
+
+    private val _audioVersionRefreshFailedFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val audioVersionRefreshFailedFlow = _audioVersionRefreshFailedFlow.asSharedFlow()
 
     private val _resolutionAlertFlow = MutableSharedFlow<DownloadResolutionAlert>(extraBufferCapacity = 64)
     val resolutionAlertFlow = _resolutionAlertFlow.asSharedFlow()
@@ -306,6 +311,7 @@ class DownloadRepository(
                         if (!auth.isCurrent(pollingAnchor)) break
                         val now = System.currentTimeMillis()
                         val activeJobMap = activeJobs.associateBy { it.id }
+                        val latestJobIds = latestJobIdsByTrack(items)
                         val updatedEntities = mutableListOf<DownloadJobEntity>()
 
                         for (item in items) {
@@ -330,12 +336,16 @@ class DownloadRepository(
                                 updatedEntities.add(entity)
                             }
 
-                            val isReassign = item.operationType == "manual_reassign" ||
-                                manualReassignmentJobIds.remove(item.id)
+                            if (item.operationType == "manual_reassign" && item.id !in latestJobIds) continue
+                            val wasManual = manualReassignmentJobIds.contains(item.id)
+                            val isReassign = item.id in latestJobIds && (item.operationType == "manual_reassign" || wasManual)
                             if (item.status == "succeeded" && item.audioAvailable != false && (existing == null || existing.status != "succeeded" || isReassign)) {
                                 markJobAsCloudReady(
                                     trackId = item.trackId,
                                     invalidateStreamingCache = isReassign,
+                                    replacementJobId = item.id,
+                                    replacementRevision = item.updatedAt,
+                                    userToken = currentToken,
                                     isScopeValid = { auth.isCurrent(pollingAnchor) }
                                 )
                             }
@@ -433,11 +443,14 @@ class DownloadRepository(
                     )
                     database.downloadJobDao().upsert(updatedJob)
                 }
-                val isReassign = manualReassignmentJobIds.remove(job.id)
+                val isReassign = manualReassignmentJobIds.contains(job.id)
                 if (jobData.status == "succeeded" && (!wasSucceeded || isReassign)) {
                     markJobAsCloudReady(
                         trackId = job.trackId,
-                        invalidateStreamingCache = isReassign
+                        invalidateStreamingCache = isReassign,
+                        replacementJobId = job.id,
+                        replacementRevision = jobData.updatedAt,
+                        userToken = userToken
                     )
                 } else if (jobData.status == "requires_resolution") {
                     if (notifiedResolutionJobIds.add(job.id)) {
@@ -469,10 +482,24 @@ class DownloadRepository(
         trackId: String,
         invalidateStreamingCache: Boolean = false,
         emitSuccessEvent: Boolean = true,
-        isScopeValid: () -> Boolean = { true }
+        isScopeValid: () -> Boolean = { true },
+        replacementJobId: String? = null,
+        replacementRevision: String? = null,
+        userToken: String? = null
     ) = withContext(Dispatchers.IO) {
         try {
             if (!isScopeValid()) return@withContext
+            if (invalidateStreamingCache && replacementJobId != null && userToken != null) {
+                when (refreshReassignedAudio(replacementJobId, trackId, userToken, replacementRevision.orEmpty(), isScopeValid)) {
+                    AudioVersionRefresh.FAILED -> {
+                        if (isScopeValid()) _audioVersionRefreshFailedFlow.tryEmit(trackId)
+                        return@withContext
+                    }
+                    AudioVersionRefresh.ALREADY_APPLIED -> return@withContext
+                    AudioVersionRefresh.APPLIED -> Unit
+                }
+                manualReassignmentJobIds.remove(replacementJobId)
+            }
             TrackMediaCoordinator.shared.withTrack(trackId) {
                 if (!isScopeValid()) return@withTrack
                 val currentTrack = database.trackDao().getRawTrackById(trackId)
@@ -512,6 +539,59 @@ class DownloadRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to mark track $trackId as cloud-ready", e)
+        }
+    }
+
+    private fun latestJobIdsByTrack(items: List<com.aura.music.data.network.DownloadJobResponseData>): Set<String> =
+        items.groupBy { it.trackId }.values.mapNotNull { jobs ->
+            jobs.maxByOrNull { parseIsoDateToEpoch(it.createdAt, 0) }?.id
+        }.toSet()
+
+    /** A manual choice may replace the private copy, never the original MediaStore file. */
+    internal suspend fun refreshReassignedAudio(
+        jobId: String, trackId: String, userToken: String, revision: String,
+        isScopeValid: () -> Boolean = { true }
+    ): AudioVersionRefresh = withContext(Dispatchers.IO) {
+        var tempFile: File? = null
+        try {
+            val auth = authSessionManagerProvider()
+            val lease = auth.authorize(userToken)
+            val valid = { isScopeValid() && auth.isCurrent(lease) }
+            if (!valid()) return@withContext AudioVersionRefresh.FAILED
+            val preferences = context.getSharedPreferences("aura_audio_versions", Context.MODE_PRIVATE)
+            val appliedKey = "${lease.userId}:$jobId"
+            if (preferences.getString(appliedKey, null) == revision) return@withContext AudioVersionRefresh.ALREADY_APPLIED
+            val observed = database.trackDao().getMediaLinkByTrackId(trackId)
+            val response = apiService.downloadFile(lease.bearer, jobId)
+            if (!valid() || response.status.value !in 200..299) return@withContext AudioVersionRefresh.FAILED
+            val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
+            val target = File(downloadsDir, "${trackId.replace(':', ';')}.mp3")
+            check(target.canonicalFile.parentFile == downloadsDir.canonicalFile)
+            val staging = File.createTempFile("aura-reassign-", ".tmp", downloadsDir).also { tempFile = it }
+            response.bodyAsChannel().toInputStream().use { input -> staging.outputStream().use { output -> input.copyTo(output) } }
+            if (!valid()) return@withContext AudioVersionRefresh.FAILED
+            val applied = TrackMediaCoordinator.shared.withTrack(trackId) {
+                if (!valid() || database.trackDao().getMediaLinkByTrackId(trackId) != observed) return@withTrack false
+                withContext(NonCancellable) {
+                    database.useWriterConnection { writer -> writer.immediateTransaction {
+                        if (!valid()) return@immediateTransaction false
+                        val track = database.trackDao().getRawTrackById(trackId) ?: return@immediateTransaction false
+                        TrackMediaCoordinator.shared.publish(staging, target)
+                        database.trackDao().upsertTrackMediaLinks(listOf(MediaLinkResolver.resolveOrCreateMediaLink(
+                            database, trackId, target.toURI().toString(), target.length(), "audio/mpeg", System.currentTimeMillis())))
+                        database.trackDao().upsertTrack(track.copy(canonicalAudioSourceType = "downloaded", isDownloadedByAura = true))
+                        true
+                    } }
+                }.also { applied -> if (applied && valid()) preferences.edit().putString(appliedKey, revision).apply() }
+            }
+            if (applied) AudioVersionRefresh.APPLIED else AudioVersionRefresh.FAILED
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not refresh manually selected audio", e)
+            AudioVersionRefresh.FAILED
+        } finally {
+            tempFile?.delete()
         }
     }
 
@@ -601,18 +681,23 @@ class DownloadRepository(
                 ensurePollingStarted(userToken)
             }
 
+            val latestJobIds = latestJobIdsByTrack(items)
             for (item in items) {
                 if (!isScopeValid()) return@withContext false
                 if (item.status == "succeeded" && item.audioAvailable != false) {
+                    if (item.operationType == "manual_reassign" && item.id !in latestJobIds) continue
                     val existingJob = existingJobsById[item.id]
-                    val isReassign = item.operationType == "manual_reassign" ||
-                        manualReassignmentJobIds.remove(item.id)
+                    val isReassign = item.id in latestJobIds && (item.operationType == "manual_reassign" ||
+                        manualReassignmentJobIds.contains(item.id))
                     val isRealTransition = existingJob == null || existingJob.status != "succeeded"
                     if (isRealTransition || isReassign) {
                         markJobAsCloudReady(
                             trackId = item.trackId,
                             invalidateStreamingCache = isReassign,
                             emitSuccessEvent = true,
+                            replacementJobId = item.id,
+                            replacementRevision = item.updatedAt,
+                            userToken = userToken,
                             isScopeValid = isScopeValid
                         )
                     } else {
@@ -1024,7 +1109,7 @@ class DownloadRepository(
         title: String? = null,
         query: String? = null,
         limit: Int = 10
-    ): List<YtmCandidateDto> = withContext(Dispatchers.IO) {
+    ): Result<List<YtmCandidateDto>> = withContext(Dispatchers.IO) {
         try {
             val response = apiService.searchCandidates(
                 token = userToken,
@@ -1033,10 +1118,17 @@ class DownloadRepository(
                 query = query,
                 limit = limit
             )
-            return@withContext response.data?.items ?: emptyList()
+            val data = response.data
+            if (response.error != null || data == null) {
+                return@withContext Result.failure(Exception(response.error?.message
+                    ?: "Impossible de rechercher les versions audio."))
+            }
+            return@withContext Result.success(data.items)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error searching YTM candidates", e)
-            return@withContext emptyList()
+            return@withContext Result.failure(e)
         }
     }
 
@@ -1128,6 +1220,8 @@ class DownloadRepository(
             ensurePollingStarted(userToken)
 
             return@withContext Result.success(createData.jobId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error reassigning audio for track $trackId", e)
             return@withContext Result.failure(e)

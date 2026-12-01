@@ -365,6 +365,14 @@ Une éviction du cache de streaming Media3 ne peut jamais effacer ce fichier pri
 d'un téléchargement hors-ligne suit exclusivement un flux explicite de gestion du stockage, puis
 met à jour son lien Room de façon cohérente.
 
+Un changement manuel explicite de version audio peut remplacer cette copie par
+le résultat validé du dernier job manuel, sans supprimer au préalable l'ancienne
+copie ni toucher au fichier MediaStore d'origine. Le transfert s'effectue hors
+garde ; publication atomique et mise à jour du lien sont coordonnées sous garde
+de piste et transaction immédiate. Favoris et métadonnées sont préservés. Un
+marqueur local compte/job/révision empêche de rejouer un résultat déjà appliqué ;
+les anciens jobs manuels d'une piste ne remplacent jamais le choix plus récent.
+
 ### Coordination des fichiers privés
 
 La garde par piste précède la transaction Room ; aucune attente réseau ne doit

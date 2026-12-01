@@ -73,6 +73,11 @@ ce même ID, jamais d'en générer un second. Une suppression vérifiée clôt l
 
 ## Reprises des remplacements partagés (SEC-005.1)
 
+Le changement manuel accepte aussi les identités audio historiques `track_…` et
+`track:…`, sans les convertir en `trk_…` ni créer une seconde identité. La syntaxe
+est bornée et vérifiée avant admission (voir `api-contract.md`). Ce support ne
+modifie ni les droits sur les jobs ni la preuve de provenance du cache partagé.
+
 `download_jobs.operation_type` persisté est l'autorité pour distinguer une
 réassignation globale d'un téléchargement ordinaire. Un `trigger` transitoire
 ne peut ni accorder ni retirer la propagation partagée ou son historique SQLite.

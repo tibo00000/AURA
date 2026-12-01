@@ -29,6 +29,17 @@ Suivre l'etat des traitements lies a la disponibilite locale des pistes.
 - action contextuelle a droite
 
 ## Actions
+- `Changer la version audio` recherche une version YouTube Music puis soumet un
+  remplacement global explicite, également pour les identités historiques. Le
+  dialogue précise cette portée ; une erreur de recherche ou de soumission est
+  affichée distinctement d'une recherche sans résultat, avec le motif serveur
+  disponible et le statut HTTP en repli. Aucun POST n'est rejoué automatiquement.
+  Après réussite du job manuel le plus récent de la piste, la nouvelle copie
+  privée est téléchargée et validée avant remplacement atomique. Le fichier
+  MediaStore d'origine, les favoris et les métadonnées sont conservés. Une
+  révision déjà appliquée n'est pas retéléchargée ; un changement de compte ou
+  de lien média pendant le transfert interdit sa publication. En cas d'échec,
+  l'ancienne copie reste lisible et une Snackbar signale l'échec de récupération.
 - `Reessayer` pour `failed` et `cancelled`
 - `Choisir` pour `requires_resolution`
 - `Lire` quand le contenu est disponible

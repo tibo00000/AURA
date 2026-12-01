@@ -232,6 +232,11 @@ fun AuraApp() {
     }
 
     var reassignTarget by remember { mutableStateOf<ReassignAudioTarget?>(null) }
+    LaunchedEffect(downloadRepository) {
+        downloadRepository.audioVersionRefreshFailedFlow.collect {
+            globalSnackbarHostState.showSnackbar("Version cloud modifiée, mais sa récupération sur le téléphone a échoué. L’ancienne copie est conservée.")
+        }
+    }
     val onOpenReassignAudio: (ReassignAudioTarget) -> Unit = remember {
         { target -> reassignTarget = target }
     }

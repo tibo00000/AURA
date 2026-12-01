@@ -17,6 +17,15 @@ réassignation audio explicite, ce cache peut être invalidé pour la piste conc
 hors-ligne sous `filesDir/downloads` et leurs liens Room sont durables et ne doivent jamais être
 supprimés par une éviction de cache.
 
+Un choix manuel de version est un remplacement explicite distinct de l'éviction :
+`DownloadRepository` récupère le résultat du dernier job manuel, valide son audio
+et publie atomiquement une copie privée sous garde de piste et transaction Room.
+Le fichier d'origine MediaStore reste intact. L'éviction Media3 et la réouverture
+du lecteur n'interviennent qu'après réussite de cette publication. Une révision
+déjà appliquée ne relance ni transfert ni réouverture ; un échec conserve l'ancienne
+copie et est signalé à l'utilisateur. La publication vérifie encore le compte et
+le lien média observés avant le transfert.
+
 ## Responsabilites
 - Media3 lit la source audio et expose les callbacks bruts.
 - L'orchestrateur decide quelle piste doit etre jouee ensuite.

@@ -104,8 +104,10 @@ fun ReassignAudioVersionDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Recherche automatique avec debounce de 400 ms
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQuery, userToken) {
         val query = searchQuery.trim()
+        candidates = null
+        errorMessage = null
         if (query.isEmpty()) {
             candidates = emptyList()
             isLoading = false
@@ -123,7 +125,9 @@ fun ReassignAudioVersionDialog(
             query = query,
             limit = 10
         )
-        candidates = results
+        candidates = results.getOrNull()
+        errorMessage = results.exceptionOrNull()?.message
+            ?: if (results.isFailure) "Impossible de rechercher les versions audio." else null
         isLoading = false
     }
 
@@ -155,6 +159,11 @@ fun ReassignAudioVersionDialog(
                         color = TextSecondary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Ce choix remplace la version partagée pour tous les utilisateurs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
                     )
                 }
 
@@ -214,6 +223,7 @@ fun ReassignAudioVersionDialog(
                         isLoading -> {
                             CircularProgressIndicator(color = BlazeOrange, strokeWidth = 2.5.dp)
                         }
+                        candidates == null && errorMessage != null -> Unit
                         candidates == null -> {
                             CircularProgressIndicator(color = BlazeOrange, strokeWidth = 2.5.dp)
                         }

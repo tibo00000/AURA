@@ -109,7 +109,7 @@ class KtorAuraApiService(
         title?.let { parameter("title", it) }
         query?.let { parameter("query", it) }
         parameter("limit", limit)
-    }.body()
+    }.audioVersionBody()
 
     override suspend fun reassignAudio(
         token: String,
@@ -118,7 +118,7 @@ class KtorAuraApiService(
         header("Authorization", token)
         contentType(ContentType.Application.Json)
         setBody(request)
-    }.body()
+    }.audioVersionBody()
 
     override suspend fun getJobStatus(token: String, jobId: String): AuraResponse<JobStatusResponseData> = client.get("$cleanBaseUrl/jobs/$jobId") {
         header("Authorization", token)

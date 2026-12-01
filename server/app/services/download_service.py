@@ -1106,8 +1106,11 @@ class DownloadService:
         return await self._command(self._admit_reassign(user_id, track_id, video_id, source_hint))
 
     async def _admit_reassign(self, user_id, track_id, video_id, source_hint):
-        if not track_id.startswith('trk_'):
-            raise BadRequest('Invalid track ID format. Must start with trk_')
+        # Preserve persisted legacy identities; changing their prefix would target
+        # a different audio/cache key and leave the original recording untouched.
+        if (not isinstance(track_id, str) or len(track_id) > 250
+                or not re.fullmatch(r'(?:trk_|track[:_])[A-Za-z0-9_:-]+', track_id)):
+            raise BadRequest('Invalid track ID format for audio replacement')
         if not video_id or not video_id.strip():
             raise BadRequest('A valid video_id must be provided')
         async with self._admission(user_id, track_id):
