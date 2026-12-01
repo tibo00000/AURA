@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +35,10 @@ import com.aura.music.data.network.TrackSummary
 import com.aura.music.data.repository.LocalLibraryRepository
 import com.aura.music.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,8 +51,58 @@ fun EditTrackMetadataBottomSheet(
     onDismiss: () -> Unit,
     onTrackUpdated: (TrackListRow) -> Unit
 ) {
+    EditTrackMetadataSheet(
+        track = track,
+        loadArtistNames = { localLibraryRepository.getTrackArtistNames(track.id) },
+        searchSuggestions = { query ->
+            val response = apiService.search(query, limitTracks = 6, limitArtists = 1, limitAlbums = 1)
+            check(response.error == null && response.meta?.partialFailure != true) { "Suggestions unavailable" }
+            response.data?.tracks ?: error("Missing suggestions response")
+        },
+        saveChanges = { draft ->
+            localLibraryRepository.updateTrackMetadata(
+                trackId = track.id,
+                newTitle = draft.title,
+                newArtistName = draft.artistNames.joinToString(", "),
+                newArtistNames = draft.artistNames,
+                newAlbumTitle = draft.albumTitle,
+                coverSourceUriOrUrl = draft.coverUriOrUrl,
+                trackNumber = draft.trackNumber,
+                year = draft.year
+            )
+        },
+        canWriteFileTags = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ||
+            com.aura.music.core.StoragePermissionHelper.hasFullStorageAccess(LocalContext.current),
+        onDismiss = onDismiss,
+        onTrackUpdated = onTrackUpdated
+    )
+}
+
+internal data class TrackMetadataDraft(
+    val title: String,
+    val artistNames: List<String>,
+    val albumTitle: String?,
+    val coverUriOrUrl: String?,
+    val trackNumber: String?,
+    val year: String?
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditTrackMetadataSheet(
+    track: TrackListRow,
+    loadArtistNames: suspend () -> List<String>,
+    searchSuggestions: suspend (String) -> List<TrackSummary>,
+    saveChanges: suspend (TrackMetadataDraft) -> Result<TrackListRow>,
+    canWriteFileTags: Boolean,
+    onDismiss: () -> Unit,
+    onTrackUpdated: (TrackListRow) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentLoadArtists by rememberUpdatedState(loadArtistNames)
+    val currentSearch by rememberUpdatedState(searchSuggestions)
+    val currentSave by rememberUpdatedState(saveChanges)
 
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artistNames by remember(track.id) { mutableStateOf(listOf(ArtistNameField(name = track.artistName))) }
@@ -60,10 +115,12 @@ fun EditTrackMetadataBottomSheet(
     var selectedCoverUriOrUrl by remember(track.id) { mutableStateOf(track.coverUri) }
 
     // État de recherche de suggestions Deezer
-    var isSearchingSuggestions by remember { mutableStateOf(true) }
-    var suggestedTracks by remember { mutableStateOf<List<TrackSummary>>(emptyList()) }
-    var isSaving by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSearchingSuggestions by remember(track.id) { mutableStateOf(false) }
+    var suggestedTracks by remember(track.id) { mutableStateOf<List<TrackSummary>>(emptyList()) }
+    var suggestionsQuery by remember(track.id) { mutableStateOf("") }
+    var suggestionError by remember(track.id) { mutableStateOf<String?>(null) }
+    var isSaving by remember(track.id) { mutableStateOf(false) }
+    var errorMessage by remember(track.id) { mutableStateOf<String?>(null) }
 
     // PhotoPicker pour choisir une image de la galerie
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -74,10 +131,10 @@ fun EditTrackMetadataBottomSheet(
         }
     }
 
-    // Recherche automatique des suggestions Deezer au montage
+    // Load ordered credits once; searches follow the unsaved fields below.
     LaunchedEffect(track.id) {
         try {
-            val names = localLibraryRepository.getTrackArtistNames(track.id)
+            val names = currentLoadArtists()
             if (names.isNotEmpty()) artistNames = names.map { ArtistNameField(name = it) }
             isLoadingArtists = false
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -86,21 +143,32 @@ fun EditTrackMetadataBottomSheet(
             errorMessage = "Impossible de charger les artistes. Ferme cette fenêtre puis réessaie."
             return@LaunchedEffect
         }
-        withContext(Dispatchers.IO) {
-            try {
-                val query = "${track.title} ${track.artistName ?: ""}".trim()
-                if (query.length >= 2) {
-                    val result = apiService.search(query, limitTracks = 6, limitArtists = 1, limitAlbums = 1)
-                    val tracks = result.data?.tracks ?: emptyList()
-                    suggestedTracks = tracks
-                }
-            } catch (e: Exception) {
-                // Ignore silent network failure for suggestions
-            } finally {
-                isSearchingSuggestions = false
-            }
-        }
     }
+
+    val suggestionQuery = (listOf(title.trim()) + artistNames.map { it.name.trim() })
+        .filter(String::isNotBlank).joinToString(" ")
+    LaunchedEffect(track.id, suggestionQuery, isLoadingArtists) {
+        suggestionError = null
+        if (isLoadingArtists || title.isBlank() || suggestionQuery.length < 2) {
+            suggestedTracks = emptyList()
+            isSearchingSuggestions = false
+            return@LaunchedEffect
+        }
+        isSearchingSuggestions = true
+        delay(400)
+        val search = currentSearch
+        val result = try {
+            Result.success(withContext(Dispatchers.IO) { search(suggestionQuery) })
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { Result.failure(error) }
+        currentCoroutineContext().ensureActive()
+        suggestedTracks = result.getOrNull().orEmpty().filter { it.id.isNotBlank() }.distinctBy { it.id }
+        suggestionsQuery = suggestionQuery
+        suggestionError = if (result.isFailure) "Suggestions indisponibles pour le moment. Tu peux continuer la modification." else null
+        isSearchingSuggestions = false
+    }
+    val displayedSuggestions = suggestedTracks
+    val canApplySuggestion = !isSaving && !isSearchingSuggestions && suggestionsQuery == suggestionQuery && !isLoadingArtists
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -119,12 +187,13 @@ fun EditTrackMetadataBottomSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag("edit_metadata_list")
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             // En-tête
-            item {
+            item(key = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -143,8 +212,8 @@ fun EditTrackMetadataBottomSheet(
             }
 
             // Bannière de permission de stockage permanent si nécessaire (Android 11+)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !com.aura.music.core.StoragePermissionHelper.hasFullStorageAccess(context)) {
-                item {
+            if (!canWriteFileTags) {
+                item(key = "storage_permission") {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -194,7 +263,7 @@ fun EditTrackMetadataBottomSheet(
             }
 
             // Aperçu de la pochette (140x140dp) avec bouton pour changer
-            item {
+            item(key = "cover") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -262,8 +331,8 @@ fun EditTrackMetadataBottomSheet(
             }
 
             // Section 1 : Suggestions Deezer (Cas 1)
-            if (suggestedTracks.isNotEmpty()) {
-                item {
+            if (displayedSuggestions.isNotEmpty() || isSearchingSuggestions || suggestionError != null) {
+                item(key = "suggestions_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -278,18 +347,22 @@ fun EditTrackMetadataBottomSheet(
                             )
                         }
                         Text(
-                            text = "Cliquez sur une version pour auto-compléter les métadonnées et la pochette.",
+                            text = when {
+                                isSearchingSuggestions -> "Recherche des suggestions…"
+                                suggestionError != null -> suggestionError.orEmpty()
+                                else -> "Cliquez sur une version pour auto-compléter les métadonnées et la pochette."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                     }
                 }
 
-                items(suggestedTracks, key = { it.id }) { suggestion ->
+                items(displayedSuggestions, key = { "suggestion:${it.id}" }) { suggestion ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .clickable(enabled = canApplySuggestion) {
                                 title = suggestion.title
                                 artistNames = (suggestion.artists.map { it.name }.ifEmpty { listOf(suggestion.displayArtistName) }).map { ArtistNameField(name = it) }
                                 albumTitle = suggestion.displayAlbumTitle ?: ""
@@ -347,6 +420,7 @@ fun EditTrackMetadataBottomSheet(
                             }
 
                             TextButton(
+                                enabled = canApplySuggestion,
                                 onClick = {
                                     title = suggestion.title
                                     artistNames = (suggestion.artists.map { it.name }.ifEmpty { listOf(suggestion.displayArtistName) }).map { ArtistNameField(name = it) }
@@ -364,7 +438,7 @@ fun EditTrackMetadataBottomSheet(
             }
 
             // Section 2 : Formulaire d'édition manuelle (Cas 2)
-            item {
+            item(key = "fields") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(
                         text = "Informations du morceau",
@@ -455,7 +529,7 @@ fun EditTrackMetadataBottomSheet(
             }
 
             if (errorMessage != null) {
-                item {
+                item(key = "save_error") {
                     Text(
                         text = errorMessage ?: "",
                         color = Color.Red,
@@ -465,7 +539,7 @@ fun EditTrackMetadataBottomSheet(
             }
 
             // Boutons d'action : Enregistrer / Annuler
-            item {
+            item(key = "actions") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -496,17 +570,11 @@ fun EditTrackMetadataBottomSheet(
                             }
                             isSaving = true
                             errorMessage = null
+                            val draft = TrackMetadataDraft(title, artistNames.map { it.name.trim() },
+                                albumTitle.ifBlank { null }, selectedCoverUriOrUrl,
+                                trackNumber.ifBlank { null }, year.ifBlank { null })
                             scope.launch {
-                                val result = localLibraryRepository.updateTrackMetadata(
-                                    trackId = track.id,
-                                    newTitle = title,
-                                    newArtistName = artistNames.joinToString(", ") { it.name.trim() },
-                                    newArtistNames = artistNames.map { it.name },
-                                    newAlbumTitle = albumTitle.ifBlank { null },
-                                    coverSourceUriOrUrl = selectedCoverUriOrUrl,
-                                    trackNumber = trackNumber.ifBlank { null },
-                                    year = year.ifBlank { null }
-                                )
+                                val result = currentSave(draft)
                                 isSaving = false
                                 result.onSuccess { updatedTrack ->
                                     onTrackUpdated(updatedTrack)

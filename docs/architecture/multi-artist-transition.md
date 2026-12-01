@@ -1,6 +1,15 @@
 # Titres à plusieurs artistes : transition
 
 ## Édition manuelle des crédits
+Les suggestions officielles suivent le brouillon du titre et de tous les artistes,
+sans enregistrer puis rouvrir la feuille. La recherche attend 400 ms après la saisie,
+annule la précédente et ignore une réponse tardive. Les résultats précédents restent
+visibles pendant ce délai mais ne peuvent pas être appliqués à une autre recherche.
+Une suggestion n'écrit les champs et la pochette qu'après le choix explicite de
+l'utilisateur ; une erreur de recherche laisse l'édition manuelle disponible.
+Les clés des sections du formulaire restent stables pour préserver la saisie quand
+la liste des suggestions change. La modification et son retour UI conservent la
+date d'ajout du morceau.
 La feuille de modification conserve son formulaire et présente un champ par artiste,
 avec ajout et retrait explicites. Le premier artiste est le principal. Les noms ne
 sont jamais découpés sur une virgule. Les suggestions officielles et la réouverture

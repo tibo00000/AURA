@@ -64,6 +64,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 ## Tables Room principales
 
 ### `tracks`
+- `created_at` sert au tri d'ajout de la bibliothèque, jamais au tri des dernières
+  modifications. Pour les pistes cloud, Android utilise `uploaded_at` fourni par
+  le serveur lorsqu'il précède la date locale, et corrige ainsi les anciennes
+  dates de réconciliation. La plus ancienne date connue est conservée pour qu'un
+  nouvel upload des mêmes tags ne remonte pas le titre. Une date absente ou
+  invalide conserve la valeur locale ; les
+  pistes locales gardent leur date d'import. Métadonnées, crédits et pochettes
+  ne changent pas cette chronologie. Un simple cache hors ligne n'est pas un
+  nouvel ajout d'un morceau déjà présent dans la bibliothèque cloud.
 - role : representation canonique locale d'une piste dans AURA
 - champs principaux :
   - `id`

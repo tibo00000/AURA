@@ -345,6 +345,7 @@ class CloudFileRepository(
 
                 for (item in items) {
                     val existingTrack = database.trackDao().getRawTrackById(item.trackId)
+                    val libraryAddedAt = cloudLibraryAddedAt(item.uploadedAt, existingTrack, now)
                     if (existingTrack == null) {
                         val fileTitle = item.title?.takeIf { it.isNotBlank() } ?: "Piste Cloud ${item.trackId}"
                         val artist = item.artistName?.takeIf { it.isNotBlank() } ?: "Artiste Inconnu"
@@ -400,13 +401,13 @@ class CloudFileRepository(
                                 isExplicit = false,
                                 popularity = 0,
                                 genresJson = null,
-                                createdAt = now,
+                                createdAt = libraryAddedAt,
                                 updatedAt = now
                             )
                         )
                     } else {
                         existingById[existingTrack.id] = existingTrack
-                        var trackToUpdate = existingTrack
+                        var trackToUpdate = existingTrack.copy(createdAt = libraryAddedAt)
 
                         val isPlaceholderTitle = existingTrack.hasDownloadPlaceholder() ||
                             existingTrack.title.isBlank() ||

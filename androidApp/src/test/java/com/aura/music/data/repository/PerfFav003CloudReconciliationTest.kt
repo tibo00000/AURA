@@ -156,6 +156,70 @@ class PerfFav003CloudReconciliationTest {
     }
 
     @Test
+    fun cloudAdditionDatesRepairRecentOrderAndIgnoreLaterMetadataChanges() = runBlocking {
+        val auth = newAuthManager("A")
+        var changes = 0
+        fun track(id: String, createdAt: Long, source: String = "cloud") = TrackEntity(
+            id = id, primaryArtistId = null, albumId = null, title = id, normalizedTitle = id,
+            displayArtistName = "Khali", canonicalAudioSourceType = source, isLiked = true,
+            isDownloadedByAura = false, createdAt = createdAt, updatedAt = 10,
+        )
+        db.trackDao().upsertTrack(track("repaired", 2_000_000_000_000))
+        var items = listOf(
+            SyncedFileResponseData(trackId = "repaired", title = "repaired", artistName = "Khali",
+                uploadedAt = "2026-11-01T12:00:00Z", updatedAt = "2026-12-01T22:00:00Z"),
+            SyncedFileResponseData(trackId = "new-download", title = "new-download", artistName = "Khali",
+                uploadedAt = "2026-12-01T12:00:00+00:00"),
+            SyncedFileResponseData(trackId = "restored", title = "restored", artistName = "Khali",
+                uploadedAt = "2026-11-15T13:00:00+01:00"),
+        )
+        val repo = newCloudRepo(auth, onChanged = { changes++ }) {
+            jsonOk(AuraResponse(data = SyncedFileListResponseData(items)))
+        }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(java.time.Instant.parse("2026-11-01T12:00:00Z").toEpochMilli(),
+            db.trackDao().getRawTrackById("repaired")!!.createdAt)
+        assertEquals(listOf("new-download", "restored", "repaired"),
+            db.trackDao().getAllTracks().sortedByDescending { it.createdAt }.map { it.id })
+        assertTrue(db.trackDao().getRawTrackById("repaired")!!.isLiked)
+        val before = db.trackDao().getAllTracks().associateBy { it.id }
+        val firstChanges = changes
+        items = items.map { it.copy(updatedAt = "2026-12-02T12:00:00Z") }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(before, db.trackDao().getAllTracks().associateBy { it.id })
+        assertEquals(firstChanges, changes)
+        // Re-uploading retagged bytes can refresh uploaded_at on the server.
+        // This is still the same library entry and must not promote it.
+        items = items.map { it.copy(uploadedAt = "2026-12-03T12:00:00Z") }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(before, db.trackDao().getAllTracks().associateBy { it.id })
+        assertEquals(firstChanges, changes)
+    }
+
+    @Test
+    fun missingCloudDateAndLocalAudioKeepTheirExistingAdditionDate() = runBlocking {
+        val auth = newAuthManager("A")
+        for (id in listOf("missing", "invalid", "local")) {
+            db.trackDao().upsertTrack(TrackEntity(
+                id = id, primaryArtistId = null, albumId = null, title = id, normalizedTitle = id,
+                displayArtistName = "Khali", canonicalAudioSourceType = if (id == "local") "local" else "cloud",
+                isLiked = true, isDownloadedByAura = false, createdAt = 123, updatedAt = 456,
+            ))
+        }
+        val items = listOf(
+            SyncedFileResponseData(trackId = "missing", title = "missing", artistName = "Khali"),
+            SyncedFileResponseData(trackId = "invalid", title = "invalid", artistName = "Khali", uploadedAt = "not-a-date"),
+            SyncedFileResponseData(trackId = "local", title = "local", artistName = "Khali", uploadedAt = "2026-12-01T12:00:00Z"),
+        )
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(items))) }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        for (id in listOf("missing", "invalid", "local")) {
+            assertEquals(123L, db.trackDao().getRawTrackById(id)!!.createdAt)
+            assertEquals(456L, db.trackDao().getRawTrackById(id)!!.updatedAt)
+        }
+    }
+
+    @Test
     fun completedPlaylistAcquisition_refreshesWarmLibraryAndSearch_withoutRepeatedInvalidation() = runBlocking {
         val auth = newAuthManager("A")
         val unusedApi = java.lang.reflect.Proxy.newProxyInstance(

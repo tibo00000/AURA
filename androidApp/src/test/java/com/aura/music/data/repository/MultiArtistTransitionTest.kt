@@ -42,8 +42,10 @@ class MultiArtistTransitionTest {
             db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
             db.trackDao().upsertTrack(track())
             val editor = AudioMetadataEditor(db, RuntimeEnvironment.getApplication()) {}
-            assertTrue(editor.updateTrackMetadata(track().id, "Title", "", "Album",
-                newArtistNames = listOf("SDM", "Earth, Wind & Fire", "Josman")).isSuccess)
+            val edited = editor.updateTrackMetadata(track().id, "Title", "", "Album",
+                newArtistNames = listOf("SDM", "Earth, Wind & Fire", "Josman")).getOrThrow()
+            assertEquals(track().createdAt, edited.createdAt)
+            assertEquals(db.trackDao().getRawTrackById(track().id)!!.updatedAt, edited.updatedAt)
             assertEquals(listOf("SDM", "Earth, Wind & Fire", "Josman"), db.trackArtistDao().getArtists(track().id).map { it.name })
             assertEquals(listOf(0,1,2), db.trackArtistDao().getCredits(track().id).map { it.position })
             assertTrue(db.trackArtistDao().getCredits(track().id).all { it.origin == "manual" })

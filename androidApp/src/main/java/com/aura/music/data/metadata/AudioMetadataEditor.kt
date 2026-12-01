@@ -210,7 +210,9 @@ class AudioMetadataEditor(
                 contentUri = contentUri,
                 durationMs = updatedTrack.durationMs ?: 0L,
                 coverUri = updatedTrack.coverUri,
-                isLiked = updatedTrack.isLiked
+                isLiked = updatedTrack.isLiked,
+                createdAt = updatedTrack.createdAt,
+                updatedAt = updatedTrack.updatedAt
             )
         }
     }
