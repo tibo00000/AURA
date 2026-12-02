@@ -4,10 +4,32 @@ No name matching, recording linkage, media access or provider I/O here.
 """
 from copy import deepcopy
 from datetime import date
-import re
+import logging
 
 from app.core.aura_id_codec import parse_aura_id
 from app.schemas.artist_credits import ArtistCredit, deezer_artist_credits
+from app.domain.isrc import normalize_isrc, merge_isrc
+
+logger = logging.getLogger(__name__)
+
+
+def target_isrc(metadata):
+    """The nested stored value is canonical; root is an additive/legacy projection."""
+    if not isinstance(metadata, dict):
+        return None
+    recording = metadata.get('recording_metadata')
+    stored = normalize_isrc(recording.get('isrc')) if isinstance(recording, dict) else None
+    return stored or normalize_isrc(metadata.get('isrc'))
+
+
+def project_isrc(metadata):
+    """Read-only API projection, never a sidecar rewrite or provider lookup."""
+    result = dict(metadata)
+    result['isrc'] = target_isrc(metadata)
+    stored = metadata.get('recording_metadata')
+    if isinstance(stored, dict) and merge_isrc(stored.get('isrc'), metadata.get('isrc')).conflict:
+        result['isrc_conflict'] = True
+    return result
 
 SCALARS = ('title', 'artist_name', 'album_title', 'duration_ms', 'cover_uri', 'artist_id', 'album_id')
 RECORDING_FIELDS = ('isrc', 'release_date', 'disk_number', 'track_position', 'is_explicit')
@@ -29,7 +51,7 @@ def mark_source(metadata, field, source):
             known[-1] = source  # An explicit clear remains protected at the bound.
 
 
-def merge_metadata(existing, incoming, *, source):
+def merge_metadata(existing, incoming, *, source, preserve_isrc=False):
     """Fill absent fields, union anchored credits, preserve explicit user edits."""
     result = deepcopy(existing)
     provenance = result.get('metadata_provenance') or {}
@@ -94,7 +116,11 @@ def merge_metadata(existing, incoming, *, source):
             mark_source(result, 'artist_name', 'legacy_unknown' if old else source)
 
     recording = result.get('recording_metadata') or {}
+    if not isinstance(recording, dict):
+        recording = {}
     for key in RECORDING_FIELDS:
+        if key == 'isrc':
+            continue
         field = 'recording_metadata.' + key
         value = (incoming.get('recording_metadata') or {}).get(key)
         if 'manual' in provenance.get(field, []):
@@ -104,16 +130,37 @@ def merge_metadata(existing, incoming, *, source):
             mark_source(result, field, source)
         elif not missing(recording.get(key)) and field not in provenance:
             mark_source(result, field, 'legacy_unknown')
+    current, fresh_isrc = target_isrc(existing), target_isrc(incoming)
+    decision = merge_isrc(current, None if preserve_isrc else fresh_isrc)
+    if decision.conflict:
+        logger.warning('ISRC conflict: kept existing target (%s)', source)
+    if 'manual' in provenance.get('recording_metadata.isrc', []):
+        code = current
+    else:
+        code = decision.value
+        if code and not current:
+            mark_source(result, 'recording_metadata.isrc', source)
+        elif code and 'recording_metadata.isrc' not in provenance:
+            mark_source(result, 'recording_metadata.isrc', 'legacy_unknown')
+        elif code == fresh_isrc and code and not preserve_isrc:
+            mark_source(result, 'recording_metadata.isrc', source)
+    # Never persist an independently writable duplicate at root level.
+    result.pop('isrc', None)
+    recording.pop('isrc', None)
+    if code:
+        recording['isrc'] = code
     if recording:
         result['recording_metadata'] = recording
+    else:
+        result.pop('recording_metadata', None)
     return result
 
 
 def deezer_recording_fields(data):
     result = {}
-    isrc = data.get('isrc')
-    if isinstance(isrc, str) and re.fullmatch(r'[A-Z]{2}[A-Z0-9]{3}[0-9]{7}', isrc.upper()):
-        result['isrc'] = isrc.upper()
+    isrc = normalize_isrc(data.get('isrc'))
+    if isrc:
+        result['isrc'] = isrc
     try:
         result['release_date'] = date.fromisoformat(data.get('release_date')).isoformat()
     except (TypeError, ValueError):

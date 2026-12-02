@@ -4,6 +4,8 @@ API routes for downloads and settings.
 Matches the API contracts defined in docs/server/api-contract.md.
 All endpoints require authentication and use standard envelope responses.
 """
+from app.services.catalogue_metadata import project_isrc
+
 
 import logging
 from typing import Optional
@@ -139,7 +141,7 @@ async def list_downloads(
                 attempt_count=job.attempt_count,
                 created_at=job.created_at,
                 updated_at=job.updated_at,
-                metadata=metadata.get(job.track_id),
+                metadata=project_isrc(metadata[job.track_id]) if job.track_id in metadata else None,
                 audio_available=(find_playable_sync_file(current_user.id, job.track_id)[0] is not None
                                  or legacy_audio(DOWNLOADS_DIR, job.id) is not None)
                     if job.status == "succeeded" else None,

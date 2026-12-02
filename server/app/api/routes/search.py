@@ -85,6 +85,7 @@ def _to_track_summary(track) -> TrackSummaryResponse:
     credits = deezer_artist_credits(track.metadata)
     if credits: artist_name = ", ".join(row["name"] for row in credits)
     return TrackSummaryResponse(
+        isrc=track.isrc,
         artists=credits,
         id=track_id,
         title=track.display_title,

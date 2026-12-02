@@ -21,8 +21,9 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
-| INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; validation utilisateur L1 attendue ; L2 non démarré ; 0.8.0/code14 conservés |
-| TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Ticket validé localement ; publication GitHub refusée par revue automatique sans accord explicite ; checkout Tauri préservé ; non bloquant |
+| INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
+| SRV-ISRC-L2 | backend | Exposer et conserver ISRC dans les flux et RPC existants | completed | INF-ISRC-L1 | `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Refs #5/#6 ; 564 Python Linux, 562 Windows +2 couverts Linux ; PG17.11/97 assertions, 31 fixtures et 11 scénarios ; migration locale non appliquée |
+| TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -411,6 +412,9 @@ Resultat attendu :
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
 ## Journal des changements
+
+- 2026-12-02T22:55:08+01:00 | code, schema, docs | SRV-ISRC-L2, TAU-ISRC-T | L1 validé et poursuite L2 autorisée ; Issues GitHub #5 et parité Tauri #6 publiées et liées après accord explicite. Exposition ISRC catalogue/fichiers/jobs/transitions/mix sans GET fournisseur supplémentaire ; JSON cible canonique, conservation null/conflits et gel de l’ISRC au remplacement audio, y compris inconnu ; transition héritée reprend la cible du compte par lecture locale. Migration locale 20261202212729_track_isrc_and_playlist_metadata.sql : tracks.isrc nullable/index non unique, transport source_metadata/intents sans contamination du Track audio lié, petit prédicat musical SQL et conflits explicites ; aucun changement d’identité technique ou de sélection du mix. Vérification finale : 564 backend Python3.12/Linux réussis sans ignoré, 562 Python3.14/Windows +2 tests couverts Linux ; PG17.11 isolé sans réseau/port : 97 assertions, 3 préconditions/rollback, 31 fixtures communes et 11 scénarios playlists réussis. Aucune modification Tauri/Android/shared, version 0.8.0/code14 conservée ; migration distante non autorisée/non appliquée, aucun déploiement, installation, fusion ou push ; L3 non commencé.
+
 
 - 2026-12-02T21:41:26+01:00 | code, schema, docs | INF-ISRC-L1, TAU-ISRC-T | Contrat ISRC facultatif et normalisation Python/Kotlin, champs API/DTO/domain, Room 10→11 additive avec index tracks.isrc non unique et cible source_isrc séparée ; upserts conservateurs transactionnels, projections listes/queue/export et fixtures communes. Vérification locale : 87 Python, 20 shared, 16 Desktop JVM et 15 Android réussis, zéro échec/ignoré. Fixtures v10 et historique v5 contrôlées ; rollback inter-lots et liaison audio distincte couverts. Base main ddfe2a83 isolée dans feat/isrc-contract-storage ; Tauri non modifié. Publication Issue GitHub refusée par revue automatique pour absence d’autorisation explicite de partager les détails internes ; brouillons locaux conservés. Version 0.8.0/code14 inchangée, L2 non démarré ; aucune migration distante, déploiement, installation, fusion ou push.
 

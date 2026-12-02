@@ -57,13 +57,17 @@ restent présentes. Le cache natif ne reçoit pas les corrections personnelles.
 `recording_metadata` conserve, lorsqu'ils sont présents et valides sur une fiche
 Deezer exacte : `isrc`, `release_date` (jour ISO), `disk_number`, `track_position`,
 `is_explicit`. Faux pour explicite est une valeur connue, pas un champ manquant.
+Le champ `isrc` racine des réponses est une projection de `recording_metadata.isrc`.
+La normalisation et la conservation suivent le [contrat ISRC](isrc-track-contract.md).
+Un remplacement audio conserve également le code inconnu ; il n’enrichit pas la
+cible depuis la nouvelle source et ne publie pas les corrections privées dans le cache.
 Les valeurs absentes/invalides restent inconnues. Ces champs sont complétés sans
 écraser une valeur existante. Un ISRC n'est jamais une clé de fusion audio.
 
 Le JSON cloud/cache retourne ces objets additionnels sans modifier les anciens
 champs ; les anciens clients les ignorent. Le [contrat ISRC](isrc-track-contract.md) définit leur transport typé facultatif
-et le stockage Room v11 en L1. L’activation des flux backend puis de capture/sync
-Android relève de L2/L3 ; la conservation serveur ci-dessus reste applicable. Aucun BPM n'est utilisé comme preuve d'ambiance ni ajouté aux tags.
+et le stockage Room v11 en L1. Les projections et fusions backend sont implémentées en L2 ; la capture/sync
+Android relève de L3 ; la conservation serveur ci-dessus reste applicable. Aucun BPM n'est utilisé comme preuve d'ambiance ni ajouté aux tags.
 
 ## Vérification et activation
 
@@ -77,3 +81,7 @@ crédits déjà perdus sans source vérifiée.
 Activation : livrée avec le mix hebdomadaire Android et le backend correspondant ;
 preuves et état de publication dans BUILD.md. Aucune migration distante ni changement
 de configuration. Les anciennes bibliothèques ne sont pas réécrites massivement.
+
+L’extension ISRC L2 est implémentée et vérifiée localement ; son activation
+requiert la migration nommée dans le contrat ISRC et un redéploiement backend
+autorisés séparément. Aucun rattrapage ou déploiement n’est déclenché par L2.

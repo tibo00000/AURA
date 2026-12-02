@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.api.routes.sync_files import find_playable_sync_file
 from app.core.id_generator import generate_id
+from app.services.catalogue_metadata import target_isrc
 from app.services.download_lifecycle import blocking
 from app.services.exceptions import NotFound, RequiresResolutionException
 from app.services.recording_candidates import ExistingCopyNeedsConfirmation, existing_copy_candidates
@@ -71,6 +72,7 @@ class PlaylistAcquisitionWorker:
             return None
         return {
             "resolved_video_id": video_id,
+            "isrc": target_isrc(metadata),
             "artists": metadata.get("artists", []),
             "title": metadata.get("title"),
             "artist_name": metadata.get("artist"),

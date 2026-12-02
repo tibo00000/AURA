@@ -102,6 +102,7 @@ class PlaylistRefreshResult(BaseModel):
     present_count: int
     uncertain: list[PlaylistUncertainTrack] = Field(default_factory=list)
     source_added_at_by_item: dict[str, str] = Field(default_factory=dict)
+    isrc_conflicts: list[str] = Field(default_factory=list)
 
 
 class PlaylistItemResponse(BaseModel):

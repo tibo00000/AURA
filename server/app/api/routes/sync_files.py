@@ -18,7 +18,7 @@ from app.schemas.responses import ResponseEnvelope
 from app.api.upload_admission import UploadAdmissionRoute
 from app.services.download_lifecycle import blocking
 from app.services.storage_safety import StorageLimit, replace_pair, stage_json
-from app.services.catalogue_metadata import merge_metadata, mark_source
+from app.services.catalogue_metadata import merge_metadata, mark_source, project_isrc, target_isrc
 
 logger = logging.getLogger(__name__)
 
@@ -34,18 +34,29 @@ def _track_key(track_id: str) -> str:
     return hashlib.sha256(track_id.encode("utf-8")).hexdigest()
 
 
-def _user_dir(user_id: str) -> Path:
+def _user_dir(user_id: str, *, create=True) -> Path:
     safe_user_id = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
     path = _base_dir() / safe_user_id
     if path.is_symlink() or path.is_junction():
         raise HTTPException(503, 'Unsafe personal storage')
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def _paths(user_id: str, track_id: str) -> tuple[Path, Path]:
+def _paths(user_id: str, track_id: str, *, create=True) -> tuple[Path, Path]:
     key = _track_key(track_id)
-    return _user_dir(user_id) / f"{key}.audio", _user_dir(user_id) / f"{key}.json"
+    user_dir = _user_dir(user_id, create=create)
+    return user_dir / f"{key}.audio", user_dir / f"{key}.json"
+
+
+def read_stored_target_isrc(user_id: str, track_id: str):
+    """Owner-scoped metadata read for legacy transition requests; never creates a directory."""
+    _, path = _paths(user_id, track_id, create=False)
+    if path.is_symlink() or path.is_junction() or not path.is_file():
+        return None
+    metadata = _read_metadata(path)
+    return target_isrc(metadata) if isinstance(metadata, dict) and metadata.get('track_id') == track_id else None
 
 
 def _read_metadata(path: Path) -> dict[str, Any] | None:
@@ -153,7 +164,7 @@ async def upload_sync_file(
             staged_metadata.unlink(missing_ok=True)
     # Uploads remain personal, even when a client supplies a catalogue-shaped ID.
 
-    return ResponseEnvelope(data=metadata)
+    return ResponseEnvelope(data=project_isrc(metadata))
 
 
 @router.get(
@@ -164,7 +175,7 @@ async def list_sync_files(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     items = await blocking(_list_playable_sync_files, current_user.id)
-    return ResponseEnvelope(data={"items": items})
+    return ResponseEnvelope(data={"items": [project_isrc(item) for item in items]})
 
 
 def _list_playable_sync_files(user_id: str) -> list[dict[str, Any]]:
@@ -257,7 +268,11 @@ async def update_sync_file_metadata(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     existing = await blocking(apply_metadata_update, current_user.id, track_id, payload)
-    return ResponseEnvelope(data=existing)
+    from app.domain.isrc import merge_isrc
+    result = project_isrc(existing)
+    if merge_isrc(target_isrc(existing), target_isrc(payload)).conflict:
+        result["isrc_conflict"] = True
+    return ResponseEnvelope(data=result)
 
 
 def apply_metadata_update(user_id, track_id, payload):
@@ -278,7 +293,7 @@ def apply_metadata_update(user_id, track_id, payload):
             if not existing or not target_file.is_file():raise HTTPException(404,"Cloud file unavailable")
             if existing.get('updated_at') != payload.get('expected_updated_at'):
                 raise HTTPException(409,"Metadata changed concurrently")
-            if existing.get('metadata_transition_version',0)>=1 and not artists:return existing
+            if existing.get('metadata_transition_version',0)>=1 and not artists and not target_isrc(payload):return existing
             result=dict(payload,status='resolved' if artists else 'unidentified',artists=artists or [])
             updated=fill_missing(existing,result)
         else:
@@ -303,6 +318,8 @@ def apply_metadata_update(user_id, track_id, payload):
             if updated.get('artists_origin') == 'manual':
                 for credit in updated.get('artists') or []:
                     mark_source(updated, 'artists:' + credit['id'], 'manual')
+        if target_isrc(payload):
+            updated = merge_metadata(updated, {"isrc": target_isrc(payload)}, source="metadata_update")
         if updated==existing:return existing
         updated['updated_at']=datetime.now(timezone.utc).isoformat()
         staged=stage_json(metadata_file,updated)

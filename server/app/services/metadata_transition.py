@@ -4,7 +4,8 @@ from app.core.aura_id_codec import parse_aura_id, build_aura_id
 from app.schemas.artist_credits import deezer_artist_credits
 from app.services.audio_matching import title_match_score
 from app.providers.deezer.exceptions import DeezerNotFound
-from app.services.catalogue_metadata import merge_metadata, deezer_recording_fields
+from app.services.catalogue_metadata import merge_metadata, deezer_recording_fields, target_isrc
+from app.domain.isrc import merge_isrc
 
 VERSION = 1
 
@@ -49,6 +50,9 @@ async def resolve_metadata(client, track_id, metadata):
         ids={str(row.get('id')) for row in matches}
         if len(ids)!=1:return {'status': 'needs_review' if ids else 'unidentified', 'version': VERSION}
         candidate=await client.get_track(next(iter(ids)))
+    candidate_isrc = deezer_recording_fields(candidate).get("isrc")
+    if merge_isrc(target_isrc(metadata), candidate_isrc).conflict:
+        return {"status": "needs_review", "version": VERSION, "reason": "isrc_conflict", "isrc": target_isrc(metadata)}
     credits=deezer_artist_credits(candidate)
     if not credits:return {'status': 'unidentified', 'version': VERSION}
     if metadata.get('artist_correction') and label(metadata.get('artist_name')) not in {
@@ -62,7 +66,8 @@ async def resolve_metadata(client, track_id, metadata):
         'album_title':album.get('title'),'duration_ms':(candidate.get('duration') or 0)*1000,
         'album_id':build_aura_id('album','deezer',str(album['id'])) if album.get('id') else None,
         'cover_uri':album.get('cover_big') or album.get('cover_medium'),
-        'recording_metadata':deezer_recording_fields(candidate)}
+        'recording_metadata':deezer_recording_fields(candidate),
+        'isrc':target_isrc(metadata) or candidate_isrc}
 
 
 def fill_missing(existing, result):

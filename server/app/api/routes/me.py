@@ -915,8 +915,16 @@ async def resolve_missing_metadata(
 ):
     from app.services.metadata_transition import resolve_metadata
     from app.api.routes.downloads import download_service
+    from app.api.routes.sync_files import read_stored_target_isrc
+    from app.domain.isrc import merge_isrc
     try:
-        result = await resolve_metadata(download_service.deezer_client, payload.track_id, payload.model_dump(exclude_none=True))
+        metadata = payload.model_dump(exclude_none=True)
+        stored = await anyio.to_thread.run_sync(read_stored_target_isrc, current_user.id, payload.track_id)
+        if stored:
+            if merge_isrc(stored, payload.isrc).conflict:
+                return ResponseEnvelope(data=dict(status='needs_review', version=1, reason='isrc_conflict', isrc=stored))
+            metadata['isrc'] = stored
+        result = await resolve_metadata(download_service.deezer_client, payload.track_id, metadata)
         return ResponseEnvelope(data=result)
     except Exception as exc:
         logger.warning("Metadata resolution unavailable (%s)", type(exc).__name__)

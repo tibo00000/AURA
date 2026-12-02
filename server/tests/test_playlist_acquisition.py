@@ -123,7 +123,7 @@ def test_personal_cloud_listing_excludes_missing_and_empty_audio(tmp_path, monke
             path.write_bytes(data)
 
     response = asyncio.run(sync_files.list_sync_files(AuthenticatedUser(id="account", token="synthetic")))
-    assert response.data == {"items": [{"track_id": "ready"}]}
+    assert response.data == {"items": [{"track_id": "ready", "isrc": None}]}
 
 
 def automatic_intent(**overrides):

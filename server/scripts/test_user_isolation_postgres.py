@@ -227,10 +227,23 @@ INSERT INTO public.history_items(id,user_id,track_id,listening_session_id) VALUE
                 "20261119161443_multi_artist_credits_and_existing_copy_reuse.sql",
                 "20261119171920_playlist_legacy_audio_identity_reuse.sql",
                 "20261201141129_playlist_source_added_dates.sql",
+                "20261202212729_track_isrc_and_playlist_metadata.sql",
             )
             sql((ROOT/"server/app/db/migrations/005_add_download_job_operation_type.sql").read_text(encoding="utf-8-sig"))
             for filename in playlist_migrations:
                 sql((ROOT/"supabase/migrations"/filename).read_text(encoding="utf-8-sig"))
+            # Feed the exact cross-language contract fixtures to real PostgreSQL.
+            fixtures = json.loads((ROOT/"contracts/fixtures/isrc.json").read_text(encoding="utf-8"))
+            sql("""DO $test$ DECLARE c jsonb; actual text; BEGIN
+                FOR c IN SELECT value FROM jsonb_array_elements($fixtures$""" + json.dumps(fixtures['normalization']) + """$fixtures$::jsonb) LOOP
+                    actual := public.aura_normalize_isrc(CASE WHEN jsonb_typeof(c->'input')='string' THEN c->>'input' END);
+                    IF actual IS DISTINCT FROM c->>'expected' THEN RAISE EXCEPTION 'ISRC normalization fixture mismatch: %',c; END IF;
+                END LOOP;
+                FOR c IN SELECT value FROM jsonb_array_elements($fixtures$""" + json.dumps(fixtures['conservation']) + """$fixtures$::jsonb) LOOP
+                    actual := public.aura_merge_target_isrc(jsonb_build_object('isrc',c->'existing'),jsonb_build_object('isrc',c->'incoming'))->>'isrc';
+                    IF actual IS DISTINCT FROM c->>'expected' THEN RAISE EXCEPTION 'ISRC conservation fixture mismatch: %',c; END IF;
+                END LOOP;
+            END $test$;""")
             for test in sorted((ROOT/"supabase/tests").glob("playlist_*.sql")):
                 sql(test.read_text(encoding="utf-8-sig"))
                 playlist_scenarios.append(test.name)
@@ -294,6 +307,7 @@ SELECT count(*) FROM public.download_jobs;
         assert not info["HostConfig"]["PortBindings"] and info["HostConfig"]["NetworkMode"] == "none"
         version = sql("SHOW server_version").stdout.decode().strip()
         print(json.dumps({"postgres_version":version,"sql_assertions_passed":count,"download_cancellation_assertions_passed":download_count,"preflight_rollback_checks_passed":3,
+                          "isrc_contract_fixtures_passed":len(fixtures["normalization"])+len(fixtures["conservation"]) if args.playlist_sync else 0,
                           "playlist_scenarios":playlist_scenarios,
                           "playlist_inventory_fixture_checked":args.playlist_sync,
                           "playlist_worker_restart_checked":args.playlist_worker_restart,

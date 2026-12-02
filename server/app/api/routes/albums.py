@@ -47,6 +47,7 @@ def _to_track_summary(track) -> TrackSummaryResponse:
     album_id = build_aura_id("album", track.album.provider_name, track.album.provider_id) if track.album else None
     credits = deezer_artist_credits(track.metadata) if track.provider_name == "deezer" else []
     return TrackSummaryResponse(
+        isrc=track.isrc,
         artists=credits,
         id=track_id,
         title=track.display_title,

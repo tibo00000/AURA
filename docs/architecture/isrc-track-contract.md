@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-Statut : décisions produit validées le 2026-12-02 ; contrat L1 vérifié localement, en attente de validation utilisateur.
+Statut : L1 validé le 2026-12-02 ; L2 implémenté et vérifié localement, validation utilisateur attendue.
 
 ## Identité et format
 
@@ -33,9 +33,9 @@ d'édition manuelle de l'ISRC n'est ajoutée en L1.
 - API/DTO : champ facultatif `isrc` dans TrackSummary, métadonnées de playlist,
   indication et métadonnées de téléchargement, fichier synchronisé, transition
   et piste de mix. Les constructeurs existants restent compatibles (défaut null).
-- Le JSON serveur existant conserve `recording_metadata.isrc` comme stockage de
+- Le JSON des fichiers/cache conserve `recording_metadata.isrc` comme stockage de
   la cible. `isrc` au niveau de la réponse est une projection, pas une deuxième
-  valeur modifiable. L'exposition effective et la fusion serveur relèvent de L2.
+  valeur modifiable. L’exposition effective et la fusion serveur sont implémentées en L2.
 - `source_metadata.isrc` est la cible de l'occurrence de playlist. Un
   `track_id` lié peut désigner un autre Track utilisé pour l'audio : ne jamais
   recopier le code de l'occurrence sur ce Track par le seul lien. La conservation
@@ -62,7 +62,40 @@ L1 pose normalisation/conservation, contrats, Room/projections et fixtures commu
 Il n'active ni capture fournisseur, ni exposition backend, ni rapprochement,
 ni changement du mix, ni enrichissement. L2 reprend les flux backend/SQL existants ;
 L3 la capture et la synchronisation Android ; L4 les comparaisons ; L5 le backfill
-limité via les transitions existantes. L2 attend la validation explicite de L1.
+limité via les transitions existantes. L3 reprend le contrat L2 et les fixtures communes.
+
+## Backend et SQL — L2
+
+Les réponses recherche/détails, fichiers synchronisés, téléchargements et
+transitions projettent `isrc` depuis les valeurs déjà disponibles. Aucun GET
+catalogue supplémentaire systématique. Le JSON des fichiers/cache garde uniquement
+`recording_metadata.isrc` ; une ancienne valeur au niveau racine est relue puis
+normalisée à la prochaine écriture. Les GET ne réécrivent pas les fichiers.
+
+La fusion existante complète le code inconnu et conserve le code connu, y compris
+face aux anciens clients. Les conflits sont signalés dans les logs existants ;
+une transition contradictoire répond `needs_review` avec `reason=isrc_conflict`.
+Une demande de transition d’un ancien client reprend l’ISRC déjà stocké pour
+ce Track et ce compte par une lecture locale, sans création de dossier ni
+réécriture et sans requête réseau supplémentaire.
+Une mise à jour de métadonnées contradictoire conserve le code et retourne
+`isrc_conflict=true`, sans créer d'historique ou de système de confiance.
+
+Un remplacement audio conserve également une cible dont le code est inconnu :
+il n'enrichit pas son ISRC depuis la nouvelle source. Les métadonnées du cache,
+de la copie personnelle et des références propagées sont protégées sous le
+verrou existant. Les empreintes de fichiers restent des contrôles d'intégrité.
+
+La migration `20261202212729_track_isrc_and_playlist_metadata.sql` ajoute
+`public.tracks.isrc TEXT NULL` et un index non unique ; elle complète le RPC
+d'actualisation des playlists pour transporter/conserver l'ISRC cible et le
+petit prédicat musical SQL. Les exclusions exactes et décisions utilisateur
+restent prioritaires. `isrc_conflicts` dans le bilan liste les cibles dont le
+code valide contredit un code conservé. Aucun ISRC d'occurrence n'est transféré
+à l'intention d'acquisition d'un autre Track utilisé pour l'audio.
+
+La migration reste locale tant qu'aucune autorisation nominative d'application
+à un environnement distant n'a été donnée.
 
 Tauri est suivi séparément dans [le ticket de parité](../planning/isrc-tauri-parity.md),
 sans dépendance bloquante. JVM historique bénéficie du stockage partagé et garde
@@ -76,8 +109,22 @@ changement de version de l’application n’est effectué en développement.
 Une lecture SQLite locale par groupe de 500 upserts protège les valeurs connues
 avec les écritures dans une même transaction. Aucun accès réseau ajouté. Les
 conflits sont retournés par les upserts Track ; leur exploitation dans les flux
-applicatifs et la projection serveur sont suivies dans L2/L3. Les constructeurs
+Android est suivie dans L3 ; la projection serveur est implémentée en L2. Les constructeurs
 qui ne reçoivent pas encore de code restent inconnus jusqu’à ces lots.
 
 Les fixtures communes `contracts/fixtures/isrc.json` sont consommées par Python
 et Kotlin ; elles fixent aussi les cas musicaux destinés aux lots suivants.
+
+## Parité et suivi fonctionnel
+
+Issue fonctionnelle : [#5](https://github.com/tibo00000/AURA/issues/5).
+Parité Tauri indépendante : [#6](https://github.com/tibo00000/AURA/issues/6).
+La fonctionnalité entière reste ouverte jusqu’à la parité ; aucune exception
+permanente n’est déclarée pour Tauri.
+
+| Plateforme | Contrat ISRC | Flux et identité musicale |
+|---|---|---|
+| Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 et enrichissement L5 |
+| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3, comparaisons L4 |
+| JVM historique | Stockage partagé et transport L1 vérifiés | Maintenance des comparaisons pertinentes en L4 |
+| Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |

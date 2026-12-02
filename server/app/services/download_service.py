@@ -236,8 +236,8 @@ def _link_cached_track_to_user(
                 with target_audio.open('rb') as stream:
                     if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
                         return False
-            user_meta = merge_metadata(existing or metadata, metadata, source='native_cache:' + track_id)
-            user_meta = merge_metadata(user_meta, override_metadata or {}, source='acquisition_hint:' + track_id)
+            user_meta = merge_metadata(existing or metadata, metadata, source='native_cache:' + track_id, preserve_isrc=replace_audio)
+            user_meta = merge_metadata(user_meta, override_metadata or {}, source='acquisition_hint:' + track_id, preserve_isrc=replace_audio)
             now = datetime.now(timezone.utc).isoformat()
             user_meta.update(track_id=track_id, synced=True, cache_origin='native_v1', cache_sha256=digest,
                              size_bytes=cached_audio.stat().st_size,
@@ -300,7 +300,8 @@ def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, arti
         metadata['recording_metadata'] = recording_metadata
     if metadata_provenance:
         metadata['metadata_provenance'] = metadata_provenance
-    cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata)
+    cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata,
+                                    preserve_isrc=attempt.job.operation_type == "manual_reassign")
     return _link_cached_track_to_user(user_id, track_id, cached, metadata,
                                      replace_audio=attempt.job.operation_type == 'manual_reassign')
 
@@ -356,7 +357,7 @@ def _propagate_reassigned_track_to_all_users(
                         data['cache_sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
                     data['updated_at'] = datetime.now(timezone.utc).isoformat()
                     data['size_bytes'] = cached_audio.stat().st_size
-                    data = merge_metadata(data, trusted[1], source='native_reassignment:' + track_id)
+                    data = merge_metadata(data, trusted[1], source='native_reassignment:' + track_id, preserve_isrc=True)
                     staged_json = stage_json(meta, data)
                     try:
                         replace_pair(staged, audio, staged_json, meta, _get_sync_base())

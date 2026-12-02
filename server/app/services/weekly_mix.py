@@ -1,4 +1,6 @@
 """Private durable weekly discovery; audio uses the existing download lifecycle."""
+from app.services.catalogue_metadata import project_isrc
+
 import asyncio
 from datetime import datetime, timedelta
 import hashlib
@@ -96,7 +98,7 @@ class WeeklyMix:
         ready = ready and data['week'] == week_key()
         if ready:
             ready = all([await blocking(self.playable, data['owner'], t['id']) for t in tracks])
-        exposed = [{key: t.get(key) for key in ('id','title','artist_name','album_title','duration_ms','cover_uri')}
+        exposed = [project_isrc({key: t.get(key) for key in ('id','title','artist_name','album_title','duration_ms','cover_uri','isrc')})
                    for t in tracks] if ready else []
         return dict(status='ready' if ready else ('preparing' if data['status']=='ready' else data['status']),
                     ready_count=sum(t.get('available', False) for t in tracks), total=30,

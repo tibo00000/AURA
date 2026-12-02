@@ -306,4 +306,5 @@ class DeezerAdapter:
             artist=artist,
             duration_ms=data.get("duration") and int(data.get("duration")) * 1000 or None,
             metadata=data,
+            isrc=data.get("isrc"),
         )

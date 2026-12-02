@@ -1,5 +1,30 @@
 # Postgres Schema
 
+## ISRC additif sur Track et les cibles de playlist
+
+La migration `20261202212729_track_isrc_and_playlist_metadata.sql` ajoute
+`public.tracks.isrc TEXT NULL`, l’index non unique `idx_tracks_isrc` et une
+contrainte de format compact normalisé. Les lignes existantes restent inconnues,
+sans fusion, suppression ou changement de clé. Le catalogue stateless ne devient
+pas un service de persistance systématique.
+
+Le RPC de refresh conserve `source_metadata.isrc` et le code des intentions
+d’acquisition de même cible ; il ne transfère pas la cible vers un autre Track
+utilisé pour l’audio. Une valeur manquante/invalide ne remplace pas un code connu.
+Les contradictions sont listées dans le bilan `isrc_conflicts`. Les helpers purs
+`aura_normalize_isrc`, `aura_merge_target_isrc` et `aura_playlist_music_relation`
+sont immutables, SECURITY INVOKER, sans accès aux données et non exécutables par
+PUBLIC/anon. La fonction de refresh conserve ses droits et son verrou propriétaire.
+
+Le prédicat musical utilise les codes valides égaux/différents, signale une
+contradiction avec une référence identique et reprend titre/artiste lorsque les
+codes manquent. Les exclusions exactes et distinctions/liaisons utilisateur
+conservent leur priorité. Les identifiants techniques ne changent pas.
+
+La migration vérifie la définition du RPC avant remplacement. Elle est préparée
+et testée localement ; son application distante exige un accord nominatif distinct.
+
+
 ## Dates d'ajout des playlists source
 `playlist_items.source_metadata.source_added_at` conserve une date source connue,
 séparée de `added_at` qui reste l'ajout à Aura. La fonction transactionnelle

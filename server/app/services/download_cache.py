@@ -13,6 +13,7 @@ import tempfile
 from app.services.storage_safety import STORAGE_LOCK, replace_pair, reserve_copy, stage_json
 
 from app.core.aura_id_codec import get_track_id_aliases
+from app.services.catalogue_metadata import merge_metadata
 
 
 def key(track_id):
@@ -72,12 +73,16 @@ def entries(base: Path):
                 yield found
 
 
-def publish(base: Path, track_id: str, source: Path, metadata: dict):
+def publish(base: Path, track_id: str, source: Path, metadata: dict, *, preserve_isrc=False):
     root = directory(base, create=True)
     target = root / (key(track_id) + '.audio')
     receipt = target.with_suffix('.json')
     temporary = []
     with STORAGE_LOCK, reserve_copy(base, source.stat().st_size) as (guard, reservation):
+        previous = read_entry(root, key(track_id))
+        metadata = merge_metadata(previous[1] if previous else {}, metadata,
+                                  source="native_publication:" + track_id,
+                                  preserve_isrc=preserve_isrc)
         return _publish(root, target, receipt, track_id, source, metadata, temporary, guard, reservation)
 
 

@@ -1,12 +1,30 @@
 # API Contract
 
-## ISRC facultatif (L1)
+## ISRC facultatif sur Track
 
 Le [contrat ISRC](../architecture/isrc-track-contract.md) définit le champ cible
-nullable, sa normalisation et sa conservation. L1 ajoute les types ; L2 activera
-les projections serveur. Le JSON existant `recording_metadata.isrc` reste conservé.
-Les anciens clients/serveurs restent compatibles ; aucune nouvelle requête réseau.
+nullable et normalisé. Recherche et détails artistes/albums exposent `isrc` depuis
+les réponses catalogue déjà reçues. Les fichiers synchronisés, les métadonnées de
+jobs et les pistes du mix exposent la valeur disponible ; aucune requête catalogue
+supplémentaire systématique n'est déclenchée et la sélection du mix reste inchangée.
 
+Le JSON des fichiers/cache garde `recording_metadata.isrc`. Le champ racine `isrc` est une
+projection ; une ancienne valeur racine est relue puis normalisée lors d'une
+écriture existante. Les GET ne réécrivent pas les fichiers. Les imports/indications
+et intentions d'acquisition conservent leur ISRC cible via les flux existants.
+
+Omission, null ou valeur invalide ne suppriment pas un code valide connu. Un code
+valide différent conserve l'existant : log de conflit, `isrc_conflict=true` dans la
+réponse PUT de métadonnées, ou `needs_review` / `reason=isrc_conflict` dans une
+transition contradictoire. Une demande de transition héritée reprend le code
+déjà stocké pour ce Track et ce compte par lecture locale. Le code cible, y compris inconnu, reste stable lors du
+remplacement audio dans le cache et les copies personnelles. Une valeur personnelle
+n'est pas promue dans le cache global pour ce remplacement.
+
+`PlaylistRefreshResult.isrc_conflicts` est une liste facultative (défaut vide) des
+trackId cibles contradictoires. `source_metadata.isrc` reste propre à l'occurrence,
+indépendamment du Track lié pour l'audio. Les clients ignorant ces champs restent
+compatibles ; une requête qui les omet conserve le fonctionnement historique.
 
 ## Dates d'ajout des playlists importées
 Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601
