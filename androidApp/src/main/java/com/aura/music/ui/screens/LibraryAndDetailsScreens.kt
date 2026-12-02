@@ -3350,6 +3350,7 @@ private fun playPlaylist(
 
 fun PlaylistTrackRow.toTrackListRow(): TrackListRow = TrackListRow(
     id = trackId,
+    isrc = isrc,
     artistId = null,
     albumId = null,
     title = title,

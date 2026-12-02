@@ -80,6 +80,11 @@ kotlin {
             }
         }
 
+        val desktopTest by getting {
+            resources.srcDir(rootProject.file("contracts/fixtures"))
+            dependencies { implementation(kotlin("test-junit")) }
+        }
+
         val desktopMain by getting {
             dependencies {
                 val osName = System.getProperty("os.name").lowercase()

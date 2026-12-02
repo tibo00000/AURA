@@ -1231,6 +1231,7 @@ fun DashboardSummaryCard(
  */
 fun TrackListRow.toQueuedTrack(): QueuedTrack = QueuedTrack(
     trackId = id,
+    isrc = isrc,
     title = title,
     artistName = artistName,
     albumTitle = albumTitle,

@@ -60,6 +60,7 @@ fun ArtistDetailScreen(
             artistData?.topTracks?.map { tt ->
                 TrackListRow(
                     id = tt.id,
+                    isrc = tt.isrc,
                     artistId = tt.artistId ?: (if (artistId.startsWith("art_")) artistId else "artist:${tt.displayArtistName}"),
                     albumId = tt.albumId,
                     title = tt.title,

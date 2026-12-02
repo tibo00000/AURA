@@ -21,6 +21,8 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; validation utilisateur L1 attendue ; L2 non démarré ; 0.8.0/code14 conservés |
+| TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Ticket validé localement ; publication GitHub refusée par revue automatique sans accord explicite ; checkout Tauri préservé ; non bloquant |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -409,6 +411,9 @@ Resultat attendu :
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
 ## Journal des changements
+
+- 2026-12-02T21:41:26+01:00 | code, schema, docs | INF-ISRC-L1, TAU-ISRC-T | Contrat ISRC facultatif et normalisation Python/Kotlin, champs API/DTO/domain, Room 10→11 additive avec index tracks.isrc non unique et cible source_isrc séparée ; upserts conservateurs transactionnels, projections listes/queue/export et fixtures communes. Vérification locale : 87 Python, 20 shared, 16 Desktop JVM et 15 Android réussis, zéro échec/ignoré. Fixtures v10 et historique v5 contrôlées ; rollback inter-lots et liaison audio distincte couverts. Base main ddfe2a83 isolée dans feat/isrc-contract-storage ; Tauri non modifié. Publication Issue GitHub refusée par revue automatique pour absence d’autorisation explicite de partager les détails internes ; brouillons locaux conservés. Version 0.8.0/code14 inchangée, L2 non démarré ; aucune migration distante, déploiement, installation, fusion ou push.
+
 
 - 2026-12-02T00:18:37+01:00 | release, code, docs | WEEK-MIX-001 completed, [RELEASE v0.8.0], `docs/ops/weekly-discovery-release.md` | Backend validé publié après arrêt gracieux mono-processus, configuration et volumes conservés ; Android 0.8.0/code 14 signé puis publié en OTA atomique. Descripteur/notes, certificat historique et SHA du téléchargement public vérifiés ; santé 200, privé anonyme 401. Aucun audio réel de test, SQL, installation native ou push.
 

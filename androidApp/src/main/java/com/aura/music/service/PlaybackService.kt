@@ -394,6 +394,7 @@ class PlaybackService : MediaLibraryService() {
                     val mappedQueuedTracks = contextTracks.map {
                         QueuedTrack(
                             trackId = it.id,
+                            isrc = it.isrc,
                             title = it.title,
                             artistName = it.artistName,
                             albumTitle = it.albumTitle,
@@ -425,6 +426,7 @@ class PlaybackService : MediaLibraryService() {
                     if (track != null) {
                         val queuedTrack = QueuedTrack(
                             trackId = track.id,
+                            isrc = track.isrc,
                             title = track.title,
                             artistName = track.artistName,
                             albumTitle = track.albumTitle,
@@ -681,7 +683,7 @@ fun TrackListRow.toMediaItem(
 }
 
 internal fun QueuedTrack.toPlaylistMediaItem(context: android.content.Context, browsePlaylistId: String? = null): MediaItem {
-    val row = TrackListRow(trackId, null, null, title, artistName, albumTitle, contentUri, durationMs, coverUri, false)
+    val row = TrackListRow(trackId, null, null, title, artistName, albumTitle, contentUri, durationMs, coverUri, false, isrc = isrc)
     val item = row.toMediaItem(context)
     require(com.aura.music.core.PrivateStreamPolicy.validTrackId(trackId))
     val builder = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().withOccurrence(internalId).build())

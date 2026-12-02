@@ -47,6 +47,7 @@ fun PlaylistDetailScreen(
         playlistTracks.map { pt ->
             TrackListRow(
                 id = pt.trackId,
+                isrc = pt.isrc,
                 artistId = pt.artistId,
                 albumId = pt.albumId,
                 title = pt.title,

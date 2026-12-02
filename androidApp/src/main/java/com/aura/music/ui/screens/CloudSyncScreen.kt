@@ -776,6 +776,7 @@ fun CloudSyncScreen(
                                                             if (playerViewModel != null) {
                                                                 val queued = com.aura.music.domain.player.QueuedTrack(
                                                                     trackId = file.trackId,
+                                                                    isrc = file.isrc,
                                                                     title = file.title ?: "Titre inconnu",
                                                                     artistName = file.artistName ?: "Artiste inconnu",
                                                                     albumTitle = file.albumTitle,

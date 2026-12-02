@@ -70,6 +70,7 @@ data class AlbumEntity(
         Index(value = ["album_id"]),
         Index(value = ["normalized_title"]),
         Index(value = ["updated_at"]),
+        Index(value = ["isrc"]),
     ],
 )
 data class TrackEntity(
@@ -90,7 +91,11 @@ data class TrackEntity(
     @ColumnInfo(name = "genres_json") val genresJson: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val isrc: String? = null,
 )
+
+data class TrackIsrcRow(val id: String, val isrc: String?)
+data class TrackIsrcConflict(val trackId: String, val existing: String, val incoming: String)
 
 @Entity(
     tableName = "track_media_links",
@@ -209,6 +214,7 @@ data class PlaylistItemEntity(
     @ColumnInfo(name = "added_at") val addedAt: Long,
     @ColumnInfo(name = "added_from_context_type") val addedFromContextType: String? = null,
     @ColumnInfo(name = "added_from_context_id") val addedFromContextId: String? = null,
+    @ColumnInfo(name = "source_isrc") val sourceIsrc: String? = null,
 )
 
 @Entity(tableName = "playback_snapshots")
@@ -262,6 +268,7 @@ data class TrackListRow(
     @ColumnInfo(name = "is_liked") val isLiked: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long = 0,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
+    val isrc: String? = null,
 )
 
 @Immutable
@@ -303,6 +310,8 @@ data class PlaylistTrackRow(
     @ColumnInfo(name = "album_id") val albumId: String? = null,
     @ColumnInfo(name = "is_liked") val isLiked: Boolean = false,
     @ColumnInfo(name = "primary_artist_name") val primaryArtistName: String? = null,
+    val isrc: String? = null,
+    @ColumnInfo(name = "source_isrc") val sourceIsrc: String? = null,
 )
 
 @Immutable

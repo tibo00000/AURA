@@ -5,6 +5,7 @@ These represent the stable, canonical internal structure of music entities.
 They are used across services and adapters to maintain consistency.
 """
 
+from app.domain.isrc import normalize_isrc
 from dataclasses import dataclass, field
 from typing import Optional, Dict, Any, List, Union
 from datetime import datetime
@@ -64,6 +65,11 @@ class Track:
     updated_at: Optional[datetime] = None
     artists: List[Dict[str, Any]] = field(default_factory=list)
 
+    isrc: Optional[str] = None
+
+    def __post_init__(self):
+        self.isrc = normalize_isrc(self.isrc)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -72,6 +78,7 @@ class Track:
             "album_id": self.album_id,
             "artist_id": self.artist_id,
             "duration_ms": self.duration_ms,
+            "isrc": self.isrc,
             "provider_references": self.provider_references or {},
             **({"artists": self.artists} if self.artists else {}),
         }
@@ -115,6 +122,11 @@ class ProviderTrack:
     duration_ms: Optional[int] = None
     metadata: Optional[Dict[str, Any]] = field(default_factory=dict)
 
+    isrc: Optional[str] = None
+
+    def __post_init__(self):
+        self.isrc = normalize_isrc(self.isrc)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "provider_name": self.provider_name,
@@ -123,6 +135,7 @@ class ProviderTrack:
             "album": self.album.to_dict() if self.album else None,
             "artist": self.artist.to_dict() if self.artist else None,
             "duration_ms": self.duration_ms,
+            "isrc": self.isrc,
             "metadata": self.metadata or {},
         }
 

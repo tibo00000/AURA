@@ -104,6 +104,7 @@ fun AlbumDetailScreen(
             albumData?.tracks?.map { tt ->
                 TrackListRow(
                     id = tt.id,
+                    isrc = tt.isrc,
                     artistId = tt.artistId ?: "artist:${tt.displayArtistName}",
                     albumId = albumId,
                     title = tt.title,

@@ -48,6 +48,7 @@ data class QueuedTrack(
     val internalId: String = generateUuid(),
     val playlistCloudAvailable: Boolean? = null,
     val playlistCloudTrackId: String? = null,
+    val isrc: String? = null,
 )
 
 /**

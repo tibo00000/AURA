@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "normalization": [
+    {
+      "input": null,
+      "expected": null
+    },
+    {
+      "input": "",
+      "expected": null
+    },
+    {
+      "input": " ",
+      "expected": null
+    },
+    {
+      "input": "GBDUW0000059",
+      "expected": "GBDUW0000059"
+    },
+    {
+      "input": "gbduw0000059",
+      "expected": "GBDUW0000059"
+    },
+    {
+      "input": " \tgb-duw-00-00059\r\n",
+      "expected": "GBDUW0000059"
+    },
+    {
+      "input": "US1A29912345",
+      "expected": "US1A29912345"
+    },
+    {
+      "input": "FR-9W1-26-00001",
+      "expected": "FR9W12600001"
+    },
+    {
+      "input": "ISRC GBDUW0000059",
+      "expected": null
+    },
+    {
+      "input": "GB DUW0000059",
+      "expected": null
+    },
+    {
+      "input": "GB-DUW0000059",
+      "expected": null
+    },
+    {
+      "input": "GBDUW000005",
+      "expected": null
+    },
+    {
+      "input": "GBDUW00000590",
+      "expected": null
+    },
+    {
+      "input": "GBDUWOO00059",
+      "expected": null
+    },
+    {
+      "input": "1BDUW0000059",
+      "expected": null
+    },
+    {
+      "input": "GBDÜW0000059",
+      "expected": null
+    },
+    {
+      "input": "GBDUW000005９",
+      "expected": null
+    },
+    {
+      "input": "GBDUW0000059\nX",
+      "expected": null
+    },
+    {
+      "input": " GBDUW0000059",
+      "expected": null
+    },
+    {
+      "input": 123,
+      "expected": null
+    },
+    {
+      "input": false,
+      "expected": null
+    },
+    {
+      "input": {},
+      "expected": null
+    },
+    {
+      "input": [],
+      "expected": null
+    }
+  ],
+  "conservation": [
+    {
+      "existing": null,
+      "incoming": null,
+      "expected": null,
+      "conflict": false
+    },
+    {
+      "existing": null,
+      "incoming": "gb-duw-00-00059",
+      "expected": "GBDUW0000059",
+      "conflict": false
+    },
+    {
+      "existing": "GBDUW0000059",
+      "incoming": null,
+      "expected": "GBDUW0000059",
+      "conflict": false
+    },
+    {
+      "existing": "GBDUW0000059",
+      "incoming": "",
+      "expected": "GBDUW0000059",
+      "conflict": false
+    },
+    {
+      "existing": "GBDUW0000059",
+      "incoming": "invalid",
+      "expected": "GBDUW0000059",
+      "conflict": false
+    },
+    {
+      "existing": "gbduw0000059",
+      "incoming": "GB-DUW-00-00059",
+      "expected": "GBDUW0000059",
+      "conflict": false
+    },
+    {
+      "existing": "GBDUW0000059",
+      "incoming": "FR9W12600001",
+      "expected": "GBDUW0000059",
+      "conflict": true
+    },
+    {
+      "existing": "invalid",
+      "incoming": "FR9W12600001",
+      "expected": "FR9W12600001",
+      "conflict": false
+    }
+  ],
+  "musical_identity_for_l4": [
+    {
+      "name": "same_recording_across_providers",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "expected": "same"
+    },
+    {
+      "name": "same_recording_two_albums",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "expected": "same_keep_editions"
+    },
+    {
+      "name": "live_studio_same_title",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "expected": "distinct"
+    },
+    {
+      "name": "same_provider_conflicting_isrc",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "same_provider_reference": true,
+      "expected": "conflict"
+    },
+    {
+      "name": "legacy_missing",
+      "left_isrc": null,
+      "right_isrc": "GBDUW0000059",
+      "expected": "fallback"
+    },
+    {
+      "name": "invalid_is_missing",
+      "left_isrc": "invalid",
+      "right_isrc": null,
+      "expected": "fallback"
+    },
+    {
+      "name": "user_distinct_same_code",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "user_decision": "distinct",
+      "expected": "respect_user"
+    },
+    {
+      "name": "manual_audio_link_different_target",
+      "target_isrc": "GBDUW0000059",
+      "audio_track_isrc": "FR9W12600001",
+      "expected": "keep_both_codes"
+    }
+  ],
+  "legacy_track_summary": {
+    "id": "trk_fixture",
+    "title": "Title",
+    "display_artist_name": "Artist",
+    "display_album_title": null,
+    "duration_ms": 180000,
+    "cover_uri": null
+  },
+  "playlist_metadata": {
+    "provider": "spotify",
+    "provider_id": "0123456789ABCDEFGHIJKL",
+    "title": "Title",
+    "artist": "Artist"
+  },
+  "legacy_synced_file": {
+    "track_id": "trk_fixture"
+  }
+}

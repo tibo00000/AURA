@@ -9,6 +9,8 @@ This maintains consistency across all endpoints and enables standardized
 error handling on clients.
 """
 
+from app.schemas.isrc import Isrc
+
 from typing import TypeVar, Generic, Optional, Dict, Any, List, Literal, Union
 from pydantic import BaseModel, Field
 from datetime import datetime
@@ -86,6 +88,7 @@ from app.schemas.artist_credits import ArtistCredit
 
 
 class TrackSummaryResponse(BaseModel):
+    isrc: Isrc = None
     """Canonical summary for a track."""
     artists: list[ArtistCredit] = Field(default_factory=list)
     id: str

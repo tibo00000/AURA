@@ -337,6 +337,7 @@ class PlaylistManager(
             database.playlistDao().getPlaylistTracks(playlistId).map { row ->
                 TrackListRow(
                     id = row.trackId,
+                    isrc = row.isrc,
                     artistId = null,
                     albumId = null,
                     title = row.title,

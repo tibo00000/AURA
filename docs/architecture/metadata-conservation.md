@@ -61,9 +61,9 @@ Les valeurs absentes/invalides restent inconnues. Ces champs sont complétés sa
 écraser une valeur existante. Un ISRC n'est jamais une clé de fusion audio.
 
 Le JSON cloud/cache retourne ces objets additionnels sans modifier les anciens
-champs ; les anciens clients les ignorent. Leur transport typé et affichage dans
-Android/Desktop sont un lot ultérieur, sans changement de schéma Room dans ce
-correctif. Aucun BPM n'est utilisé comme preuve d'ambiance ni ajouté aux tags.
+champs ; les anciens clients les ignorent. Le [contrat ISRC](isrc-track-contract.md) définit leur transport typé facultatif
+et le stockage Room v11 en L1. L’activation des flux backend puis de capture/sync
+Android relève de L2/L3 ; la conservation serveur ci-dessus reste applicable. Aucun BPM n'est utilisé comme preuve d'ambiance ni ajouté aux tags.
 
 ## Vérification et activation
 

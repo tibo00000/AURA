@@ -17,7 +17,8 @@ data class ExportedTrackJson(
     val title: String,
     val artist: String,
     val album: String? = null,
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    @Serializable(with = com.aura.music.data.network.IsrcSerializer::class) val isrc: String? = null
 )
 
 data class ParsedPlaylistItem(
@@ -184,7 +185,8 @@ object PlaylistImportExportEngine {
                     title = it.title,
                     artist = it.artistName,
                     album = it.albumTitle,
-                    durationMs = it.durationMs
+                    durationMs = it.durationMs,
+                    isrc = it.isrc,
                 )
             }
         )

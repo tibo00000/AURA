@@ -105,6 +105,7 @@ import com.aura.music.ui.utils.FastTimeFormatter
 
 private fun TrackSummary.toTrackListRow(artistId: String? = null, albumId: String? = null): TrackListRow = TrackListRow(
     id = id,
+    isrc = isrc,
     artistId = artistId,
     albumId = albumId,
     title = title,

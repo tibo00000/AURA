@@ -11,6 +11,7 @@ data class MetadataResolveRequestDto(
     @SerialName("album_title") val albumTitle: String? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable
@@ -23,4 +24,6 @@ data class MetadataResolveResultDto(
     @SerialName("album_id") val albumId: String? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
 )

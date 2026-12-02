@@ -49,6 +49,7 @@ internal fun buildPlaylistQueue(
         (uri == null && !cloudAvailable)) return@mapNotNull null
     QueuedTrack(
         trackId = row.trackId,
+        isrc = row.isrc,
         title = row.title,
         artistName = row.artistName.orEmpty(),
         albumTitle = row.albumTitle,

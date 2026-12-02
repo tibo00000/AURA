@@ -41,6 +41,15 @@ Regles importantes :
 - le client ne doit jamais supposer qu'un `track:local:*`, `artist:*` ou `album:*` local correspond directement a un identifiant backend ;
 - la reconciliation local <-> online se fait par matching sur les metadonnees puis par persistance de mappings dedies, en priorite via `track_source_links`.
 
+## Migration ISRC 10 → 11
+
+Migration additive : `tracks.isrc TEXT NULL`, index non unique `index_tracks_isrc`,
+`playlist_items.source_isrc TEXT NULL` pour la cible de l’occurrence lorsque son
+Track lié fournit un autre audio. Aucun changement de FK, favori, position, fichier
+ou occurrence. Valeurs existantes initialisées à null, aucun backfill ni réseau.
+Les upserts de Track conservent les codes valides existants et retournent les
+conflits ; voir le [contrat ISRC](../architecture/isrc-track-contract.md).
+
 ## Tables
 
 La migration 5 → 6 ajoute l’identité de compte de l’outbox et du curseur
@@ -101,6 +110,7 @@ Indexes:
 | Column | Type | Null | Key | Notes |
 |---|---|---|---|---|
 | `id` | `TEXT` | no | PK | identifiant AURA |
+| `isrc` | `TEXT` | yes | INDEX non unique | code cible normalisé, jamais PK |
 | `primary_artist_id` | `TEXT` | yes | FK -> `artists.id` | artiste principal |
 | `album_id` | `TEXT` | yes | FK -> `albums.id` | album principal |
 | `title` | `TEXT` | no | INDEX | titre |

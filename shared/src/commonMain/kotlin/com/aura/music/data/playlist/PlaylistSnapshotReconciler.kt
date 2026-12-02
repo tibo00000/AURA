@@ -11,6 +11,7 @@ import com.aura.music.data.local.PlaylistSnapshotStateEntity
 import com.aura.music.data.local.PlaylistSyncStateEntity
 import com.aura.music.data.local.TrackEntity
 import com.aura.music.data.network.PlaylistSnapshotResponse
+import com.aura.music.domain.identity.mergeIsrc
 import com.aura.music.domain.search.SearchNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -135,6 +136,8 @@ class PlaylistSnapshotReconciler(
                         updatedAt = updatedAt,
                     )
                     if (playlistDao.getPlaylistEntity(remote.id) != parent) playlistDao.upsertPlaylist(parent)
+                    val previous = playlistDao.getPlaylistItems(remote.id)
+                    val previousById = previous.associateBy { it.id }
                     val desired = remote.items.map { item ->
                         PlaylistItemEntity(
                             id = item.id,
@@ -144,11 +147,10 @@ class PlaylistSnapshotReconciler(
                             addedAt = parseTimestamp(item.addedAt),
                             addedFromContextType = item.addedFromContextType,
                             addedFromContextId = item.addedFromContextId,
+                            sourceIsrc = mergeIsrc(previousById[item.id]?.sourceIsrc, item.sourceMetadata?.isrc).value,
                         )
                     }
-                    val previous = playlistDao.getPlaylistItems(remote.id)
                     val desiredById = desired.associateBy { it.id }
-                    val previousById = previous.associateBy { it.id }
                     val moved = previous.filter { item ->
                         desiredById[item.id]?.let { it.position != item.position } == true
                     }

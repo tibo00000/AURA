@@ -202,6 +202,7 @@ class AudioMetadataEditor(
 
             TrackListRow(
                 id = updatedTrack.id,
+                isrc = updatedTrack.isrc,
                 artistId = artistId,
                 albumId = albumId,
                 title = updatedTrack.title,

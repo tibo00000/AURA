@@ -31,4 +31,5 @@ data class WeeklyMixTrack(
     @SerialName("album_title") val albumTitle: String? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )

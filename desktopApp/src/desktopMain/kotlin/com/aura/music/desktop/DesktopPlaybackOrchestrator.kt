@@ -328,6 +328,7 @@ class DesktopPlaybackOrchestrator(
         val queuedTracks = contextTracks.map { t ->
             QueuedTrack(
                 trackId = t.id,
+                isrc = t.isrc,
                 title = t.title,
                 artistName = t.displayArtistName,
                 albumTitle = t.displayAlbumTitle,
@@ -496,6 +497,7 @@ class DesktopPlaybackOrchestrator(
     fun toQueuedTrack(row: TrackListRow): QueuedTrack {
         return QueuedTrack(
             trackId = row.id,
+            isrc = row.isrc,
             title = row.title,
             artistName = row.artistName,
             albumTitle = row.albumTitle,
@@ -847,6 +849,7 @@ class DesktopPlaybackOrchestrator(
             "playlist" -> database.playlistDao().getPlaylistTracks(id).map { row ->
                 QueuedTrack(
                     trackId = row.trackId,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,

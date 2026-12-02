@@ -130,7 +130,10 @@ class PlaylistSnapshotReconcilerTest {
         }
         DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { connection ->
             connection.createStatement().use { statement ->
-                // Reconstruct an actual version-5 fixture, including the absence of version-10 tables.
+                // Reconstruct version 5, removing columns/tables introduced through version 11.
+                statement.execute("DROP INDEX index_tracks_isrc")
+                statement.execute("ALTER TABLE tracks DROP COLUMN isrc")
+                statement.execute("ALTER TABLE playlist_items DROP COLUMN source_isrc")
                 statement.execute("DROP TABLE track_artists")
                 statement.execute("DROP TABLE metadata_transition_state")
                 statement.execute("DROP TABLE metadata_transition_runs")

@@ -30,7 +30,7 @@ import androidx.sqlite.execSQL
         MetadataTransitionRunEntity::class,
         UserSettingsEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 @ConstructedBy(AuraDatabaseConstructor::class)
@@ -51,6 +51,13 @@ abstract class AuraDatabase : RoomDatabase() {
     abstract fun syncOutboxDao(): SyncOutboxDao
 
     companion object {
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE tracks ADD COLUMN isrc TEXT")
+                connection.execSQL("CREATE INDEX index_tracks_isrc ON tracks(isrc)")
+                connection.execSQL("ALTER TABLE playlist_items ADD COLUMN source_isrc TEXT")
+            }
+        }
         val MIGRATION_9_10 = object : Migration(9, 10) {
             override suspend fun migrate(connection: SQLiteConnection) {
                 connection.execSQL("""CREATE TABLE track_artists (

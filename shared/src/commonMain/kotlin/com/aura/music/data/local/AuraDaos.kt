@@ -5,6 +5,9 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Upsert
+import androidx.room3.Transaction
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -316,64 +319,85 @@ interface AlbumDao {
 }
 
 @Dao
-interface TrackDao {
+abstract class TrackDao {
+    /** Storage primitive; callers use upsertTracks/upsertTrack for ISRC conservation. */
     @Upsert
-    suspend fun upsertTracks(items: List<TrackEntity>)
+    protected abstract suspend fun writeTracks(items: List<TrackEntity>)
+
+    @Query("SELECT id, isrc FROM tracks WHERE id IN (:ids)")
+    protected abstract suspend fun getStoredIsrc(ids: List<String>): List<TrackIsrcRow>
+
+    /** One bounded local read per batch, no network and no read per track. */
+    @Transaction
+    open suspend fun upsertTracks(items: List<TrackEntity>): List<TrackIsrcConflict> {
+        val conflicts = mutableListOf<TrackIsrcConflict>()
+        for (batch in items.chunked(500)) {
+            val known = getStoredIsrc(batch.map { it.id }).associate { it.id to it.isrc }.toMutableMap()
+            val merged = batch.map { item ->
+                val result = mergeIsrc(known[item.id], item.isrc)
+                if (result.conflict) conflicts += TrackIsrcConflict(item.id, result.value!!, normalizeIsrc(item.isrc)!!)
+                known[item.id] = result.value
+                item.copy(isrc = result.value)
+            }
+            writeTracks(merged)
+        }
+        return conflicts
+    }
+
+    @Transaction
+    open suspend fun upsertTrack(item: TrackEntity): List<TrackIsrcConflict> = upsertTracks(listOf(item))
 
     @Upsert
-    suspend fun upsertTrack(item: TrackEntity)
-
-    @Upsert
-    suspend fun upsertTrackMediaLinks(items: List<TrackMediaLinkEntity>)
+    abstract suspend fun upsertTrackMediaLinks(items: List<TrackMediaLinkEntity>)
 
     @Query("""SELECT tracks.* FROM tracks LEFT JOIN artists ON artists.id=tracks.primary_artist_id
         WHERE tracks.primary_artist_id IS NOT NULL AND artists.id IS NULL
         ORDER BY tracks.updated_at DESC, tracks.id ASC""")
-    suspend fun getTracksMissingArtistParent(): List<TrackEntity>
+    abstract suspend fun getTracksMissingArtistParent(): List<TrackEntity>
 
     @Query("""SELECT tracks.* FROM tracks LEFT JOIN albums ON albums.id=tracks.album_id
         WHERE tracks.album_id IS NOT NULL AND albums.id IS NULL
         ORDER BY tracks.updated_at DESC, tracks.id ASC""")
-    suspend fun getTracksMissingAlbumParent(): List<TrackEntity>
+    abstract suspend fun getTracksMissingAlbumParent(): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id = :trackId LIMIT 1")
-    suspend fun getRawTrackById(trackId: String): TrackEntity?
+    abstract suspend fun getRawTrackById(trackId: String): TrackEntity?
 
     @Query("SELECT title FROM tracks WHERE primary_artist_id = :artistId AND title IS NOT NULL LIMIT 1")
-    suspend fun getSampleTrackTitleForArtist(artistId: String): String?
+    abstract suspend fun getSampleTrackTitleForArtist(artistId: String): String?
 
     @Query("SELECT title FROM tracks WHERE album_id = :albumId AND title IS NOT NULL LIMIT 1")
-    suspend fun getSampleTrackTitleForAlbum(albumId: String): String?
+    abstract suspend fun getSampleTrackTitleForAlbum(albumId: String): String?
 
     @Query("SELECT content_uri FROM track_media_links WHERE track_id = :trackId LIMIT 1")
-    suspend fun getTrackContentUri(trackId: String): String?
+    abstract suspend fun getTrackContentUri(trackId: String): String?
 
     @Query("SELECT * FROM track_media_links WHERE track_id = :trackId LIMIT 1")
-    suspend fun getMediaLinkByTrackId(trackId: String): TrackMediaLinkEntity?
+    abstract suspend fun getMediaLinkByTrackId(trackId: String): TrackMediaLinkEntity?
 
     @Query("SELECT media_store_id FROM track_media_links WHERE media_store_id = :mediaStoreId LIMIT 1")
-    suspend fun isMediaStoreIdTaken(mediaStoreId: Long): Long?
+    abstract suspend fun isMediaStoreIdTaken(mediaStoreId: Long): Long?
 
     @Query("SELECT COUNT(*) FROM tracks")
-    suspend fun getTrackCount(): Int
+    abstract suspend fun getTrackCount(): Int
 
     @Query("SELECT id FROM tracks WHERE canonical_audio_source_type = 'local'")
-    suspend fun getLocalTrackIds(): List<String>
+    abstract suspend fun getLocalTrackIds(): List<String>
 
     @Query("SELECT id FROM tracks WHERE canonical_audio_source_type = 'downloaded'")
-    suspend fun getDownloadedTrackIds(): List<String>
+    abstract suspend fun getDownloadedTrackIds(): List<String>
 
     @Query("DELETE FROM tracks WHERE id IN (:ids)")
-    suspend fun deleteTracksByIds(ids: List<String>)
+    abstract suspend fun deleteTracksByIds(ids: List<String>)
 
     @Query("DELETE FROM track_media_links WHERE track_id = :trackId")
-    suspend fun deleteTrackMediaLinksByTrackId(trackId: String)
+    abstract suspend fun deleteTrackMediaLinksByTrackId(trackId: String)
 
     @Query("SELECT * FROM track_media_links")
-    suspend fun getAllMediaLinks(): List<TrackMediaLinkEntity>
+    abstract suspend fun getAllMediaLinks(): List<TrackMediaLinkEntity>
 
     @Query("DELETE FROM track_media_links WHERE track_id = :trackId AND content_uri = :uri AND last_scanned_at = :generation")
-    suspend fun deleteObservedMediaLink(trackId: String, uri: String, generation: Long): Int
+    abstract suspend fun deleteObservedMediaLink(trackId: String, uri: String, generation: Long): Int
 
     @Query(
         """
@@ -382,6 +406,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -396,7 +421,7 @@ interface TrackDao {
         LIMIT :limit
         """,
     )
-    suspend fun getRecentTracks(limit: Int): List<TrackListRow>
+    abstract suspend fun getRecentTracks(limit: Int): List<TrackListRow>
 
     @Query(
         """
@@ -405,6 +430,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -419,7 +445,7 @@ interface TrackDao {
         LIMIT 1
         """,
     )
-    suspend fun getTrackById(trackId: String): TrackListRow?
+    abstract suspend fun getTrackById(trackId: String): TrackListRow?
 
     @Query(
         """
@@ -428,6 +454,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -441,10 +468,10 @@ interface TrackDao {
         WHERE tracks.id IN (:ids)
         """,
     )
-    suspend fun getTracksByIds(ids: List<String>): List<TrackListRow>
+    abstract suspend fun getTracksByIds(ids: List<String>): List<TrackListRow>
 
     @Query("SELECT id FROM tracks WHERE id IN (:ids) AND is_liked = 1")
-    suspend fun getLikedTrackIds(ids: List<String>): List<String>
+    abstract suspend fun getLikedTrackIds(ids: List<String>): List<String>
 
     @Query(
         """
@@ -453,6 +480,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -470,7 +498,7 @@ interface TrackDao {
         LIMIT :limit
         """,
     )
-    suspend fun searchTracks(query: String, limit: Int): List<TrackListRow>
+    abstract suspend fun searchTracks(query: String, limit: Int): List<TrackListRow>
 
     @Query(
         """
@@ -479,6 +507,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -493,7 +522,7 @@ interface TrackDao {
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
-    suspend fun getAllTracks(): List<TrackListRow>
+    abstract suspend fun getAllTracks(): List<TrackListRow>
 
     @Query(
         """
@@ -502,6 +531,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -516,7 +546,7 @@ interface TrackDao {
         ORDER BY lower(tracks.title) ASC
         """
     )
-    suspend fun getTracksForAlbum(albumId: String): List<TrackListRow>
+    abstract suspend fun getTracksForAlbum(albumId: String): List<TrackListRow>
 
     @Query(
         """
@@ -525,6 +555,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -540,7 +571,7 @@ interface TrackDao {
         ORDER BY lower(tracks.title) ASC
         """
     )
-    suspend fun getTracksForAlbumByText(albumTitle: String, artistName: String): List<TrackListRow>
+    abstract suspend fun getTracksForAlbumByText(albumTitle: String, artistName: String): List<TrackListRow>
 
     @Query(
         """
@@ -549,6 +580,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -564,7 +596,7 @@ interface TrackDao {
         LIMIT :limit
         """
     )
-    suspend fun getTracksForArtist(artistId: String, limit: Int = 50): List<TrackListRow>
+    abstract suspend fun getTracksForArtist(artistId: String, limit: Int = 50): List<TrackListRow>
 
     @Query(
         """
@@ -573,6 +605,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -587,7 +620,7 @@ interface TrackDao {
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
-    fun getAllTracksFlow(): Flow<List<TrackListRow>>
+    abstract fun getAllTracksFlow(): Flow<List<TrackListRow>>
 
     @Query(
         """
@@ -596,7 +629,7 @@ interface TrackDao {
         INNER JOIN track_likes ON track_likes.track_id = tracks.id
         """,
     )
-    suspend fun getLikedTrackCount(): Int
+    abstract suspend fun getLikedTrackCount(): Int
 
     @Query(
         """
@@ -605,6 +638,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -619,7 +653,7 @@ interface TrackDao {
         ORDER BY track_likes.liked_at DESC
         """,
     )
-    suspend fun getLikedTracks(): List<TrackListRow>
+    abstract suspend fun getLikedTracks(): List<TrackListRow>
 
     @Query(
         """
@@ -628,6 +662,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -642,7 +677,7 @@ interface TrackDao {
         ORDER BY track_likes.liked_at DESC
         """,
     )
-    fun getLikedTracksFlow(): Flow<List<TrackListRow>>
+    abstract fun getLikedTracksFlow(): Flow<List<TrackListRow>>
 
     @Query(
         """
@@ -651,6 +686,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -665,7 +701,7 @@ interface TrackDao {
         ORDER BY tracks.updated_at DESC
         """
     )
-    suspend fun getDownloadedTracks(): List<TrackListRow>
+    abstract suspend fun getDownloadedTracks(): List<TrackListRow>
 
     @Query(
         """
@@ -674,6 +710,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -689,7 +726,7 @@ interface TrackDao {
         LIMIT :limit
         """
     )
-    suspend fun getRecentDownloadedTracks(limit: Int): List<TrackListRow>
+    abstract suspend fun getRecentDownloadedTracks(limit: Int): List<TrackListRow>
 }
 
 @Dao
@@ -732,15 +769,16 @@ interface PlaylistDao {
 
     @Query(
         """
-        INSERT INTO playlist_items(id, playlist_id, track_id, position, added_at, added_from_context_type, added_from_context_id)
-        VALUES (:id, :playlistId, :trackId, :position, :addedAt, :contextType, :contextId)
+        INSERT INTO playlist_items(id, playlist_id, track_id, position, added_at, added_from_context_type, added_from_context_id, source_isrc)
+        VALUES (:id, :playlistId, :trackId, :position, :addedAt, :contextType, :contextId, :sourceIsrc)
         ON CONFLICT(id) DO UPDATE SET
             playlist_id = excluded.playlist_id,
             track_id = excluded.track_id,
             position = excluded.position,
             added_at = excluded.added_at,
             added_from_context_type = excluded.added_from_context_type,
-            added_from_context_id = excluded.added_from_context_id
+            added_from_context_id = excluded.added_from_context_id,
+            source_isrc = COALESCE(playlist_items.source_isrc, excluded.source_isrc)
         """,
     )
     suspend fun upsertPlaylistItemById(
@@ -751,6 +789,7 @@ interface PlaylistDao {
         addedAt: Long,
         contextType: String?,
         contextId: String?,
+        sourceIsrc: String? = null,
     )
 
     suspend fun upsertPlaylistItem(entity: PlaylistItemEntity) = upsertPlaylistItemById(
@@ -761,6 +800,7 @@ interface PlaylistDao {
         addedAt = entity.addedAt,
         contextType = entity.addedFromContextType,
         contextId = entity.addedFromContextId,
+        sourceIsrc = normalizeIsrc(entity.sourceIsrc),
     )
 
     @Query("UPDATE playlists SET name = :name, updated_at = :updatedAt WHERE id = :playlistId")
@@ -864,7 +904,9 @@ interface PlaylistDao {
             playlist_items.track_id AS track_id,
             playlist_items.position AS position,
             playlist_items.added_at AS added_at,
+            playlist_items.source_isrc AS source_isrc,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -891,7 +933,9 @@ interface PlaylistDao {
             playlist_items.track_id AS track_id,
             playlist_items.position AS position,
             playlist_items.added_at AS added_at,
+            playlist_items.source_isrc AS source_isrc,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,

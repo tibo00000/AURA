@@ -4,6 +4,8 @@ Pydantic schemas for download jobs and cookies.
 Matches the canonical contracts defined in docs/server/api-contract.md.
 """
 
+from app.schemas.isrc import Isrc
+
 from typing import Optional, List, Literal
 from pydantic import BaseModel, Field
 from datetime import datetime
@@ -11,6 +13,7 @@ from app.schemas.artist_credits import ArtistCredit
 
 
 class SourceHint(BaseModel):
+    isrc: Isrc = None
     """Optional helper for locating the track source."""
     provider_name: str = "youtube"
     provider_track_id: str = ""
@@ -51,6 +54,7 @@ class CandidatesQueryResponse(BaseModel):
 
 
 class DownloadTrackMetadata(BaseModel):
+    isrc: Isrc = None
     artists: list[ArtistCredit] = Field(default_factory=list, max_length=32)
     title: Optional[str] = None
     artist: Optional[str] = None

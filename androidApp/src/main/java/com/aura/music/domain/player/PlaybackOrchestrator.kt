@@ -686,6 +686,7 @@ class PlaybackOrchestrator(
                 updateLikedState(trackRow.isLiked)
                 val queuedTrack = QueuedTrack(
                     trackId = trackRow.id,
+                    isrc = trackRow.isrc,
                     title = trackRow.title,
                     artistName = trackRow.artistName,
                     albumTitle = trackRow.albumTitle,
@@ -728,6 +729,7 @@ class PlaybackOrchestrator(
             "favorites" -> repository.getLikedTracks().map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -751,6 +753,7 @@ class PlaybackOrchestrator(
             "album" -> repository.getAlbumDetail(id)?.tracks?.map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -763,6 +766,7 @@ class PlaybackOrchestrator(
             "artist" -> repository.getArtistDetail(id)?.topTracks?.map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -775,6 +779,7 @@ class PlaybackOrchestrator(
             "library_tracks" -> repository.getAllTracks().map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -1029,6 +1034,7 @@ class PlaybackOrchestrator(
             if (track != null) {
                 val queuedTrack = QueuedTrack(
                     trackId = track.id,
+                    isrc = track.isrc,
                     title = track.title,
                     artistName = track.artistName,
                     albumTitle = track.albumTitle,

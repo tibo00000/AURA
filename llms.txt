@@ -16,6 +16,9 @@ Architecture Decision Records
 - `docs/adrs/007-desktop-client-cmp.md`: decision d'utiliser Compose Multiplatform pour le client Bureau et Web avec optimisations de ressources.
 
 Documentation Governance & Engineering Rules
+- `docs/architecture/isrc-track-contract.md`: contrat ISRC facultatif, stockage et limites des lots.
+- `docs/planning/isrc-feature-issue.md`: brouillon de l’Issue fonctionnelle ISRC validée.
+- `docs/planning/isrc-tauri-parity.md`: ticket de parité Tauri indépendant.
 - `docs/architecture/engineering-rules.md`: regles canoniques d'ingenierie, zero-jank, OSA, atomicite Outbox, Scoped Storage, RLS, QueueManager, cycle des releases et changelog utilisateur.
 - `docs/documentation/style-guide.md`: normes d'ecriture intemporelles et regles de mise a jour.
 

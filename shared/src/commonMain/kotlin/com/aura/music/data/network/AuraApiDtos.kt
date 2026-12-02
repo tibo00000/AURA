@@ -110,6 +110,7 @@ data class TrackSummary(
     @SerialName("is_available_in_cloud")
     val isAvailableInCloud: Boolean = false,
     val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 ) : BestMatchItem
 
 @Serializable
@@ -221,6 +222,7 @@ data class SourceHintDto(
     @SerialName("cover_uri") val coverUri: String? = null,
     @SerialName("resolved_video_id") val resolvedVideoId: String? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable
@@ -244,6 +246,7 @@ data class DownloadTrackMetadataDto(
     @SerialName("duration_ms") val durationMs: Long? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable
@@ -532,6 +535,7 @@ data class PlaylistTrackMetadata(
     @SerialName("track_id") val trackId: String? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
     @SerialName("source_added_at") val sourceAddedAt: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable
@@ -644,6 +648,8 @@ data class SyncedFileResponseData(
     val artists: List<ArtistCreditDto> = emptyList(),
     @SerialName("metadata_transition_version") val metadataTransitionVersion: Int = 0,
     @SerialName("metadata_transition_status") val metadataTransitionStatus: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
 )
 
 @Serializable
@@ -671,6 +677,7 @@ data class SyncedFileMetadataUpdateRequest(
     @SerialName("fill_missing_only") val fillMissingOnly: Boolean = false,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
     @SerialName("metadata_transition_version") val metadataTransitionVersion: Int? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable

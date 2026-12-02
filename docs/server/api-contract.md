@@ -1,5 +1,13 @@
 # API Contract
 
+## ISRC facultatif (L1)
+
+Le [contrat ISRC](../architecture/isrc-track-contract.md) définit le champ cible
+nullable, sa normalisation et sa conservation. L1 ajoute les types ; L2 activera
+les projections serveur. Le JSON existant `recording_metadata.isrc` reste conservé.
+Les anciens clients/serveurs restent compatibles ; aucune nouvelle requête réseau.
+
+
 ## Dates d'ajout des playlists importées
 Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601
 avec fuseau, optionnelle. Spotify fournit `added_at` par occurrence ; l'importeur

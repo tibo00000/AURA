@@ -475,6 +475,7 @@ fun SearchScreen(
                                     if (matchedLocal != null || isOnCloud) {
                                         val trackRow = TrackListRow(
                                             id = track.id,
+                                            isrc = track.isrc,
                                             artistId = null,
                                             albumId = null,
                                             title = track.title,
@@ -516,6 +517,7 @@ fun SearchScreen(
                                     if (matchedLocal != null || isOnCloud) {
                                         val queued = com.aura.music.domain.player.QueuedTrack(
                                             trackId = track.id,
+                                            isrc = track.isrc,
                                             title = track.title,
                                             artistName = track.displayArtistName,
                                             albumTitle = track.displayAlbumTitle,
@@ -620,6 +622,7 @@ fun SearchScreen(
                                 onAddToPlaylist = { track ->
                                     activeTrackForPlaylist = TrackListRow(
                                         id = track.id,
+                                        isrc = track.isrc,
                                         artistId = null,
                                         albumId = null,
                                         title = track.title,
