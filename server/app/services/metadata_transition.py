@@ -5,7 +5,7 @@ from app.schemas.artist_credits import deezer_artist_credits
 from app.services.audio_matching import title_match_score
 from app.providers.deezer.exceptions import DeezerNotFound
 from app.services.catalogue_metadata import merge_metadata, deezer_recording_fields, target_isrc
-from app.domain.isrc import merge_isrc
+from app.domain.musical_identity import compare_musical_identity, MusicalComparison
 
 VERSION = 1
 
@@ -36,7 +36,15 @@ async def resolve_metadata(client, track_id, metadata):
         query = 'track:"' + title.replace('"',' ') + '"'
         data = await client.search(query, resource_type='track', limit=25)
         matches=[]
+        strong=[]
+        expected_code = target_isrc(metadata)
         for row in data.get('data') or []:
+            relation = compare_musical_identity(expected_code, deezer_recording_fields(row).get('isrc'))
+            if relation == MusicalComparison.STRONG:
+                strong.append(row)
+                continue
+            if relation in (MusicalComparison.DISTINCT, MusicalComparison.CONFLICT):
+                continue
             name=(row.get('artist') or {}).get('name')
             duration=(row.get('duration') or 0)*1000
             expected=metadata.get('duration_ms')
@@ -47,11 +55,17 @@ async def resolve_metadata(client, track_id, metadata):
             if not expected or not duration or abs(expected-duration)>2500:continue
             if album and label(album) != label((row.get('album') or {}).get('title')):continue
             matches.append(row)
+        if strong:
+            album = metadata.get('album_title') or metadata.get('album')
+            preferred = next((row for row in strong if album and label((row.get('album') or {}).get('title')) == label(album)), strong[0])
+            matches = [preferred]  # Equivalent recordings keep their separate catalogue IDs.
         ids={str(row.get('id')) for row in matches}
         if len(ids)!=1:return {'status': 'needs_review' if ids else 'unidentified', 'version': VERSION}
         candidate=await client.get_track(next(iter(ids)))
     candidate_isrc = deezer_recording_fields(candidate).get("isrc")
-    if merge_isrc(target_isrc(metadata), candidate_isrc).conflict:
+    relation = compare_musical_identity(target_isrc(metadata), candidate_isrc,
+        same_reference=ref is not None and ref.provider_name == 'deezer')
+    if relation in (MusicalComparison.DISTINCT, MusicalComparison.CONFLICT):
         return {"status": "needs_review", "version": VERSION, "reason": "isrc_conflict", "isrc": target_isrc(metadata)}
     credits=deezer_artist_credits(candidate)
     if not credits:return {'status': 'unidentified', 'version': VERSION}
@@ -59,7 +73,8 @@ async def resolve_metadata(client, track_id, metadata):
         label(', '.join(a['name'] for a in credits)), *(label(a['name']) for a in credits)
     }:
         return {'status':'needs_review','version':VERSION}
-    if metadata.get('title') and title_match_score(metadata['title'],candidate.get('title') or '') != 100:
+    same_code = target_isrc(metadata) is not None and target_isrc(metadata) == candidate_isrc
+    if not same_code and metadata.get('title') and title_match_score(metadata['title'],candidate.get('title') or '') != 100:
         return {'status':'needs_review','version':VERSION}
     album=candidate.get('album') or {}
     return {'status':'resolved','version':VERSION,'artists':credits,'title':candidate.get('title'),
@@ -76,6 +91,7 @@ def fill_missing(existing, result):
         incoming = dict(result)
         if updated.get('album_title') and label(updated['album_title']) != label(result.get('album_title')):
             incoming.pop('album_id', None)
+            incoming.pop('cover_uri', None)
         updated = merge_metadata(updated, incoming, source='metadata_transition')
     updated['metadata_transition_version']=VERSION
     updated['metadata_transition_status']=result['status']

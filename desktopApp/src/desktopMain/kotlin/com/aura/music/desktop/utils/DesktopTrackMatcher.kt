@@ -3,6 +3,7 @@ package com.aura.music.desktop.utils
 import com.aura.music.data.local.TrackListRow
 import com.aura.music.data.network.TrackSummary
 import com.aura.music.domain.search.SearchNormalizer
+import com.aura.music.domain.identity.*
 import java.util.Base64
 import java.util.Collections
 import java.util.LinkedHashMap
@@ -59,25 +60,24 @@ object DesktopTrackMatcher {
     }
 
     fun isTrackMatch(local: TrackListRow, online: TrackSummary): Boolean {
-        if (local.id == online.id) return true
-        if (isDeezerTrackMatch(local.id, online.id)) return true
-
-        val localTitleNorm = SearchNormalizer.normalize(local.title)
-        val onlineTitleNorm = SearchNormalizer.normalize(online.title)
-        val localArtistNorm = SearchNormalizer.normalize(local.artistName)
-        val onlineArtistNorm = SearchNormalizer.normalize(online.displayArtistName)
-
-        if (localTitleNorm.isNotBlank() && localTitleNorm == onlineTitleNorm &&
-            localArtistNorm.isNotBlank() && localArtistNorm == onlineArtistNorm) {
-            return true
-        }
-
-        return false
+        return compareMusicalIdentity(local.isrc, online.isrc,
+            sameReference = isDeezerTrackMatch(local.id, online.id),
+            legacyMatch = key(local.title, local.artistName) == key(online.title, online.displayArtistName) &&
+                key(local.title, local.artistName) != null).matches
     }
 
-    fun findMatchingLocalTrack(allTracks: List<TrackListRow>, online: TrackSummary): TrackListRow? {
-        return allTracks.firstOrNull { isTrackMatch(it, online) }
+    private fun refs(id: String) = listOf(id) + listOfNotNull(extractDeezerId(id)?.let { "deezer:$it" })
+    private fun key(title: String, artist: String): String? {
+        val t = SearchNormalizer.normalize(title)
+        val a = SearchNormalizer.normalize(artist)
+        return if (t.isBlank() || a.isBlank()) null else "$t\u0000$a"
     }
+
+    fun index(allTracks: List<TrackListRow>) = MusicalCandidateIndex(allTracks, { it.isrc }, { refs(it.id) }, { key(it.title, it.artistName) })
+    fun resolve(index: MusicalCandidateIndex<TrackListRow>, online: TrackSummary) =
+        index.resolve(online.isrc, refs(online.id), key(online.title, online.displayArtistName))
+
+    fun findMatchingLocalTrack(allTracks: List<TrackListRow>, online: TrackSummary): TrackListRow? = resolve(index(allTracks), online).selected
 
     fun hasLocalMatch(online: TrackSummary, allTracks: List<TrackListRow>): Boolean {
         return findMatchingLocalTrack(allTracks, online) != null

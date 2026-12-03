@@ -12,7 +12,7 @@ import com.aura.music.data.media.MediaLinkResolver
 import com.aura.music.data.media.UriPathParser
 import com.aura.music.data.network.AuraApiService
 import com.aura.music.data.network.targetIsrc
-import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.*
 import com.aura.music.data.network.SyncedFileResponseData
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.jvm.javaio.toInputStream
@@ -83,6 +83,12 @@ class CloudFileRepository(
 
     private val _cachedCloudFiles = MutableStateFlow<List<SyncedFileResponseData>>(emptyList())
     val cachedCloudFiles = _cachedCloudFiles.asStateFlow()
+
+    /** Cached snapshot only: clears an earlier account before exposing resource references. */
+    internal fun currentCachedCloudFiles(): List<SyncedFileResponseData> = synchronized(refreshLock) {
+        syncCacheScopeLocked(captureAuthScope())
+        _cachedCloudFiles.value
+    }
 
     init {
         repositoryScope.launch {
@@ -839,7 +845,9 @@ class CloudFileRepository(
                 try {
                     val queryArtist = trackRow.artistName ?: ""
                     val searchResult = apiService.search("${trackRow.title} $queryArtist".trim(), limitTracks = 3)
-                    val resolved = searchResult.data?.tracks?.firstOrNull { it.coverUri?.startsWith("http") == true }?.coverUri
+                    val resolved = catalogueMetadataCandidate(searchResult.data?.tracks.orEmpty(), trackRow.id, trackRow.isrc,
+                        trackRow.title, trackRow.artistName, trackRow.albumTitle,
+                        com.aura.music.ui.utils.DeezerIdMemoizer::isDeezerTrackMatch)?.coverUri?.takeIf { it.startsWith("http") }
                     if (resolved != null) {
                         uploadCoverUri = resolved
                         // Update Room local entry to preserve the resolved HTTPS cover (if it was null/empty)
@@ -1069,7 +1077,9 @@ class CloudFileRepository(
                         val query = "${title ?: ""} ${artistName ?: ""}".trim()
                         if (query.isNotEmpty()) {
                             val searchResult = apiService.search(query, limitTracks = 3)
-                            val resolved = searchResult.data?.tracks?.firstOrNull { it.coverUri?.startsWith("http") == true }?.coverUri
+                            val resolved = catalogueMetadataCandidate(searchResult.data?.tracks.orEmpty(), trackId,
+                                getCachedCloudFile(trackId)?.targetIsrc(), title.orEmpty(), artistName, albumTitle,
+                                com.aura.music.ui.utils.DeezerIdMemoizer::isDeezerTrackMatch)?.coverUri?.takeIf { it.startsWith("http") }
                             if (resolved != null) {
                                 resolvedCoverUri = resolved
                             }
@@ -1397,24 +1407,33 @@ class CloudFileRepository(
                 return@flow
             }
 
+            val index = MusicalCandidateIndex(localTracks, { it.isrc }, { listOf(it.id) }, {
+                "${it.title.trim().lowercase()}\u0000${it.artistName.trim().lowercase()}"
+            })
             val updates = mutableListOf<com.aura.music.data.network.SyncedFileMetadataUpdateRequest>()
 
             for (cloudItem in cloudItems) {
-                val cloudDur = cloudItem.durationMs
-                // Trouver la correspondance locale
-                val matchingLocal = localTracks.firstOrNull { local ->
-                    val localDur = local.durationMs
-                    local.id == cloudItem.trackId ||
-                    (local.title.equals(cloudItem.title, ignoreCase = true) && local.artistName.equals(cloudItem.artistName, ignoreCase = true)) ||
-                    (cloudItem.title == null && localDur != null && cloudDur != null && Math.abs(localDur - cloudDur) < 2000L)
+                val key = cloudItem.title?.takeIf { it.isNotBlank() }?.let {
+                    "${it.trim().lowercase()}\u0000${cloudItem.artistName?.trim()?.lowercase().orEmpty()}"
+                }
+                val result = index.resolve(cloudItem.targetIsrc(), listOf(cloudItem.trackId), key)
+                // Metadata repair must also preserve the edition's album/artwork.
+                val matchingLocal = result.selected?.takeIf {
+                    it.id == cloudItem.trackId ||
+                        (!cloudItem.albumTitle.isNullOrBlank() && cloudItem.albumTitle.equals(it.albumTitle, ignoreCase = true)) ||
+                        result.candidates.size == 1 && cloudItem.albumTitle.isNullOrBlank()
                 }
 
                 if (matchingLocal != null) {
-                    val resolvedTitle = matchingLocal.title
-                    val resolvedArtist = matchingLocal.artistName ?: "Artiste Inconnu"
-                    val resolvedAlbum = matchingLocal.albumTitle
-                    val resolvedDuration = matchingLocal.durationMs ?: cloudItem.durationMs
-                    val resolvedCover = matchingLocal.coverUri ?: cloudItem.coverUri
+                    val resolvedTitle = cloudItem.title?.takeUnless {
+                        it.isBlank() || it.startsWith("Piste ", true) || it.equals("Titre inconnu", true)
+                    } ?: matchingLocal.title
+                    val resolvedArtist = cloudItem.artistName?.takeUnless {
+                        it.isBlank() || it.equals("Artiste Inconnu", true)
+                    } ?: matchingLocal.artistName
+                    val resolvedAlbum = cloudItem.albumTitle?.takeIf { it.isNotBlank() } ?: matchingLocal.albumTitle
+                    val resolvedDuration = cloudItem.durationMs?.takeIf { it > 0 } ?: matchingLocal.durationMs
+                    val resolvedCover = cloudItem.coverUri?.takeIf { it.isNotBlank() } ?: matchingLocal.coverUri
 
                     val needsUpdate = cloudItem.title.isNullOrBlank() ||
                             cloudItem.title?.startsWith("Piste ", ignoreCase = true) == true ||
@@ -1432,8 +1451,8 @@ class CloudFileRepository(
                                 artistName = resolvedArtist,
                                 albumTitle = resolvedAlbum,
                                 durationMs = resolvedDuration,
-                                artistId = matchingLocal.artistId,
-                                albumId = matchingLocal.albumId,
+                                artistId = cloudItem.artistId ?: matchingLocal.artistId,
+                                albumId = cloudItem.albumId ?: matchingLocal.albumId,
                                 coverUri = resolvedCover
                             )
                         )

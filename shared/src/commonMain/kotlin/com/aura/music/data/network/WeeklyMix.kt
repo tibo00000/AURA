@@ -11,6 +11,14 @@ data class WeeklyProfile(
     val artists: List<WeeklySeed>,
     @SerialName("known_ids") val knownIds: List<String>,
     @SerialName("known_titles") val knownTitles: List<String>,
+    @SerialName("known_tracks") val knownTracks: List<WeeklyKnownTrack> = emptyList(),
+)
+
+@Serializable
+data class WeeklyKnownTrack(
+    val id: String,
+    val title: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable

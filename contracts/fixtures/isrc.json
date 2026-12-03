@@ -212,5 +212,276 @@
   },
   "legacy_synced_file": {
     "track_id": "trk_fixture"
-  }
+  },
+  "comparison_policy": [
+    {
+      "name": "same_code_across_providers",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "expected": "strong"
+    },
+    {
+      "name": "same_code_two_editions",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "gb-duw-00-00059",
+      "expected": "strong"
+    },
+    {
+      "name": "different_codes_ignore_equal_labels",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "legacy_match": true,
+      "expected": "distinct"
+    },
+    {
+      "name": "same_reference_conflicting_codes",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "same_reference": true,
+      "legacy_match": true,
+      "expected": "conflict"
+    },
+    {
+      "name": "same_reference_same_code",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "same_reference": true,
+      "expected": "strong"
+    },
+    {
+      "name": "reference_without_codes",
+      "left_isrc": null,
+      "right_isrc": null,
+      "same_reference": true,
+      "expected": "strong"
+    },
+    {
+      "name": "reference_one_missing",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": null,
+      "same_reference": true,
+      "expected": "strong"
+    },
+    {
+      "name": "reference_invalid_code",
+      "left_isrc": "invalid",
+      "right_isrc": "GBDUW0000059",
+      "same_reference": true,
+      "expected": "strong"
+    },
+    {
+      "name": "both_missing_legacy",
+      "left_isrc": null,
+      "right_isrc": null,
+      "legacy_match": true,
+      "expected": "approximate"
+    },
+    {
+      "name": "one_missing_legacy",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": null,
+      "legacy_match": true,
+      "expected": "approximate"
+    },
+    {
+      "name": "invalid_legacy",
+      "left_isrc": "invalid",
+      "right_isrc": "FR9W12600001",
+      "legacy_match": true,
+      "expected": "approximate"
+    },
+    {
+      "name": "unknown_without_evidence",
+      "left_isrc": null,
+      "right_isrc": null,
+      "expected": "unknown"
+    },
+    {
+      "name": "one_code_without_other_evidence",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": null,
+      "expected": "unknown"
+    },
+    {
+      "name": "user_distinct_same_code",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "user_decision": "distinct",
+      "expected": "distinct"
+    },
+    {
+      "name": "user_distinct_same_reference",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "GBDUW0000059",
+      "same_reference": true,
+      "user_decision": "distinct",
+      "expected": "distinct"
+    },
+    {
+      "name": "user_link_different_audio",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "user_decision": "link",
+      "expected": "strong"
+    },
+    {
+      "name": "user_link_resolves_reference_conflict",
+      "left_isrc": "GBDUW0000059",
+      "right_isrc": "FR9W12600001",
+      "same_reference": true,
+      "user_decision": "link",
+      "expected": "strong"
+    }
+  ],
+  "automatic_representatives": [
+    {
+      "name": "same_code_keeps_first_edition",
+      "tracks": [
+        {
+          "id": "mix-album",
+          "isrc": "GBDUW0000059"
+        },
+        {
+          "id": "favorite-compilation",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "expected_ids": [
+        "mix-album"
+      ]
+    },
+    {
+      "name": "missing_code_never_bridges_distinct_versions",
+      "tracks": [
+        {
+          "id": "unknown",
+          "isrc": null
+        },
+        {
+          "id": "studio",
+          "isrc": "GBDUW0000059"
+        },
+        {
+          "id": "live",
+          "isrc": "FR9W12600001"
+        }
+      ],
+      "expected_ids": [
+        "unknown",
+        "studio",
+        "live"
+      ]
+    },
+    {
+      "name": "invalid_codes_fall_back_to_ids",
+      "tracks": [
+        {
+          "id": "a",
+          "isrc": "invalid"
+        },
+        {
+          "id": "b",
+          "isrc": null
+        },
+        {
+          "id": "a",
+          "isrc": null
+        }
+      ],
+      "expected_ids": [
+        "a",
+        "b"
+      ]
+    }
+  ],
+  "novelty_policy": [
+    {
+      "name": "known_code_other_title",
+      "known": [
+        {
+          "key": "original",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "candidate": {
+        "key": "edition",
+        "isrc": "GBDUW0000059"
+      },
+      "expected": "strong"
+    },
+    {
+      "name": "different_codes_same_title",
+      "known": [
+        {
+          "key": "song",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "candidate": {
+        "key": "song",
+        "isrc": "FR9W12600001"
+      },
+      "expected": "distinct"
+    },
+    {
+      "name": "legacy_only",
+      "known": [
+        {
+          "key": "song",
+          "isrc": null
+        }
+      ],
+      "candidate": {
+        "key": "song",
+        "isrc": "FR9W12600001"
+      },
+      "expected": "approximate"
+    },
+    {
+      "name": "missing_candidate",
+      "known": [
+        {
+          "key": "song",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "candidate": {
+        "key": "song",
+        "isrc": null
+      },
+      "expected": "approximate"
+    },
+    {
+      "name": "unknown_cannot_bridge",
+      "known": [
+        {
+          "key": "song",
+          "isrc": null
+        },
+        {
+          "key": "song",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "candidate": {
+        "key": "song",
+        "isrc": "FR9W12600001"
+      },
+      "expected": "distinct"
+    },
+    {
+      "name": "new_recording",
+      "known": [
+        {
+          "key": "song",
+          "isrc": "GBDUW0000059"
+        }
+      ],
+      "candidate": {
+        "key": "another",
+        "isrc": "FR9W12600001"
+      },
+      "expected": "unknown"
+    }
+  ]
 }

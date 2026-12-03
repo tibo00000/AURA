@@ -25,8 +25,11 @@ l'historique des références déjà proposées. Le mélange avec les favoris ut
 file de lecture existante et ne modifie aucun favori.
 
 Nouvelle signifie absent des références de bibliothèque/historique/favoris connus,
-et des précédents mix. Les métadonnées titre/principal sont utilisées comme exclusion
-conservatrice complémentaire entre catalogues, jamais comme preuve de fusion audio.
+et des précédents mix. Avec des ISRC valides, le même code exclut la nouveauté et
+des codes différents restent distincts même avec les mêmes libellés. Sans code,
+le repli titre/principal historique reste conservateur. Un libellé sans code ne
+relie jamais deux codes valides différents. Voir la
+[politique musicale](musical-comparison-policy.md).
 Les collaborations structurées des fiches retenues sont conservées dans le cloud.
 Une absence de candidats fiables bloque la préparation plutôt que de recycler des
 titres connus. « Nouveau » signifie inconnu du compte, sans garantie de sortie récente.
@@ -81,3 +84,17 @@ en cours de préparation. La copie hors ligne sur téléphone reste un choix sé
 
 Voir [conservation des métadonnées](metadata-conservation.md) : découverte JSON,
 bibliothèque cloud/Room et tags MP3 gardent des responsabilités distinctes.
+
+## Profil et limites de connaissance musicale
+
+`known_tracks` facultatif associe ID, titre et ISRC déjà présents dans Room ;
+aucune requête fournisseur n'est ajoutée. Les clients sans ce champ conservent les
+replis historiques. Une écoute uniquement référencée par ID, sans code récupéré,
+reste une connaissance technique ; aucun enrichissement d'historique n'est lancé.
+Les budgets de candidats, détails fournisseur et admissions restent inchangés.
+Les mix prêts persistés sont conservés jusqu'au renouvellement normal/explicite.
+Une exclusion approximative ne crée pas un ISRC connu global : son code ne sert
+qu'à distinguer les autres codes au même libellé pendant ce passage.
+Le mélange automatique mix/favoris conserve le premier représentant de chaque
+code valide et se replie sur l'ID en l'absence de code ; les favoris eux-mêmes,
+les playlists et les files manuelles ne sont pas dédupliqués par ISRC.

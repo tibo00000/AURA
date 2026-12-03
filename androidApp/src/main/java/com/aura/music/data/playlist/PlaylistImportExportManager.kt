@@ -1,6 +1,6 @@
 package com.aura.music.data.playlist
 
-import com.aura.music.domain.identity.normalizeIsrc
+import com.aura.music.domain.identity.*
 import com.aura.music.domain.identity.mergeIsrc
 import android.content.ContentResolver
 import android.content.Context
@@ -48,6 +48,7 @@ data class MatchedTrack(
     val matchedArtist: String? = null,
     val isMatchedLocally: Boolean = false,
     val possibleLibraryMatchCount: Int = 0,
+    val musicalComparison: MusicalComparison = MusicalComparison.UNKNOWN,
 )
 
 data class ImportProgress(
@@ -345,6 +346,9 @@ class PlaylistImportExportManager internal constructor(
         val finalName = playlistCustomName?.takeIf { it.isNotBlank() } ?: report.playlistName
         if (report.sourceReference != null) {
             return@withContext commitAssociatedImport(report, finalName, onProgress)
+        }
+        require(report.tracks.none { it.musicalComparison == MusicalComparison.CONFLICT }) {
+            "Import à vérifier : une référence fournisseur porte des ISRC contradictoires. Aucune playlist créée."
         }
         val playlistId = libraryRepository.createPlaylist(finalName)
         val total = report.tracks.size
@@ -830,52 +834,47 @@ class PlaylistImportExportManager internal constructor(
         val total = rawTracks.size
         val matchedList = mutableListOf<MatchedTrack>()
 
-        // Pré-normalisation des titres locaux
-        val normalizedLocal = localTracks.map { local ->
-            val normTitle = SearchNormalizer.normalize(local.title)
-            val normArtist = SearchNormalizer.normalize(local.artistName)
-            Triple(local, normTitle, normArtist)
-        }
-        val byCatalogueIdentity = normalizedLocal.mapNotNull { local ->
-            PlaylistRecordingIdentity.parse(local.first.id)?.let { it to local }
-        }.groupBy({ it.first }, { it.second }).mapValues { (_, copies) ->
-            copies.firstOrNull { !it.first.contentUri.isNullOrBlank() } ?: copies.first()
-        }
-        val copiesByMetadata = normalizedLocal.groupingBy { (_, title, artist) -> title to artist }.eachCount()
+        val byTitle = localTracks.groupBy { SearchNormalizer.normalize(it.title) }
+        val index = MusicalCandidateIndex(localTracks, { it.isrc }, {
+            listOfNotNull(PlaylistRecordingIdentity.parse(it.id)?.canonicalId)
+        }, { metadataMatchKey(it.title, it.artistName)?.toString() })
 
         val batchSize = 25
         for (i in rawTracks.indices) {
             val raw = rawTracks[i]
             val normRawTitle = SearchNormalizer.normalize(raw.title)
             val normRawArtist = SearchNormalizer.normalize(raw.artist)
-
-            // Matching par priorité : 1. Exact normalisé (Titre + Artiste), 2. Titre exact si artiste match partiel, 3. Titre contenu
             val identity = PlaylistRecordingIdentity.from(raw.provider, raw.providerId)
-            var match = if (identity != null) byCatalogueIdentity[identity] else normalizedLocal.firstOrNull { (_, localT, localA) ->
-                normRawTitle == localT && (normRawArtist == localA || normRawArtist.contains(localA) || localA.contains(normRawArtist))
-            }
-
-            if (match == null && identity == null) {
-                match = normalizedLocal.firstOrNull { (_, localT, _) ->
-                    normRawTitle.length >= 4 && normRawTitle == localT
-                }
+            val primary = index.resolve(raw.isrc, listOfNotNull(identity?.canonicalId))
+            val fallback = if (primary.comparison != MusicalComparison.UNKNOWN) emptyList() else byTitle[normRawTitle].orEmpty().filter {
+                val artist = SearchNormalizer.normalize(it.artistName)
+                normRawArtist == artist || (artist.isNotBlank() && normRawArtist.isNotBlank() &&
+                    (normRawArtist.contains(artist) || artist.contains(normRawArtist)))
+            }.ifEmpty { if (normRawTitle.length >= 4) byTitle[normRawTitle].orEmpty() else emptyList() }
+            val resolution = if (primary.comparison != MusicalComparison.UNKNOWN) primary
+                else if (identity == null) selectMusicalCandidates(fallback, raw.isrc, { it.isrc }, legacyMatch = true)
+                else primary // Provider imports keep explicit link confirmation for weak proposals.
+            val match = resolution.selected?.let { chosen ->
+                resolution.candidates.firstOrNull { !it.contentUri.isNullOrBlank() } ?: chosen
             }
 
             if (match != null) {
                 matchedList.add(
                     MatchedTrack(
                         raw = raw,
-                        localTrackId = match.first.id,
-                        matchedTitle = match.first.title,
-                        matchedArtist = match.first.artistName,
-                        isMatchedLocally = true
+                        localTrackId = match.id,
+                        matchedTitle = match.title,
+                        matchedArtist = match.artistName,
+                        isMatchedLocally = true,
+                        musicalComparison = resolution.comparison,
                     )
                 )
             } else {
-                val possibleCopies = if (normRawTitle.isNotBlank() && normRawArtist.isNotBlank()) {
-                    copiesByMetadata[normRawTitle to normRawArtist] ?: 0
+                val possibleCopies = if (resolution.comparison == MusicalComparison.CONFLICT) resolution.candidates.size
+                else if (normRawTitle.isNotBlank() && normRawArtist.isNotBlank()) {
+                    selectMusicalCandidates(fallback, raw.isrc, { it.isrc }, legacyMatch = true).candidates.size
                 } else 0
-                matchedList.add(MatchedTrack(raw = raw, possibleLibraryMatchCount = possibleCopies))
+                matchedList.add(MatchedTrack(raw = raw, possibleLibraryMatchCount = possibleCopies, musicalComparison = resolution.comparison))
             }
 
             if (i % batchSize == 0 || i == total - 1) {

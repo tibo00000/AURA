@@ -114,45 +114,8 @@ fun SearchScreen(
         orchestrator.database.recentSearchDao().getRecentQueriesFlow(12)
     }.collectAsState(initial = emptyList())
 
-    // Pré-indexation O(1) de la bibliothèque locale
-    val localTracksById = remember(allTracks) {
-        allTracks.associateBy { it.id }
-    }
-    val localTracksByDeezerId = remember(allTracks) {
-        buildMap<String, TrackListRow> {
-            for (t in allTracks) {
-                val dId = DesktopTrackMatcher.extractDeezerId(t.id)
-                if (dId != null) {
-                    put(dId, t)
-                }
-            }
-        }
-    }
-    val localTracksByNormKey = remember(allTracks) {
-        buildMap<String, TrackListRow> {
-            for (t in allTracks) {
-                val tNorm = SearchNormalizer.normalize(t.title)
-                val aNorm = SearchNormalizer.normalize(t.artistName)
-                if (tNorm.isNotBlank() && aNorm.isNotBlank()) {
-                    put("${tNorm}_${aNorm}", t)
-                }
-            }
-        }
-    }
-
-    fun resolveLocalMatch(track: TrackSummary): TrackListRow? {
-        localTracksById[track.id]?.let { return it }
-        val dId = DesktopTrackMatcher.extractDeezerId(track.id)
-        if (dId != null) {
-            localTracksByDeezerId[dId]?.let { return it }
-        }
-        val tNorm = SearchNormalizer.normalize(track.title)
-        val aNorm = SearchNormalizer.normalize(track.displayArtistName)
-        if (tNorm.isNotBlank() && aNorm.isNotBlank()) {
-            localTracksByNormKey["${tNorm}_${aNorm}"]?.let { return it }
-        }
-        return null
-    }
+    val musicalIndex = remember(allTracks) { DesktopTrackMatcher.index(allTracks) }
+    fun resolveLocalMatch(track: TrackSummary): TrackListRow? = DesktopTrackMatcher.resolve(musicalIndex, track).selected
 
     fun performOnlineSearch(query: String) {
         if (query.trim().length < 2) return
@@ -1290,7 +1253,7 @@ fun SearchScreen(
                                                         isPlaying = uiState.isPlaying && isCurrentPlaying,
                                                         isBuffering = isBuffering && isCurrentPlaying,
                                                         onPlay = {
-                                                            orchestrator.playOnlineTrack(track, results.tracks)
+                                                            orchestrator.playOnlineTrack(track, results.tracks, results.tracks.mapNotNull { online -> resolveLocalMatch(online)?.let { online.id to it } }.toMap())
                                                         },
                                                         onDownload = {
                                                             orchestrator.triggerTrackDownload(track)
@@ -1331,7 +1294,7 @@ fun SearchScreen(
                                             isPlaying = uiState.isPlaying && isCurrentPlaying,
                                             isBuffering = isBuffering && isCurrentPlaying,
                                             onPlay = {
-                                                orchestrator.playOnlineTrack(track, results.tracks)
+                                                orchestrator.playOnlineTrack(track, results.tracks, results.tracks.mapNotNull { online -> resolveLocalMatch(online)?.let { online.id to it } }.toMap())
                                             },
                                             onDownload = {
                                                 orchestrator.triggerTrackDownload(track)

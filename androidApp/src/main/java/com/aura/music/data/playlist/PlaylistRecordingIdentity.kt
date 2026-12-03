@@ -5,6 +5,7 @@ import com.aura.music.data.local.TrackListRow
 import com.aura.music.data.network.PlaylistTrackMetadata
 import com.aura.music.domain.search.SearchNormalizer
 import java.util.Base64
+import com.aura.music.domain.identity.*
 
 /** Catalogue proof only. Metadata similarity is reserved for explicit suggestions. */
 internal data class PlaylistRecordingIdentity(val provider: String, val id: String) {
@@ -53,49 +54,54 @@ internal fun metadataMatchKey(title: String, artist: String): Pair<String, Strin
     return if (normalizedTitle.isBlank() || normalizedArtist.isBlank()) null else normalizedTitle to normalizedArtist
 }
 
-/** Batch suggestions require a unique source and a unique destination, never an automatic merge. */
-internal fun suggestedPlaylistLinks(
-    uncertain: List<PlaylistTrackMetadata>, rows: List<PlaylistTrackRow>,
-): Map<String, String> {
-    val candidates = rows.groupBy { metadataMatchKey(it.title, it.artistName) }
-    val sources = uncertain.groupBy { metadataMatchKey(it.title, it.artist) }
-    return uncertain.mapNotNull { track ->
-        val key = metadataMatchKey(track.title, track.artist) ?: return@mapNotNull null
-        if (sources[key]?.size != 1) return@mapNotNull null
-        val row = candidates[key]?.singleOrNull() ?: return@mapNotNull null
-        track.trackId?.let { it to row.playlistItemId }
-    }.toMap()
+/** Proposals only. Occurrence sourceIsrc describes the target, not its selected audio. */
+private fun refs(id: String?) = id?.let { listOf(PlaylistRecordingIdentity.parse(it)?.canonicalId ?: it) }.orEmpty()
+private fun proposalKey(title: String, artist: String) = metadataMatchKey(title, artist)?.toString()
+private fun playlistIndex(rows: List<PlaylistTrackRow>) = MusicalCandidateIndex(rows,
+    { it.sourceIsrc }, { refs(it.trackId) }, { proposalKey(it.title, it.artistName) })
+private fun libraryIndex(rows: List<TrackListRow>) = MusicalCandidateIndex(rows.distinctBy { it.id },
+    { it.isrc }, { refs(it.id) }, { proposalKey(it.title, it.artistName) })
+private fun PlaylistTrackMetadata.proposalKey() = proposalKey(title, artist)
+private fun PlaylistTrackMetadata.proposalIdentity() = normalizeIsrc(isrc) ?: proposalKey()
+
+internal fun suggestedPlaylistLinks(uncertain: List<PlaylistTrackMetadata>, rows: List<PlaylistTrackRow>): Map<String, String> {
+    val index = playlistIndex(rows)
+    val counts = uncertain.groupingBy { it.proposalIdentity() }.eachCount()
+    return uncertain.mapNotNull { source ->
+        if (counts[source.proposalIdentity()] != 1) return@mapNotNull null
+        val result = index.resolve(source.isrc, refs(source.trackId), source.proposalKey())
+        val row = result.selected?.takeIf { result.candidates.size == 1 } ?: return@mapNotNull null
+        source.trackId?.let { it to row.playlistItemId }
+    }.let { proposals ->
+        val destinations = proposals.groupingBy { it.second }.eachCount()
+        proposals.filter { destinations[it.second] == 1 }.toMap()
+    }
 }
 
-internal fun suggestedLibraryTracks(
-    uncertain: List<PlaylistTrackMetadata>, library: List<TrackListRow>, rows: List<PlaylistTrackRow>,
-): Map<String, TrackListRow> {
-    val existing = rows.mapTo(mutableSetOf()) { metadataMatchKey(it.title, it.artistName) }
-    val candidates = library.distinctBy { it.id }.groupBy { metadataMatchKey(it.title, it.artistName) }
-    val sources = uncertain.groupBy { metadataMatchKey(it.title, it.artist) }
-    return uncertain.mapNotNull { track ->
-        val key = metadataMatchKey(track.title, track.artist) ?: return@mapNotNull null
-        if (key in existing || sources[key]?.size != 1) return@mapNotNull null
-        val row = candidates[key]?.singleOrNull() ?: return@mapNotNull null
-        track.trackId?.let { it to row }
-    }.toMap()
+internal fun suggestedLibraryTracks(uncertain: List<PlaylistTrackMetadata>, library: List<TrackListRow>, rows: List<PlaylistTrackRow>): Map<String, TrackListRow> {
+    val existing = playlistIndex(rows)
+    val index = libraryIndex(library)
+    val counts = uncertain.groupingBy { it.proposalIdentity() }.eachCount()
+    return uncertain.mapNotNull { source ->
+        if (counts[source.proposalIdentity()] != 1) return@mapNotNull null
+        if (existing.resolve(source.isrc, refs(source.trackId), source.proposalKey()).candidates.isNotEmpty()) return@mapNotNull null
+        val result = index.resolve(source.isrc, refs(source.trackId), source.proposalKey())
+        val row = result.selected?.takeIf { result.candidates.size == 1 } ?: return@mapNotNull null
+        source.trackId?.let { it to row }
+    }.let { proposals ->
+        val destinations = proposals.groupingBy { it.second }.eachCount()
+        proposals.filter { destinations[it.second] == 1 }.toMap()
+    }
 }
 
-internal data class PlaylistMatchCandidates(
-    val playlist: List<PlaylistTrackRow> = emptyList(),
-    val library: List<TrackListRow> = emptyList(),
-)
+internal data class PlaylistMatchCandidates(val playlist: List<PlaylistTrackRow> = emptyList(), val library: List<TrackListRow> = emptyList())
 
-/** Filter suggestions only; selecting one still requires the user's explicit confirmation. */
-internal fun playlistMatchCandidates(
-    source: PlaylistTrackMetadata, rows: List<PlaylistTrackRow>, library: List<TrackListRow>,
-): PlaylistMatchCandidates {
-    val key = metadataMatchKey(source.title, source.artist) ?: return PlaylistMatchCandidates()
+/** A contradictory provider reference is visible for explicit review, never selected automatically. */
+internal fun playlistMatchCandidates(source: PlaylistTrackMetadata, rows: List<PlaylistTrackRow>, library: List<TrackListRow>): PlaylistMatchCandidates {
     val existingIds = rows.mapTo(hashSetOf()) { it.trackId }
     return PlaylistMatchCandidates(
-        playlist = rows.filter { metadataMatchKey(it.title, it.artistName) == key },
-        library = library.distinctBy { it.id }.filter {
-            it.id !in existingIds && metadataMatchKey(it.title, it.artistName) == key
-        }.sortedBy { it.contentUri.isNullOrBlank() },
+        playlistIndex(rows).resolve(source.isrc, refs(source.trackId), source.proposalKey()).candidates,
+        libraryIndex(library.filter { it.id !in existingIds }).resolve(source.isrc, refs(source.trackId), source.proposalKey())
+            .candidates.sortedBy { it.contentUri.isNullOrBlank() },
     )
 }

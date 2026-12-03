@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.auth import AuthenticatedUser, get_current_user
 from app.schemas.responses import ResponseEnvelope
+from app.schemas.isrc import Isrc
 from app.services.download_lifecycle import blocking
 from app.services.weekly_mix import WeeklyMix
 from app.api.routes.downloads import download_service
@@ -19,10 +20,17 @@ class Seed(BaseModel):
     deezer_id: Annotated[str, StringConstraints(pattern=r'^[1-9][0-9]{0,20}$')] | None = None
 
 
+class KnownTrack(BaseModel):
+    id: Text
+    title: Annotated[str, StringConstraints(max_length=250)] | None = None
+    isrc: Isrc = None
+
+
 class Profile(BaseModel):
     artists: list[Seed] = Field(max_length=20)
     known_ids: list[Text] = Field(max_length=50000)
     known_titles: list[Text] = Field(max_length=50000)
+    known_tracks: list[KnownTrack] = Field(default_factory=list, max_length=50000)
 
 
 @router.get('')

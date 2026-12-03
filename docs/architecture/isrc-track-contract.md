@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-Statut : L1 validé le 2026-12-02 ; L2 validé ; L3 capture/sync implémenté et vérifié localement ; voir BUILD.md.
+Statut : L1/L2/L3 validés ; L4 implémenté et vérifié localement ; L5 non commencé, Tauri indépendant. Résultats : BUILD.md.
 
 ## Identité et format
 
@@ -124,9 +124,9 @@ permanente n’est déclarée pour Tauri.
 
 | Plateforme | Contrat ISRC | Flux et identité musicale |
 |---|---|---|
-| Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 et enrichissement L5 |
+| Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 implémentées localement ; enrichissement L5 non commencé |
 | Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3 implémentés localement, validation suivie dans BUILD ; comparaisons L4 |
-| JVM historique | Stockage partagé et transport L1 vérifiés | Mappers L3 conservateurs ; comparaisons pertinentes en L4 |
+| JVM historique | Stockage partagé et transport L1 vérifiés | Mappers conservateurs et comparaisons pertinentes L4 implémentés localement |
 | Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |
 
 ## Capture et synchronisation — L3
@@ -163,3 +163,11 @@ historique est conservé. Aucun ancien identifiant n’est renommé ou fusionné
 La vérification Android requise exécute les tests fonctionnels et le benchmark
 50k dans des processus distincts ; les seuils et assertions du benchmark sont
 conservés. Voir la [procédure locale](../android/local-test-verification.md).
+
+## Politique de comparaison
+
+La [politique musicale commune](musical-comparison-policy.md) fixe les preuves,
+contradictions, replis et frontières avec les ressources. Son [inventaire des
+76 familles](../planning/isrc-comparison-inventory.md) trace chaque parcours.
+Le schéma Track et les migrations L1/L2 restent inchangés en L4.
+La matrice ci-dessus suit la livraison locale ; elle ne signifie pas activation distante.

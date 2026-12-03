@@ -13,6 +13,8 @@ def normalize_isrc(value: object) -> str | None:
     trimmed = value.strip(" \t\r\n")
     if len(trimmed) not in (12, 15):
         return None
+    if _COMPACT.fullmatch(trimmed):
+        return trimmed
     text = trimmed.translate(_UPPER)
     if _COMPACT.fullmatch(text):
         return text

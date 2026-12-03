@@ -269,4 +269,24 @@ class PlaylistAssociatedImportTest {
         assertEquals(1L, db.playlistDao().getPlaylistEntity("mix")?.updatedAt)
         assertTrue(db.syncOutboxDao().getUnresolvedPlaylistOperations().isEmpty())
     }
+
+    @Test fun isrcReconciliationUsesAllEditionsAndReferenceConflictsStopBeforeWrites() = runBlocking {
+        db.trackDao().upsertTrack(TrackEntity("track:deezer:789", null, null, "Song", "song", "Artist",
+            canonicalAudioSourceType = "local", isLiked = false, isDownloadedByAura = false, createdAt = 1, updatedAt = 1, isrc = "GBDUW0000059"))
+        val inputs = listOf(
+            RawImportTrack("Other label", "Other artist", isrc = "GBDUW0000059", provider = "spotify", providerId = "0123456789ABCDEFGHIJKL"),
+            RawImportTrack("Song", "Artist", isrc = "FR9W12600001", provider = "deezer", providerId = "789"),
+        )
+        val matches = importer.reconcileTracksWithProgress(inputs) { }
+        assertEquals("track:deezer:789", matches[0].localTrackId)
+        assertEquals(com.aura.music.domain.identity.MusicalComparison.STRONG, matches[0].musicalComparison)
+        assertNull(matches[1].localTrackId)
+        assertEquals(com.aura.music.domain.identity.MusicalComparison.CONFLICT, matches[1].musicalComparison)
+        val before = db.playlistDao().getPlaylists()
+        val failure = runCatching { importer.commitImport(ImportReport("Fixture", "File", 2, 1, 1, matches)) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(before, db.playlistDao().getPlaylists())
+        assertTrue(paths.isEmpty())
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById("track:deezer:789")!!.isrc)
+    }
 }

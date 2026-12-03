@@ -114,7 +114,10 @@ class LocalLibraryRepository(
                     com.aura.music.data.network.WeeklySeed(artist.name.take(250), deezerId)
                 } }.distinctBy { it.deezerId ?: "name:${it.name.lowercase()}" }.take(20)
             apiService.registerWeeklyMix(lease.bearer, com.aura.music.data.network.WeeklyProfile(
-                seeds, all.map { it.id }.distinct().take(50000), all.map { it.title.take(250) }.filter { it.isNotBlank() }.distinct().take(50000)), refresh)
+                seeds, all.map { it.id }.distinct().take(50000), all.map { it.title.take(250) }.filter { it.isNotBlank() }.distinct().take(50000),
+                all.mapNotNull { track -> normalizeIsrc(track.isrc)?.let { code ->
+                    com.aura.music.data.network.WeeklyKnownTrack(track.id, track.title.take(250), code)
+                } }.take(50000)), refresh)
         } else apiService.weeklyMix(lease.bearer)
         if (!auth.isCurrent(owner)) throw com.aura.music.core.SessionUnavailableException()
         response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
@@ -128,7 +131,7 @@ class LocalLibraryRepository(
         check(weeklyMixSession.isCurrent(owner))
         val rows = current.tracks.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
         check(rows.size == 30)
-        val queue = if (withFavorites) (rows + database.trackDao().getLikedTracks()).distinctBy { it.id }.shuffled() else rows
+        val queue = if (withFavorites) com.aura.music.domain.identity.distinctMusicalRepresentatives(rows + database.trackDao().getLikedTracks(), { it.id }, { it.isrc }).shuffled() else rows
         check(weeklyMixSession.isCurrent(owner))
         queue
     }
@@ -403,8 +406,14 @@ class LocalLibraryRepository(
         val normTitle = normalize(title)
         val cleanArtist = normArtist.filter { it.isLetterOrDigit() || it == '_' }
         val cleanTitle = normTitle.filter { it.isLetterOrDigit() || it == '_' }
-        val trackId = PlaylistRecordingIdentity.from(provider, providerId)?.canonicalId
-            ?: "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
+        val reference = PlaylistRecordingIdentity.from(provider, providerId)
+        var trackId = reference?.canonicalId ?: "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
+        val previous = database.trackDao().getTrackById(trackId)
+        if (reference == null && previous != null &&
+            (com.aura.music.domain.identity.compareMusicalIdentity(previous.isrc, isrc) == com.aura.music.domain.identity.MusicalComparison.DISTINCT ||
+                (!albumTitle.isNullOrBlank() && !previous.albumTitle.isNullOrBlank() && albumTitle != previous.albumTitle))) {
+            trackId = "trk_cloud_${java.util.UUID.randomUUID()}"
+        }
 
         val existing = database.trackDao().getTrackById(trackId)
         if (existing != null) {

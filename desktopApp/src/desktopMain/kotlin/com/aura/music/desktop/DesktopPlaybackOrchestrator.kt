@@ -323,7 +323,8 @@ class DesktopPlaybackOrchestrator(
 
     fun playOnlineTrack(
         track: TrackSummary,
-        contextTracks: List<TrackSummary>
+        contextTracks: List<TrackSummary>,
+        localRepresentatives: Map<String, TrackListRow> = emptyMap(),
     ) {
         val queuedTracks = contextTracks.map { t ->
             QueuedTrack(
@@ -332,7 +333,7 @@ class DesktopPlaybackOrchestrator(
                 title = t.title,
                 artistName = t.displayArtistName,
                 albumTitle = t.displayAlbumTitle,
-                contentUri = null,
+                contentUri = localRepresentatives[t.id]?.contentUri,
                 durationMs = t.durationMs.toLong(),
                 coverUri = t.coverUri,
                 source = TrackSource.CONTEXT

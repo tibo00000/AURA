@@ -665,7 +665,10 @@ class DesktopCloudSyncManager(
         if (uploadCoverUri.isNullOrBlank() || !uploadCoverUri.startsWith("http")) {
             try {
                 val searchResult = apiService.search("${trackRow.title} ${trackRow.artistName}", limitTracks = 3)
-                val resolved = searchResult.data?.tracks?.firstOrNull { it.coverUri?.startsWith("http") == true }?.coverUri
+                val resolved = com.aura.music.domain.identity.catalogueMetadataCandidate(
+                    searchResult.data?.tracks.orEmpty(), trackRow.id, trackRow.isrc, trackRow.title,
+                    trackRow.artistName, trackRow.albumTitle,
+                    com.aura.music.desktop.utils.DesktopTrackMatcher::isDeezerTrackMatch)?.coverUri?.takeIf { it.startsWith("http") }
                 if (resolved != null) {
                     uploadCoverUri = resolved
                     if (rawTrack.coverUri.isNullOrBlank()) {

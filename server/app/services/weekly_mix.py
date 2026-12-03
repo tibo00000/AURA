@@ -1,5 +1,7 @@
 """Private durable weekly discovery; audio uses the existing download lifecycle."""
-from app.services.catalogue_metadata import project_isrc
+from app.services.catalogue_metadata import project_isrc, target_isrc
+from app.domain.isrc import normalize_isrc
+from app.domain.musical_identity import MusicalPresenceIndex, MusicalComparison
 
 import asyncio
 from datetime import datetime, timedelta
@@ -36,6 +38,13 @@ def title_key(value):
     # Conservative novelty filter, never a recording/artist identity mapping.
     value = re.sub(r'\([^)]*\)|\[[^]]*\]', '', label(value))
     return re.split(r'\s+(?:feat\.?|ft\.?)\s+', value)[0].strip()
+
+
+def _exclude_music(index, code, key):
+    relation = index.relation(code, key)
+    if relation == MusicalComparison.APPROXIMATE:
+        index.fence_approximate(code, key)
+    return relation.matches
 
 
 class WeeklyMix:
@@ -122,7 +131,14 @@ class WeeklyMix:
     def exclusions(self, data):
         owner = data['owner']
         ids = set(data['profile']['known_ids']) | set(data['seen'])
-        titles = {title_key(t) for t in data['profile']['known_titles']}
+        titles = MusicalPresenceIndex()
+        for title in data['profile']['known_titles']:
+            titles.add(None, title_key(title))
+        for track in data['profile'].get('known_tracks', []):
+            ids.add(track['id'])
+            titles.add(track.get('isrc'), title_key(track.get('title')))
+        for code in data.get('seen_isrc', []):
+            titles.add(code, None)
         current = {t['id'] for t in data.get('tracks', [])}
         if data.get('admission'):
             current.add(data['admission']['id'])
@@ -130,7 +146,7 @@ class WeeklyMix:
             if item['track_id'] in current:
                 continue
             ids.add(item['track_id'])
-            titles.add(title_key(item.get('title')))
+            titles.add(target_isrc(item), title_key(item.get('title')))
         for table in ('history_items', 'likes'):
             offset = 0
             while True:
@@ -188,7 +204,13 @@ class WeeklyMix:
                 track = radio[position]
                 identifier = build_aura_id('track', 'deezer', str(track['id']))
                 artist = str((track.get('artist') or {}).get('id'))
-                if identifier in excluded or identifier in seen or title_key(track.get('title')) in titles:
+                if identifier in excluded or identifier in seen:
+                    continue
+                key = title_key(track.get('title'))
+                # Radio summaries can omit ISRC. Defer this case to the existing
+                # detail lookup rather than rejecting a different version by title.
+                defer_identity = normalize_isrc(track.get('isrc')) is None and bool(titles.codes_by_key.get(key))
+                if not defer_identity and _exclude_music(titles, track.get('isrc'), key):
                     continue
                 if per_artist.get(artist, 0) >= 3:
                     continue
@@ -220,8 +242,10 @@ class WeeklyMix:
                     data['status'] = 'preparing'
                     await blocking(self.save, data)
                 kept = []
+                selected = MusicalPresenceIndex()
                 for track in data['tracks']:
-                    if track['id'] in excluded:
+                    if (track['id'] in excluded or _exclude_music(titles, track.get('isrc'), title_key(track.get('title')))
+                            or _exclude_music(selected, track.get('isrc'), title_key(track.get('title')))):
                         continue
                     track['available'] = await blocking(self.playable, owner, track['id'])
                     if not track['available']:
@@ -237,27 +261,28 @@ class WeeklyMix:
                         elif job.status in ('failed','cancelled','requires_resolution','superseded','succeeded'):
                             continue
                     kept.append(track)
+                    selected.add(track.get('isrc'), title_key(track.get('title')))
                 data['tracks'] = kept
                 pending = sum(not t.get('available') for t in kept)
                 if data.get('admission'):
                     await self.finish_admission(data)
                     kept = data['tracks']
                     pending = sum(not t.get('available') for t in kept)
+                    selected.add(kept[-1].get('isrc'), title_key(kept[-1].get('title')))
                 while len(kept) < 30 and pending < 2 and data['candidates'] and data['attempts'] < 45:
                     candidate = data['candidates'].pop(0)
                     data['attempts'] += 1
                     full = await self.downloads.deezer_client.get_track(candidate['deezer_id'])
                     if str(full.get('id')) != candidate['deezer_id']:
                         raise ValueError('Catalogue recording mismatch')
-                    if title_key(full.get('title')) in titles or candidate['id'] in excluded:
+                    code = normalize_isrc(full.get('isrc'))
+                    key = title_key(full.get('title'))
+                    if candidate['id'] in excluded or _exclude_music(titles, code, key):
                         continue
-                    if any(title_key(t['title']) == title_key(full.get('title')) or
-                           (full.get('isrc') and t.get('isrc') == full['isrc']) for t in kept):
-                        continue
-                    if full.get('isrc') and full['isrc'] in data.get('seen_isrc', []):
+                    if _exclude_music(selected, code, key):
                         continue
                     from app.services.playlist_acquisition import PlaylistAcquisitionWorker
-                    hint = dict(title=full.get('title'), artist=(full.get('artist') or {}).get('name'),
+                    hint = dict(title=full.get('title'), isrc=code, artist=(full.get('artist') or {}).get('name'),
                                 album=(full.get('album') or {}).get('title'), artists=deezer_artist_credits(full))
                     authorizer = PlaylistAcquisitionWorker(self.downloads,
                         self.downloads.settings.playlist_authorized_audio_manifest,
@@ -272,16 +297,17 @@ class WeeklyMix:
                         continue
                     data['admission'] = dict(id=candidate['id'], title=hint['title'], artist_name=hint['artist'],
                         album_title=hint['album'], duration_ms=(full.get('duration') or 0)*1000,
-                        cover_uri=(full.get('album') or {}).get('cover_big'), isrc=full.get('isrc'),
+                        cover_uri=(full.get('album') or {}).get('cover_big'), isrc=code,
                         source_hint=source, available=False)
                     await blocking(self.save, data)  # Durable before SQL admission; safe after uncertain response.
                     await self.finish_admission(data)
+                    selected.add(code, key)
                     pending += int(not kept[-1].get('available'))
                     await blocking(self.save, data)
                 if len(kept)==30 and all(t.get('available') for t in kept):
                     data['status']='ready'
                     data['seen'] = list(dict.fromkeys(data['seen'] + [t['id'] for t in kept]))
-                    data['seen_isrc'] = list(set(data.get('seen_isrc', [])) | {t['isrc'] for t in kept if t.get('isrc')})
+                    data['seen_isrc'] = sorted({normalize_isrc(c) for c in data.get('seen_isrc', []) + [t.get('isrc') for t in kept]} - {None})
                 elif not pending and (not data['candidates'] or data['attempts'] >= 45):
                     data.update(status='failed', message='Pas assez de nouveaux titres disponibles. Réessaie plus tard.')
                 await blocking(self.save, data)

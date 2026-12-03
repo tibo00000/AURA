@@ -218,12 +218,12 @@ fun HybridArtistScreen(
             }
         }
 
-        val allOnlineMapped = remember(onlineData?.topTracks, artist?.summary?.id, onlineData?.id) {
-            onlineData?.topTracks?.map { it.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id) } ?: emptyList()
-        }
-
         val lookupIndex = remember(allLibraryTracks, cloudFiles, syncedCloudTrackIds) {
             TrackLookupIndex.build(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
+        }
+
+        val allOnlineMapped = remember(lookupIndex, onlineData?.topTracks, artist?.summary?.id, onlineData?.id) {
+            onlineData?.topTracks?.map { it.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id) }.orEmpty().map { row -> row.copy(contentUri = lookupIndex.findLocalMatch(row.id, row.title, row.artistName, row.albumTitle, row.isrc)?.contentUri) }
         }
 
         com.aura.music.ui.components.AuraLazyColumn(
@@ -341,13 +341,14 @@ fun HybridArtistScreen(
                 }
                 val displayedTracks = if (showAllOnlineTracks.value) onlineData.topTracks else onlineData.topTracks.take(5)
                 items(displayedTracks, key = { it.id }) { track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isDownloaded = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
+                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                    val exactLocal = lookupIndex.findLocalResourceMatch(track.id)
+                    val isDownloaded = exactLocal != null
                     val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
                     val isSyncedToCloud = isOnCloud && !isDownloaded
                     val dlStatus = lookupIndex.resolveDownloadStatus(track.id, trackDownloadStatusMap)
                     val trackRow = track.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id)
-                    val trackToPlay = matchedLocal ?: trackRow
+                    val trackToPlay = trackRow.copy(contentUri = matchedLocal?.contentUri)
 
                     InteractiveOnlineTrackRow(
                         track = track,
@@ -356,7 +357,7 @@ fun HybridArtistScreen(
                         isSyncedToCloud = isSyncedToCloud,
                         downloadStatus = dlStatus,
                         onPlay = {
-                            if (isOnCloud || isDownloaded) {
+                            if (isOnCloud || !matchedLocal?.contentUri.isNullOrBlank() || lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc) != null) {
                                 onPlayTrackInList(trackToPlay, allOnlineMapped, "artist_online")
                             } else {
                                 scope.launch {
@@ -382,11 +383,11 @@ fun HybridArtistScreen(
                                 }
                             }
                         },
-                        onAddToQueue = { onAddToQueue(trackRow) },
+                        onAddToQueue = { onAddToQueue(trackToPlay) },
                         onAddToPlaylist = { activeTrackForPlaylist = trackRow },
                         onLike = { onLikeTrack(trackRow) },
-                        onEditMetadata = if (matchedLocal != null) {
-                            { trackToEditMetadata = matchedLocal }
+                        onEditMetadata = if (exactLocal != null) {
+                            { trackToEditMetadata = exactLocal }
                         } else null
                     )
                 }
@@ -598,12 +599,12 @@ fun HybridAlbumScreen(
 
         var isAlbumBatchDownloading by remember { mutableStateOf(false) }
 
-        val allOnlineAlbumMapped = remember(onlineData?.tracks, artistId, album?.summary?.id, onlineData?.id) {
-            onlineData?.tracks?.map { it.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id) } ?: emptyList()
-        }
-
         val lookupIndex = remember(allLibraryTracks, cloudFiles, syncedCloudTrackIds) {
             TrackLookupIndex.build(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
+        }
+
+        val allOnlineAlbumMapped = remember(lookupIndex, onlineData?.tracks, artistId, album?.summary?.id, onlineData?.id) {
+            onlineData?.tracks?.map { it.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id) }.orEmpty().map { row -> row.copy(contentUri = lookupIndex.findLocalMatch(row.id, row.title, row.artistName, row.albumTitle, row.isrc)?.contentUri) }
         }
 
         com.aura.music.ui.components.AuraLazyColumn(
@@ -750,13 +751,14 @@ fun HybridAlbumScreen(
                 )
             } else if (onlineData != null && onlineData.tracks.isNotEmpty()) {
                 itemsIndexed(onlineData.tracks, key = { _, track -> track.id }) { index, track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isDownloaded = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
+                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                    val exactLocal = lookupIndex.findLocalResourceMatch(track.id)
+                    val isDownloaded = exactLocal != null
                     val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
                     val isSyncedToCloud = isOnCloud && !isDownloaded
                     val dlStatus = lookupIndex.resolveDownloadStatus(track.id, trackDownloadStatusMap)
                     val trackRow = track.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id)
-                    val trackToPlay = matchedLocal ?: trackRow
+                    val trackToPlay = trackRow.copy(contentUri = matchedLocal?.contentUri)
 
                     InteractiveOnlineTrackRow(
                         track = track,
@@ -766,7 +768,7 @@ fun HybridAlbumScreen(
                         isSyncedToCloud = isSyncedToCloud,
                         downloadStatus = dlStatus,
                         onPlay = {
-                            if (isOnCloud || isDownloaded) {
+                            if (isOnCloud || !matchedLocal?.contentUri.isNullOrBlank() || lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc) != null) {
                                 onPlayTrackInList(trackToPlay, allOnlineAlbumMapped, "album_online")
                             } else {
                                 scope.launch {
@@ -792,11 +794,11 @@ fun HybridAlbumScreen(
                                 }
                             }
                         },
-                        onAddToQueue = { onAddToQueue(trackRow) },
+                        onAddToQueue = { onAddToQueue(trackToPlay) },
                         onAddToPlaylist = { activeTrackForPlaylist = trackRow },
                         onLike = { onLikeTrack(trackRow) },
-                        onEditMetadata = if (matchedLocal != null) {
-                            { trackToEditMetadata = matchedLocal }
+                        onEditMetadata = if (exactLocal != null) {
+                            { trackToEditMetadata = exactLocal }
                         } else null
                     )
                 }

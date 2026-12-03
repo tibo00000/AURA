@@ -115,6 +115,8 @@ import com.aura.music.ui.components.ReassignAudioTarget
 import com.aura.music.ui.components.LocalReassignAudio
 import androidx.compose.runtime.CompositionLocalProvider
 import com.aura.music.ui.theme.*
+import com.aura.music.ui.utils.TrackLookupIndex
+import com.aura.music.ui.utils.withMusicalCloudResource
 
 
 private data class TopLevelDestination(
@@ -199,20 +201,39 @@ fun AuraApp() {
         repository.refreshLocalMediaIndex()
     }
 
+    val appScope = rememberCoroutineScope()
+    val addOnlineTrackToQueue: (TrackListRow) -> Unit = { track ->
+        val auth = application.container.authSessionManager
+        val session = auth.sessionScope.value
+        val files = application.container.cloudFileRepository.currentCachedCloudFiles()
+        appScope.launch {
+            val index = TrackLookupIndex.buildAsync(cloudFiles = files)
+            if (auth.sessionScope.value == session) {
+                playerViewModel.onEvent(PlayerEvent.AddToQueue(track.toQueuedTrack().withMusicalCloudResource(index)))
+            }
+        }
+    }
+
     val onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit = remember(playerViewModel, navController) {
         { track, allTracks, contextType ->
-            val contextTracks = allTracks.map { it.toQueuedTrack() }
-            val startIndex = allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-            playerViewModel.onEvent(
-                PlayerEvent.PlayTrack(
-                    trackId = track.id,
-                    contextType = contextType,
-                    contextId = contextType,
+            val online = contextType in setOf("search_online_tracks", "artist_online", "album_online")
+            val auth = application.container.authSessionManager
+            val session = auth.sessionScope.value
+            val files = if (online) application.container.cloudFileRepository.currentCachedCloudFiles() else emptyList()
+            appScope.launch {
+                val index = if (online) TrackLookupIndex.buildAsync(cloudFiles = files) else TrackLookupIndex.EMPTY
+                if (online && auth.sessionScope.value != session) return@launch
+                val contextTracks = allTracks.map { row ->
+                    val queued = (if (row.id == track.id) track else row).toQueuedTrack()
+                    if (online) queued.withMusicalCloudResource(index) else queued
+                }
+                playerViewModel.onEvent(PlayerEvent.PlayTrack(
+                    trackId = track.id, contextType = contextType, contextId = contextType,
                     contextTracks = contextTracks,
-                    startIndex = startIndex,
-                ),
-            )
-            navController.navigate(AuraRoute.Player)
+                    startIndex = allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0),
+                ))
+                navController.navigate(AuraRoute.Player)
+            }
         }
     }
 
@@ -240,7 +261,6 @@ fun AuraApp() {
     val onOpenReassignAudio: (ReassignAudioTarget) -> Unit = remember {
         { target -> reassignTarget = target }
     }
-    val appScope = rememberCoroutineScope()
 
     LaunchedEffect(downloadRepository, playerViewModel) {
         downloadRepository.audioVersionReassignedFlow.collect { trackId ->
@@ -531,9 +551,7 @@ fun AuraApp() {
                             }
                         }
                     },
-                    onAddToQueue = { track ->
-                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(track.toQueuedTrack()))
-                    },
+                    onAddToQueue = addOnlineTrackToQueue,
                     onRequestJobResolution = onRequestJobResolution
                 )
 
@@ -646,9 +664,7 @@ fun AuraApp() {
                             }
                         }
                     },
-                    onAddToQueue = { track ->
-                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(track.toQueuedTrack()))
-                    },
+                    onAddToQueue = addOnlineTrackToQueue,
                     onRequestJobResolution = onRequestJobResolution
                 )
 

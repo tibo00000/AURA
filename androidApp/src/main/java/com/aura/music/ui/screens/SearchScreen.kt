@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.utils.withMusicalCloudResource
 import com.aura.music.ui.utils.TrackLookupIndex
 
 import androidx.compose.foundation.background
@@ -455,22 +456,11 @@ fun SearchScreen(
                                 onLikeTrack = { track -> viewModel.likeOnlineTrack(track) },
                                 onPlayTrack = { track ->
                                     focusManager.clearFocus()
-                                    val matchedLocal = localTracks.firstOrNull { local ->
-                                        (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                         (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                          local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                          (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                        !local.contentUri.isNullOrBlank()
-                                    }
-                                    val isOnCloud = track.isAvailableInCloud ||
-                                        syncedCloudTrackIds.contains(track.id) ||
-                                        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-                                        cloudFiles.any { cloud ->
-                                            isDeezerTrackMatch(cloud.trackId, track.id) ||
-                                            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                             cloud.artistName?.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                             (cloud.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || cloud.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))
-                                        }
+                                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                                        ?.takeIf { !it.contentUri.isNullOrBlank() }
+                                    val cloudMatch = lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                                    val isOnCloud = track.isAvailableInCloud || cloudMatch != null ||
+                                        lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
 
                                     if (matchedLocal != null || isOnCloud) {
                                         val trackRow = TrackListRow(
@@ -498,22 +488,12 @@ fun SearchScreen(
                                     }
                                 },
                                 onAddToQueue = { track ->
-                                    val matchedLocal = localTracks.firstOrNull { local ->
-                                        (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                         (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                          local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                          (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                        !local.contentUri.isNullOrBlank()
-                                    }
-                                    val isOnCloud = track.isAvailableInCloud ||
-                                        syncedCloudTrackIds.contains(track.id) ||
-                                        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-                                        cloudFiles.any { cloud ->
-                                            isDeezerTrackMatch(cloud.trackId, track.id) ||
-                                            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                             cloud.artistName?.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                             (cloud.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || cloud.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))
-                                        }
+                                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                                        ?.takeIf { !it.contentUri.isNullOrBlank() }
+                                    val cloudMatch = lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
+                                    val isOnCloud = track.isAvailableInCloud || cloudMatch != null ||
+                                        lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
+
                                     if (matchedLocal != null || isOnCloud) {
                                         val queued = com.aura.music.domain.player.QueuedTrack(
                                             trackId = track.id,
@@ -526,7 +506,7 @@ fun SearchScreen(
                                             coverUri = track.coverUri,
                                             source = com.aura.music.domain.player.TrackSource.PRIORITY
                                         )
-                                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(queued))
+                                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(queued.withMusicalCloudResource(lookupIndex)))
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Ajouté à la file : ${track.title}")
                                         }
@@ -596,13 +576,7 @@ fun SearchScreen(
                                             snackbarHostState.showSnackbar("Connexion requise pour sauvegarder sur le Cloud.")
                                         }
                                     } else {
-                                        val matchedLocal = localTracks.firstOrNull { local ->
-                                            (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                             (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                              local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                              (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                             !local.contentUri.isNullOrBlank()
-                                        }
+                                        val matchedLocal = lookupIndex.findLocalResourceMatch(track.id)
                                         val trackIdToUpload = matchedLocal?.id ?: track.id
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Envoi vers le Cloud lancé : ${track.title}")
@@ -899,7 +873,7 @@ private fun OnlineSearchTab(
                 )
                 val displayedTracks = if (showAllTracks) tracks else tracks.take(10)
                 displayedTracks.forEach { track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
+                    val matchedLocal = lookupIndex.findLocalResourceMatch(track.id)
                     val isDownloadedLocally = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
                     val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
                     val isCloudOnly = isOnCloud && !isDownloadedLocally
@@ -1722,14 +1696,8 @@ private fun SearchTrackRowItem(
 
     val isLocalScanned = track.contentUri?.startsWith("content://") == true || track.contentUri?.startsWith("file://") == true || track.contentUri?.startsWith("/") == true
     val isDownloadedLocally = !track.contentUri.isNullOrBlank()
-    val isPresentInCloud = syncedCloudTrackIds.contains(track.id) ||
-        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-        cloudFiles.any { cloud ->
-            isDeezerTrackMatch(cloud.trackId, track.id) ||
-            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-             (cloud.artistName?.trim().equals(track.artistName?.trim(), ignoreCase = true) || track.artistName.isNullOrBlank() || cloud.artistName.isNullOrBlank()) &&
-             (cloud.albumTitle?.trim().equals(track.albumTitle?.trim(), ignoreCase = true) || track.albumTitle.isNullOrBlank() || cloud.albumTitle.isNullOrBlank()))
-        }
+    val cloudIndex = remember(cloudFiles, syncedCloudTrackIds) { TrackLookupIndex.buildCloudOnly(cloudFiles, syncedCloudTrackIds) }
+    val isPresentInCloud = cloudIndex.isCloudSynced(track.id, track.title, track.artistName, track.albumTitle)
     val isAlreadySynced = isPresentInCloud
     val onUploadToCloudLambda = remember(track.id, isLocalScanned, isAlreadySynced) {
         if (isLocalScanned && !isAlreadySynced) {

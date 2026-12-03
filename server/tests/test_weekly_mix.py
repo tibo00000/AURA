@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.services import weekly_mix as module
 from app.services.weekly_mix import WeeklyMix, week_key, title_key
+from app.domain.musical_identity import MusicalPresenceIndex
 from app.core.auth import AuthenticatedUser, get_current_user
 from tests.test_download_job_security import service, row, A, B
 from app.services.exceptions import NotFound, Conflict
@@ -94,8 +95,8 @@ def test_current_acquisitions_are_not_mistaken_for_preexisting_library(mix,monke
     query.execute.return_value=SimpleNamespace(data=[])
     mix.downloads=SimpleNamespace(supabase=SimpleNamespace(table=lambda _:query))
     ids,titles=mix.exclusions(data)
-    assert data['tracks'][0]['id'] not in ids and 'song 0' not in titles
-    assert 'old' in ids and 'old' in titles
+    assert data['tracks'][0]['id'] not in ids and 'song 0' not in titles.keys
+    assert 'old' in ids and 'old' in titles.keys
 
 
 def test_pending_admission_can_resume_after_uncertain_sql_response(mix,monkeypatch):
@@ -163,7 +164,7 @@ def test_full_generation_resumes_after_restart_and_publishes_only_complete_mix(m
     identifiers = [build_aura_id('track', 'deezer', str(i)) for i in range(1, 36)]
     available, jobs, admitted = set(), {}, []
     monkeypatch.setattr(WeeklyMix, 'playable', staticmethod(lambda owner, tid: tid in available))
-    monkeypatch.setattr(WeeklyMix, 'exclusions', lambda self, data: (set(), set()))
+    monkeypatch.setattr(WeeklyMix, 'exclusions', lambda self, data: (set(), MusicalPresenceIndex()))
     async def candidates(self, data, excluded, titles):
         return [dict(id=tid, deezer_id=str(i+1)) for i, tid in enumerate(identifiers)]
     monkeypatch.setattr(WeeklyMix, 'candidates', candidates)
@@ -218,7 +219,7 @@ def test_week_change_uses_latest_profile_without_client_request(mix,monkeypatch)
     received=[]
     def exclusions(data):
         received.append(data['profile'])
-        return set(),set()
+        return set(),MusicalPresenceIndex()
     monkeypatch.setattr(mix,'exclusions',exclusions)
     monkeypatch.setattr(mix,'candidates',AsyncMock(return_value=[]))
     asyncio.run(mix.step('owner'))

@@ -16,6 +16,9 @@ Architecture Decision Records
 - `docs/adrs/007-desktop-client-cmp.md`: decision d'utiliser Compose Multiplatform pour le client Bureau et Web avec optimisations de ressources.
 
 Documentation Governance & Engineering Rules
+- `docs/architecture/weekly-discovery.md`: profil de découverte, budgets et nouveauté par enregistrement.
+- `docs/architecture/musical-comparison-policy.md`: preuves musicales, contradictions, index et frontières de ressources.
+- `docs/planning/isrc-comparison-inventory.md`: statuts et justifications des 76 familles et neuf compléments.
 - `docs/architecture/isrc-track-contract.md`: contrat ISRC facultatif, stockage et limites des lots.
 - `docs/planning/isrc-feature-issue.md`: suivi de l’Issue fonctionnelle ISRC publiée.
 - `docs/planning/isrc-tauri-parity.md`: ticket de parité Tauri indépendant.

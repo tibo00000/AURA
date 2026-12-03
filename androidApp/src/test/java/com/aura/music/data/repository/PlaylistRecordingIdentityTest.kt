@@ -69,4 +69,16 @@ class PlaylistRecordingIdentityTest {
         assertEquals(listOf("phone-copy", "cloud-copy"), candidates.library.map { it.id })
         assertTrue(playlistMatchCandidates(source.copy(artist = ""), listOf(first), listOf(phoneCopy)).library.isEmpty())
     }
+
+    @Test fun sourceCodeIsComparedIndependentlyOfChosenAudioAndAllOccurrencesSurvive() {
+        val target = source.copy(isrc = "GBDUW0000059")
+        val selectedAudio = row("occurrence").copy(sourceIsrc = target.isrc, isrc = "FR9W12600001")
+        assertEquals(mapOf("source" to "occurrence"), suggestedPlaylistLinks(listOf(target), listOf(selectedAudio)))
+        assertTrue(suggestedPlaylistLinks(listOf(target.copy(isrc = "FR9W12600001")), listOf(selectedAudio)).isEmpty())
+        assertTrue(suggestedPlaylistLinks(listOf(target), listOf(selectedAudio, selectedAudio.copy(playlistItemId = "intentional-second"))).isEmpty())
+        val editions = playlistMatchCandidates(target, listOf(selectedAudio, selectedAudio.copy(playlistItemId = "intentional-second")), emptyList())
+        assertEquals(2, editions.playlist.size)
+        assertEquals("FR9W12600001", selectedAudio.isrc)
+        assertEquals("GBDUW0000059", selectedAudio.sourceIsrc)
+    }
 }

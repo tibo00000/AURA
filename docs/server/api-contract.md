@@ -946,7 +946,14 @@ JWT vérifié obligatoire pour `GET /me/weekly-mix`, `POST /me/weekly-mix` et
 `POST /me/weekly-mix/refresh`. Le propriétaire est exclusivement le sujet authentifié.
 GET ne crée aucune inscription ni acquisition. POST inscrit/actualise le profil ;
 refresh demande explicitement une nouvelle génération. Corps :
-`{"artists":[{"name":"Artiste","deezer_id":"123"}],"known_ids":["trk_..."],"known_titles":["Titre"]}`.
+`{"artists":[{"name":"Artiste","deezer_id":"123"}],"known_ids":["trk_..."],"known_titles":["Titre"],"known_tracks":[{"id":"trk_...","title":"Titre","isrc":"GBDUW0000059"}]}`.
+`known_tracks` est facultatif (défaut liste vide, 50 000 entrées maximum) : ID requis
+non vide de 250 caractères maximum, titre facultatif/null de 250 caractères maximum,
+ISRC facultatif/null normalisé. Il associe les codes aux libellés sans lecture
+fournisseur supplémentaire ; les profils hérités restent acceptés et un serveur
+hérité ignore ce champ. Les codes égaux excluent une nouveauté ; des codes différents
+peuvent passer malgré les mêmes libellés. Un code absent conserve le repli historique.
+Le champ n'est pas une nouvelle clé de ressource et ne crée aucun favori.
 Limites : vingt graines, cinquante mille références/titres, libellés de 250 caractères,
 ID artiste Deezer numérique optionnel. Un profil de préparation est figé ; le suivant
 est conservé séparément. Doublons de commande en cours coalescés ; 429 si renouvellement
@@ -957,7 +964,7 @@ Enveloppe habituelle, data contient `status` (`uninitialized`, `pending`, `prepa
 `message` optionnel et `tracks`. Le tableau reste vide avant trente paires audio/JSON
 personnelles valides et distinctes ; le statut des jobs ou le cache global seul ne
 suffisent pas. Une piste prête expose seulement `id`, `title`, `artist_name`,
-`album_title`, `duration_ms`, `cover_uri`. Aucun chemin local, source audio ou job
+`album_title`, `duration_ms`, `cover_uri`, `isrc` facultatif/null. Aucun chemin local, source audio ou job
 interne n'est exposé. L'accès audio garde les endpoints authentifiés existants.
 Contrat complet : `docs/architecture/weekly-discovery.md`.
 

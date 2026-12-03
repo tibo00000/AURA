@@ -187,10 +187,10 @@ fun CloudSyncScreen(
         list = when (activeFilter) {
             CloudFilterType.ALL -> list
             CloudFilterType.CLOUD_ONLY -> list.filter { file ->
-                localLookupIndex.findLocalMatch(file.trackId, file.title ?: "", file.artistName, file.albumTitle) == null
+                localLookupIndex.findLocalResourceMatch(file.trackId) == null
             }
             CloudFilterType.DOWNLOADED -> list.filter { file ->
-                localLookupIndex.findLocalMatch(file.trackId, file.title ?: "", file.artistName, file.albumTitle) != null
+                localLookupIndex.findLocalResourceMatch(file.trackId) != null
             }
             CloudFilterType.HEAVY -> list.filter { it.sizeBytes >= 10L * 1024L * 1024L } // >= 10 MB
             CloudFilterType.RECENT -> list.sortedByDescending { it.uploadedAt ?: "" }.take(20)
@@ -708,7 +708,7 @@ fun CloudSyncScreen(
                                     key = { it.trackId }
                                 ) { file ->
                                     val sizeMbStr = FastTimeFormatter.formatFileSize(file.sizeBytes)
-                                    val isDownloaded = localLookupIndex.findLocalMatch(file.trackId, file.title ?: "", file.artistName, file.albumTitle) != null
+                                    val isDownloaded = localLookupIndex.findLocalResourceMatch(file.trackId) != null
                                     val isOperating = activeOperations.contains(file.trackId)
 
                                     Card(

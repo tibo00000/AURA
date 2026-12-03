@@ -280,14 +280,40 @@ class PerfFav003CloudReconciliationTest {
         assertTrue(library.getAllTracks().any { it.id == trackId })
         assertEquals(trackId, library.searchLocalTracks("paroboy").single().id)
         assertTrue(repo.syncedTrackIds.value.contains(trackId))
-        assertTrue(TrackLookupIndex.buildCloudOnly(repo.cachedCloudFiles.value, repo.syncedTrackIds.value)
-            .isCloudSynced("deezer:track:other-id", "paroboy", "disiz", "on s'en rappellera pas"))
+        val index = TrackLookupIndex.buildCloudOnly(repo.cachedCloudFiles.value, repo.syncedTrackIds.value)
+        assertFalse(index.isCloudSynced("deezer:track:other-id", "paroboy", "disiz", "on s'en rappellera pas"))
+        assertEquals(trackId, index.findCloudMatch("deezer:track:other-id", "paroboy", "disiz", "on s'en rappellera pas")?.trackId)
         val freshIndex = library.getOrBuildSearchIndex()
         assertFalse(oldIndex === freshIndex)
         assertEquals(1, invalidations)
         assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
         assertEquals(1, invalidations)
         assertTrue(freshIndex === library.getOrBuildSearchIndex())
+    }
+
+    @Test fun musicalRepairPreservesTargetLabelsAndDoesNotMatchDurationAlone() = runBlocking {
+        val auth = newAuthManager("A")
+        db.trackDao().upsertTrack(TrackEntity("local-edition", null, null, "Provider labels", "provider labels", "Artist",
+            displayAlbumTitle = "Album", durationMs = 180000, coverUri = "https://example.invalid/cover.jpg",
+            canonicalAudioSourceType = "local", isLiked = false, isDownloadedByAura = false, createdAt = 1, updatedAt = 1, isrc = "GBDUW0000059"))
+        val items = listOf(
+            SyncedFileResponseData(trackId = "target", title = "My title", artistName = "My artist", albumTitle = "Album", isrc = "GBDUW0000059"),
+            SyncedFileResponseData(trackId = "duration-only", durationMs = 180000),
+            SyncedFileResponseData(trackId = "other-code", title = "Provider labels", artistName = "Artist", albumTitle = "Album", isrc = "FR9W12600001"),
+        )
+        val writes = mutableListOf<com.aura.music.data.network.SyncedFileMetadataUpdateRequest>()
+        val repo = newCloudRepo(auth) { request ->
+            if (request.url.encodedPath.endsWith("/batch-metadata")) {
+                val body = (request.body as io.ktor.http.content.OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                writes.addAll(json.decodeFromString<List<com.aura.music.data.network.SyncedFileMetadataUpdateRequest>>(body))
+                respond("""{"data":{"updated_count":1}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            } else jsonOk(AuraResponse(data = SyncedFileListResponseData(items)))
+        }
+        assertTrue(repo.repairAndSyncAllCloudMetadata().last().isSuccess)
+        assertEquals(listOf("target"), writes.map { it.trackId })
+        assertEquals("My title", writes.single().title)
+        assertEquals("My artist", writes.single().artistName)
+        assertEquals("Album", writes.single().albumTitle)
     }
 
     @Test

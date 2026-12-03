@@ -4,6 +4,7 @@ package com.aura.music.domain.identity
 fun normalizeIsrc(value: String?): String? {
     val trimmed = value?.trim(' ', '\t', '\r', '\n') ?: return null
     if (trimmed.length != 12 && trimmed.length != 15) return null
+    if (compactIsrc.matches(trimmed)) return trimmed
     val text = trimmed.map {
         if (it in 'a'..'z') it.uppercaseChar() else it
     }.joinToString("")
