@@ -119,6 +119,8 @@ Chaque item suit cette structure :
 |---|---|---|---|---|---|---|
 | INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
 | SRV-ISRC-L2 | backend | Exposer et conserver ISRC dans les flux et RPC existants | completed | INF-ISRC-L1 | `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Refs #5/#6 ; 564 Python Linux, 562 Windows +2 couverts Linux ; PG17.11/97 assertions, 31 fixtures et 11 scénarios ; migration locale non appliquée |
+| AND-ISRC-L3 | android, shared | Capturer et synchroniser ISRC sans confondre cible et audio lié | completed | INF-ISRC-L1, SRV-ISRC-L2 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Refs #5/#6 ; 272 fonctionnels + benchmark dédié 1068 ms réussis ; 24 shared/21 JVM à jour ; validation débloquée, Tauri non modifié |
+| INF-ISRC-L3-VERIFY | android, tests | Diagnostiquer le benchmark 50k et rendre les deux vérifications obligatoires | completed | AND-ISRC-L3 | `docs/android/local-test-verification.md` | Main 3415 ms en suite ; médianes JVM neuves main/L3 1082/1081 ms ; seuils/moteur inchangés, deux tâches obligatoires |
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
 
 Contraintes :
@@ -508,6 +510,12 @@ Resultat attendu :
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
 ## Journal des changements
+
+- 2026-12-03T13:51:32+01:00 | code, tests, docs | AND-ISRC-L3, INF-ISRC-L3-VERIFY | Déblocage de validation dans la tranche distincte autorisée : moteur/benchmark/gradle.properties identiques à main ; TrackListRow.isrc de L1 non lu par l’index. Main intact : 3415 ms en suite, 24 pauses G1/501,657 ms dans la méthode après ~98 s de worker ; fixture de parents manquants également en échec sur main. L3 diagnostique : 273 réussis, benchmark 1023 ms en première classe, 8 pauses/85,051 ms. Six JVM neuves alternées main/L3 : main 1044/1082/1115 ms, L3 1051/1091/1081 ms ; aucune régression attribuable à L3 mise en évidence. testDebugUnitTest conserve 272 tests fonctionnels et finalise obligatoirement par testDebugSearchScalability ; source/assertions/seuils/budget 512 MiB inchangés, benchmark toujours exécuté sans cache. Vérification instrumentée : 272+1 réussis, PID 36660/30368 distincts, 1032 ms ; vérification standard sans instrumentation : 272+1 réussis, 1068/12/3 ms, aucun ignoré ; union exacte des 273 tests antérieurs. 24 shared/21 JVM vérifiés à jour ; graphe Gradle, YAML CI et cohérence documentaire contrôlés. Rapports des deux tâches archivés en CI, --max-workers=1. Historique des échecs conservé ; règles AGENTS de relance et de commit respectées, vérification concluante autorisant uniquement le commit local L3 demandé. Tauri et worktrees existants préservés, version 0.8.0/code14 inchangée ; aucun push, déploiement, installation ou migration distante, L4/L5 non commencés.
+
+- 2026-12-03T13:34:06+01:00 | tests, docs | INF-ISRC-L3-VERIFY | Intervention de déblocage distincte autorisée ; diff réel et journaux L3 vérifiés. Benchmark, LocalSearchIndex, LocalSearchEngine, SearchNormalizer et gradle.properties identiques à main ddfe2a83 ; TrackListRow.isrc nullable provient de L1, non lu par l’index. Référence main détachée créée sans modifier les checkouts existants ; préparation SDK locale corrigée puis compilation Android ciblée réussie. Protocole comparatif JVM x64, un worker, mêmes réglages et journaux GC ; aucune modification de seuil/moteur/Tauri, aucun L4/L5.
+
+- 2026-12-03T09:47:53+01:00 | code, tests, docs | AND-ISRC-L3, TAU-ISRC-T | Capture normalisée depuis les réponses Spotify/Deezer déjà lues, pont d’import et actions catalogue/favoris/playlists ; conservation dans les mappers cloud/jobs/téléchargements et maintenance JVM. Snapshot : source_isrc reste propre à l’occurrence, propagation au Track seulement sur référence fournisseur exacte ; remplacement audio conserve la cible connue ou inconnue. Transitions héritées transportent le code conservé et placent les contradictions en needs_review ; version de transition 1 inchangée, aucun backfill ou GET fournisseur supplémentaire. DTO facultatifs isrc_conflict/reason, codec Android inchangé ; fixtures v5/v9 reconstruites sans DROP COLUMN et crédits de la fixture de parents manquants préservés. Vérification x64 : 78 tests Android ciblés réussis ; suite complète 272/273 réussis, benchmark 50k dépassant 3000 ms (3410 puis 3218), isolé réussi à 1111 ms, moteur/test identiques à main. Limite de relances atteinte : validation globale/commit bloqués conformément à AGENTS.md ; 24 tests shared et 21 JVM ciblés réussis sans échec/ignoré (gradle-jvm-final.log). Aucun changement de version 0.8.0/code14, packaging, installation, migration distante, déploiement, fusion ou push. Tauri #6 reste not_started, non bloquant ; L4/L5 non commencés.
 
 - 2026-12-02T22:55:08+01:00 | code, schema, docs | SRV-ISRC-L2, TAU-ISRC-T | L1 validé et poursuite L2 autorisée ; Issues GitHub #5 et parité Tauri #6 publiées et liées après accord explicite. Exposition ISRC catalogue/fichiers/jobs/transitions/mix sans GET fournisseur supplémentaire ; JSON cible canonique, conservation null/conflits et gel de l’ISRC au remplacement audio, y compris inconnu ; transition héritée reprend la cible du compte par lecture locale. Migration locale 20261202212729_track_isrc_and_playlist_metadata.sql : tracks.isrc nullable/index non unique, transport source_metadata/intents sans contamination du Track audio lié, petit prédicat musical SQL et conflits explicites ; aucun changement d’identité technique ou de sélection du mix. Vérification finale : 564 backend Python3.12/Linux réussis sans ignoré, 562 Python3.14/Windows +2 tests couverts Linux ; PG17.11 isolé sans réseau/port : 97 assertions, 3 préconditions/rollback, 31 fixtures communes et 11 scénarios playlists réussis. Aucune modification Tauri/Android/shared, version 0.8.0/code14 conservée ; migration distante non autorisée/non appliquée, aucun déploiement, installation, fusion ou push ; L3 non commencé.
 
@@ -1563,7 +1571,7 @@ Ce document constitue la référence normative absolue pour toutes les implémen
 # FILE: docs/architecture/isrc-track-contract.md
 # ISRC sur Track
 
-Statut : L1 validé le 2026-12-02 ; L2 implémenté et vérifié localement, validation utilisateur attendue.
+Statut : L1 validé le 2026-12-02 ; L2 validé ; L3 capture/sync implémenté et vérifié localement ; voir BUILD.md.
 
 ## Identité et format
 
@@ -1672,8 +1680,8 @@ changement de version de l’application n’est effectué en développement.
 Une lecture SQLite locale par groupe de 500 upserts protège les valeurs connues
 avec les écritures dans une même transaction. Aucun accès réseau ajouté. Les
 conflits sont retournés par les upserts Track ; leur exploitation dans les flux
-Android est suivie dans L3 ; la projection serveur est implémentée en L2. Les constructeurs
-qui ne reçoivent pas encore de code restent inconnus jusqu’à ces lots.
+Android est implémentée en L3 ; la projection serveur est implémentée en L2. Les constructeurs
+qui ne reçoivent aucun code conservent une valeur connue et restent inconnus sinon.
 
 Les fixtures communes `contracts/fixtures/isrc.json` sont consommées par Python
 et Kotlin ; elles fixent aussi les cas musicaux destinés aux lots suivants.
@@ -1688,9 +1696,44 @@ permanente n’est déclarée pour Tauri.
 | Plateforme | Contrat ISRC | Flux et identité musicale |
 |---|---|---|
 | Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 et enrichissement L5 |
-| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3, comparaisons L4 |
-| JVM historique | Stockage partagé et transport L1 vérifiés | Maintenance des comparaisons pertinentes en L4 |
+| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3 implémentés localement, validation suivie dans BUILD ; comparaisons L4 |
+| JVM historique | Stockage partagé et transport L1 vérifiés | Mappers L3 conservateurs ; comparaisons pertinentes en L4 |
 | Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |
+
+## Capture et synchronisation — L3
+
+Lire l’ISRC dans les réponses Spotify (`external_ids.isrc`) et Deezer (`isrc`)
+déjà récupérées. Aucun GET de détail ajouté par morceau. Imports et favoris
+Spotify gardent leurs références fournisseur ; la normalisation reste commune.
+
+Les mappers API/fichiers/jobs/transitions et les actions en ligne conservent le
+code dans Track, les indications de téléchargement et les écritures de métadonnées.
+Les réponses héritées null/omises ne l’effacent pas. Les reconstructions de scan
+n’utilisent pas les tags audio pour établir l’ISRC cible.
+
+Une occurrence conserve `source_isrc`. Son ISRC peut alimenter Track seulement
+lorsque ses références fournisseur exactes désignent ce Track (alias techniques
+existants compris). Un autre Track utilisé pour l’audio ne reçoit pas ce code.
+Les décisions de liaison/distinction, IDs, favoris et occurrences restent stables.
+
+Les transactions immédiates Room/outbox et les contrôles de session/concurrence
+existants sont maintenus. Les transitions existantes transportent le code déjà
+présent ; leur version n’est pas avancée pour déclencher un backfill. L5 conserve
+la responsabilité de l’enrichissement des valeurs inconnues.
+
+Le codec d’identité technique Android reste inchangé. Le contrôle partagé des
+références d’une occurrence reconnaît ses alias existants sans décoder/réécrire
+les IDs. Le client JVM historique conserve aussi la valeur cible dans les
+mappers cloud, téléchargement et hydratation ; une recherche par nom ne lui
+attribue pas l’ISRC du premier résultat sans référence exacte.
+
+Les placeholders nouvellement créés avec une référence Spotify/Deezer connue
+utilisent l’identifiant fournisseur canonique existant ; sans référence, le repli
+historique est conservé. Aucun ancien identifiant n’est renommé ou fusionné.
+
+La vérification Android requise exécute les tests fonctionnels et le benchmark
+50k dans des processus distincts ; les seuils et assertions du benchmark sont
+conservés. Voir la [procédure locale](../android/local-test-verification.md).
 
 # FILE: docs/architecture/metadata-conservation.md
 # Conservation des métadonnées AURA
@@ -1789,9 +1832,9 @@ publiée le 2026-12-02 après autorisation explicite. La spécification et les c
 par plateforme sont suivies dans GitHub ; le [contrat](../architecture/isrc-track-contract.md)
 et les schémas restent les références techniques du dépôt.
 
-L1 est validé. L2 est implémenté et vérifié localement, en attente de validation
-utilisateur et d’autorisations distinctes pour son activation distante. L3 n’est
-pas commencé. L4/L5 et la [parité Tauri #6](https://github.com/tibo00000/AURA/issues/6)
+L1/L2 sont validés ; leur activation distante nécessite des autorisations
+distinctes. L3 capture/synchronisation Android est implémenté et vérifié localement. La validation 50k requiert les deux tâches décrites dans BUILD.md et dans la
+[procédure de vérification](../android/local-test-verification.md). L4/L5 et la [parité Tauri #6](https://github.com/tibo00000/AURA/issues/6)
 restent suivis dans l’Issue ; celle-ci ne se ferme pas sur la seule livraison backend.
 
 # FILE: docs/planning/isrc-tauri-parity.md
@@ -1811,6 +1854,13 @@ T dépend du contrat L1 stable et des API L2 disponibles. Backend et Android ne
 dépendent pas de T ; aucune exception permanente à la parité. Les travaux du
 checkout Tauri sont conservés sans modification, déplacement, fusion ou reset.
 La livraison Tauri, ses tests et sa mise à jour de statut relèvent de ce ticket.
+
+Les DTO L3 Android/shared prennent en charge `isrc_conflict` facultatif/nullable
+et `reason` facultatif/nullable. La transition conserve la cible connue lorsqu’un
+résultat hérité omet le code ; une contradiction est placée en `needs_review`.
+La parité Rust/TypeScript reprend ces règles et les fixtures communes sans
+nécessiter de code partagé Kotlin/Rust. La disponibilité distante des API L2
+reste à vérifier lors du développement du ticket.
 
 # FILE: docs/documentation/style-guide.md
 # Documentation Style Guide
@@ -2845,6 +2895,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 - statistiques d'ecoute
 - mappings provider et metadonnees enrichies
 
+## ISRC cible et synchronisation
+- `tracks.isrc` est facultatif, normalisé et indexé sans unicité (Room v11, migration additive 10→11).
+- Les réponses fournisseurs déjà lues, les imports, les actions catalogue, les fichiers cloud et les jobs alimentent cette valeur. Les mappers conservent une valeur connue lorsque le champ est omis, nul, invalide ou contradictoire.
+- `playlist_items.source_isrc` désigne la cible de l’occurrence. Un snapshot ne peut compléter `tracks.isrc` que si la référence fournisseur exacte de la cible désigne ce Track, alias techniques existants compris. Le Track audio d’une liaison différente ne reçoit jamais ce code.
+- Le remplacement audio transmet l’ISRC cible conservé, y compris inconnu ; ni les tags du nouveau fichier ni le candidat YouTube ne redéfinissent la cible.
+- Les transactions Room/outbox, identifiants, favoris par trackId et occurrences restent inchangés. Les conflits de transition utilisent `needs_review` et n’appliquent pas les métadonnées contradictoires.
+- Aucun GET fournisseur supplémentaire par morceau, aucune nouvelle révision de transition et aucun backfill au démarrage : l’enrichissement des inconnus relève de L5. Les scans locaux conservent le code déjà stocké.
+- Voir le [contrat commun ISRC](../architecture/isrc-track-contract.md) et les fixtures `contracts/fixtures/isrc.json`.
+
 ## Persistance des images et metadonnees enrichies
 - `tracks.cover_uri`, `albums.cover_uri` et `artists.picture_uri` stockent les meilleures URIs connues, locales ou distantes
 - une image resolue via backend ou provider doit etre ecrite dans `Room` pour etre reutilisable hors cycle de rendu
@@ -2866,6 +2925,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 ## Tables Room principales
 
 ### `tracks`
+- `created_at` sert au tri d'ajout de la bibliothèque, jamais au tri des dernières
+  modifications. Pour les pistes cloud, Android utilise `uploaded_at` fourni par
+  le serveur lorsqu'il précède la date locale, et corrige ainsi les anciennes
+  dates de réconciliation. La plus ancienne date connue est conservée pour qu'un
+  nouvel upload des mêmes tags ne remonte pas le titre. Une date absente ou
+  invalide conserve la valeur locale ; les
+  pistes locales gardent leur date d'import. Métadonnées, crédits et pochettes
+  ne changent pas cette chronologie. Un simple cache hors ligne n'est pas un
+  nouvel ajout d'un morceau déjà présent dans la bibliothèque cloud.
 - role : representation canonique locale d'une piste dans AURA
 - champs principaux :
   - `id`
@@ -3167,6 +3235,14 @@ Une éviction du cache de streaming Media3 ne peut jamais effacer ce fichier pri
 d'un téléchargement hors-ligne suit exclusivement un flux explicite de gestion du stockage, puis
 met à jour son lien Room de façon cohérente.
 
+Un changement manuel explicite de version audio peut remplacer cette copie par
+le résultat validé du dernier job manuel, sans supprimer au préalable l'ancienne
+copie ni toucher au fichier MediaStore d'origine. Le transfert s'effectue hors
+garde ; publication atomique et mise à jour du lien sont coordonnées sous garde
+de piste et transaction immédiate. Favoris et métadonnées sont préservés. Un
+marqueur local compte/job/révision empêche de rejouer un résultat déjà appliqué ;
+les anciens jobs manuels d'une piste ne remplacent jamais le choix plus récent.
+
 ### Coordination des fichiers privés
 
 La garde par piste précède la transaction Room ; aucune attente réseau ne doit
@@ -3190,6 +3266,61 @@ Room ni de contrat backend n'est nécessaire.
 - **Continuité 3 Couches** : Toute modification de métadonnées (`updateTrackMetadata`) met à jour simultanément la base Room (`TrackEntity`, `ArtistEntity`, `AlbumEntity`), le fichier MP3 physique via `AudioTagWriter` (frames ID3v2.3 `TIT2`, `TPE1`, `TALB`, `TRCK`, `TYER`, `APIC`) et notifie `MediaScannerConnection` pour actualiser l'OS.
 - **Règle Anti-Écrasement lors des Scans** : Lors de l'exécution de `refreshLocalMediaIndex()`, si une piste locale existe déjà dans Room (`existingTrack != null`), les métadonnées personnalisées par l'utilisateur (titre, nom d'artiste, titre d'album, pochette, relations) ont la priorité absolue et ne sont jamais écrasées par les anciennes métadonnées brutes de `MediaStore`.
 - **Accès au Stockage Android 11+** : L'accès direct en écriture aux fichiers audio physiques nécessite la permission `MANAGE_EXTERNAL_STORAGE` gérée via `StoragePermissionHelper`.
+
+# FILE: docs/android/local-test-verification.md
+# Vérification locale Android et benchmark de recherche
+
+## Objectif
+Vérifier obligatoirement les comportements fonctionnels et le coût de recherche,
+en séparant le benchmark de l’état accumulé par les tests Android/Robolectric.
+Les règles de compilation, de relance et de commit d’AGENTS.md restent applicables.
+
+## Vérification requise
+Depuis la racine du checkout, avec JAVA_HOME pointant vers un JDK compatible avec
+les bibliothèques natives de test (JDK x64 pour cet environnement Windows ARM64) :
+
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :androidApp:testDebugUnitTest --max-workers=1
+```
+
+Cette commande exécute les tests fonctionnels puis finalise obligatoirement par
+`testDebugSearchScalability`, dans un processus JVM de test distinct. La tâche
+fonctionnelle exclut uniquement `LocalSearchEngineTest.testScalability50kTracks` ;
+la tâche dédiée inclut exactement cette méthode du même fichier source.
+Aucun autre test n’est déplacé ou désactivé. Un échec fonctionnel ou de performance
+rend la vérification globale non concluante. Ne pas utiliser `-x` ou ignorer les
+échecs pour valider un changement.
+
+Le benchmark dédié s’exécute à chaque invocation, sans réutiliser un résultat
+UP-TO-DATE ou FROM-CACHE. Il conserve le classpath, le JDK, les propriétés système
+et le budget mémoire de la tâche fonctionnelle. Un seul fork est utilisé par tâche ;
+la tâche dédiée suit les tests fonctionnels. Aucun échauffement artificiel, GC
+forcé ou changement du moteur de recherche n’est introduit.
+
+Les assertions restent dans leur fichier source inchangé : 50 000 pistes,
+indexation strictement inférieure à 3 000 ms, recherches strictement inférieures
+à 250 ms, résultats non vides et vérifications fonctionnelles conservées.
+
+## Diagnostic ciblé
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :androidApp:testDebugSearchScalability --max-workers=1
+```
+Cette commande seule ne valide pas un changement : la suite fonctionnelle reste
+obligatoire. Les rapports XML/HTML des deux tâches sont séparés sous
+`androidApp/build/test-results/` et `androidApp/build/reports/tests/`.
+
+Comparer les révisions avec le même JDK, SDK, budget mémoire et niveau de
+parallélisme. Compiler avant de mesurer, employer des processus neufs, alterner
+l’ordre des révisions et conserver toutes les mesures, y compris les échecs.
+Une mesure chronométrique ne prouve pas à elle seule une régression du moteur.
+
+## Limites de relance et périmètre
+La séparation de processus ne modifie aucun seuil et ne remplace aucun contrôle
+fonctionnel. Un échec conserve les règles de deux relances au plus après correction,
+de journalisation des résultats et d’interdiction du commit en échec.
+Une nouvelle intervention explicitement autorisée est une tranche distincte ;
+les résultats antérieurs restent dans BUILD.md et les journaux locaux.
+Aucun packaging, installation, déploiement ou changement de version n’est impliqué.
 
 # FILE: docs/android/metadata-editor.md
 # Éditeur de Métadonnées & Tags ID3 Mobile
@@ -6827,6 +6958,12 @@ n'est pas promue dans le cache global pour ce remplacement.
 trackId cibles contradictoires. `source_metadata.isrc` reste propre à l'occurrence,
 indépendamment du Track lié pour l'audio. Les clients ignorant ces champs restent
 compatibles ; une requête qui les omet conserve le fonctionnement historique.
+
+Les DTO Android/shared acceptent `isrc_conflict: boolean | null` (facultatif,
+défaut null) sur les fichiers synchronisés et `reason: string | null` sur les
+résultats de résolution. Une transition contradictoire reste `needs_review` ;
+les anciens serveurs qui omettent ces champs restent lisibles. Un résultat
+hérité sans ISRC conserve la cible locale, aussi dans le PUT existant.
 
 ## Dates d'ajout des playlists importées
 Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601

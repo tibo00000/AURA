@@ -418,6 +418,7 @@ class SearchViewModel(
                 withContext(Dispatchers.IO) {
                     searchRepository.toggleLike(
                         trackId = track.id,
+                        isrc = track.isrc,
                         currentlyLiked = track.isLiked,
                         title = track.title,
                         artistName = track.displayArtistName,

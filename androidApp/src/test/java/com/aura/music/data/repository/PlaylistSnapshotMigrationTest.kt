@@ -49,7 +49,7 @@ class PlaylistSnapshotMigrationTest {
         factory = { AuraDatabaseConstructor.initialize() },
     ).setDriver(AndroidSQLiteDriver()).addMigrations(
         AuraDatabase.MIGRATION_5_6, AuraDatabase.MIGRATION_6_7, AuraDatabase.MIGRATION_7_8,
-        AuraDatabase.MIGRATION_8_9, AuraDatabase.MIGRATION_9_10,
+        AuraDatabase.MIGRATION_8_9, AuraDatabase.MIGRATION_9_10, AuraDatabase.MIGRATION_10_11,
     ).build()
 
     @Test
@@ -123,6 +123,7 @@ class PlaylistSnapshotMigrationTest {
             before.close()
         }
         AndroidSQLiteDriver().open(file.absolutePath).use { connection ->
+            connection.restorePreIsrcTables()
             connection.execSQL("DROP TABLE metadata_transition_state")
             connection.execSQL("DROP TABLE metadata_transition_runs")
             connection.execSQL("DROP TABLE track_artists")

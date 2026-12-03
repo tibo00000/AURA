@@ -372,6 +372,7 @@ fun HybridArtistScreen(
                                     snackbarHostState.showSnackbar("Ajout au Cloud lancé pour : ${track.title}")
                                     downloadRepository.triggerDownload(
                                         trackId = track.id,
+                                        isrc = track.isrc,
                                         title = track.title,
                                         artistName = track.displayArtistName,
                                         albumTitle = track.displayAlbumTitle,
@@ -781,6 +782,7 @@ fun HybridAlbumScreen(
                                     snackbarHostState.showSnackbar("Ajout au Cloud lancé pour : ${track.title}")
                                     downloadRepository.triggerDownload(
                                         trackId = track.id,
+                                        isrc = track.isrc,
                                         title = track.title,
                                         artistName = track.displayArtistName,
                                         albumTitle = track.displayAlbumTitle,

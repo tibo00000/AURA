@@ -1,5 +1,7 @@
 package com.aura.music.data.playlist
 
+import com.aura.music.domain.identity.normalizeIsrc
+import com.aura.music.domain.identity.mergeIsrc
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -32,6 +34,11 @@ data class RawImportTrack(
     val pathOrUri: String? = null,
     val provider: String? = null,
     val providerId: String? = null,
+)
+
+internal fun com.aura.music.data.network.PlaylistTrackMetadata.toRawImportTrack() = RawImportTrack(
+    title = title, artist = artist, album = album, durationS = ((durationMs ?: 0L) / 1000L).toInt(),
+    coverUrl = coverUri, isrc = normalizeIsrc(isrc), provider = provider, providerId = providerId,
 )
 
 data class MatchedTrack(
@@ -353,7 +360,8 @@ class PlaylistImportExportManager internal constructor(
                         artistName = item.raw.artist,
                         albumTitle = item.raw.album,
                         durationMs = item.raw.durationS.toLong() * 1000L,
-                        coverUri = item.raw.coverUrl
+                        coverUri = item.raw.coverUrl,
+                        isrc = item.raw.isrc, provider = item.raw.provider, providerId = item.raw.providerId,
                     )
                     // Déclenchement automatique du téléchargement serveur Cloud en arrière-plan
                     try {
@@ -363,14 +371,16 @@ class PlaylistImportExportManager internal constructor(
                             artistName = item.raw.artist,
                             albumTitle = item.raw.album,
                             coverUri = item.raw.coverUrl,
-                            userToken = com.aura.music.core.AuthSessionManager.getInstance(context).getBearerHeader()
+                            userToken = com.aura.music.core.AuthSessionManager.getInstance(context).getBearerHeader(),
+                            isrc = item.raw.isrc,
                         ).collect { }
                     } catch (e: Exception) {
                         Log.w(TAG, "Erreur déclenchement téléchargement cloud pour ${item.raw.title}", e)
                     }
                     cloudTrackId
                 }
-                libraryRepository.addTrackToPlaylist(playlistId, trackId, contextType = "playlist_import")
+                libraryRepository.addTrackToPlaylist(playlistId, trackId, contextType = "playlist_import",
+                    isrc = item.raw.isrc.takeIf { PlaylistRecordingIdentity.from(item.raw.provider, item.raw.providerId)?.aliases()?.contains(trackId) == true })
                 onProgress?.invoke(index + 1, total, "${item.raw.artist} - ${item.raw.title}")
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -386,10 +396,7 @@ class PlaylistImportExportManager internal constructor(
     }
 
     private suspend fun readImportTracks(reference: PlaylistSourceReference): List<RawImportTrack> =
-        sourceReader.read(reference).map { track ->
-            RawImportTrack(track.title, track.artist, track.album, ((track.durationMs ?: 0L) / 1000L).toInt(),
-                coverUrl = track.coverUri, provider = track.provider, providerId = track.providerId)
-        }
+        sourceReader.read(reference).map { it.toRawImportTrack() }
 
     private suspend fun resolveImportReference(url: String): PlaylistSourceReference? = withContext(Dispatchers.IO) {
         PlaylistSourceReference.parse(url)?.let { return@withContext it }
@@ -605,7 +612,8 @@ class PlaylistImportExportManager internal constructor(
                         artist = artistNames,
                         album = albumObj?.optString("name"),
                         durationS = t.optInt("duration_ms", 0) / 1000,
-                        isrc = t.optJSONObject("external_ids")?.optString("isrc"),
+                        isrc = normalizeIsrc(t.optJSONObject("external_ids")?.opt("isrc") as? String),
+                        provider = "spotify", providerId = t.opt("id") as? String,
                         coverUrl = cover
                     )
                 )

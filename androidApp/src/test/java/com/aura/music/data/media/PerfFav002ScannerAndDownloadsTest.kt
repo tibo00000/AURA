@@ -169,7 +169,7 @@ class PerfFav002ScannerAndDownloadsTest {
             id = "track_manual", primaryArtistId = null, albumId = null,
             title = "My title", normalizedTitle = "my-title", displayArtistName = "My artist",
             canonicalAudioSourceType = "downloaded", isLiked = true, isDownloadedByAura = true,
-            createdAt = 1, updatedAt = 1,
+            createdAt = 1, updatedAt = 1, isrc = "GBDUW0000059",
         ))
         return writeValidPrivateAudio("track_manual.mp3").also {
             TrackMediaCoordinator.shared.repair(db, downloadsDir, "track_manual")

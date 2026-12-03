@@ -5,7 +5,7 @@ publiée le 2026-12-02 après autorisation explicite. La spécification et les c
 par plateforme sont suivies dans GitHub ; le [contrat](../architecture/isrc-track-contract.md)
 et les schémas restent les références techniques du dépôt.
 
-L1 est validé. L2 est implémenté et vérifié localement, en attente de validation
-utilisateur et d’autorisations distinctes pour son activation distante. L3 n’est
-pas commencé. L4/L5 et la [parité Tauri #6](https://github.com/tibo00000/AURA/issues/6)
+L1/L2 sont validés ; leur activation distante nécessite des autorisations
+distinctes. L3 capture/synchronisation Android est implémenté et vérifié localement. La validation 50k requiert les deux tâches décrites dans BUILD.md et dans la
+[procédure de vérification](../android/local-test-verification.md). L4/L5 et la [parité Tauri #6](https://github.com/tibo00000/AURA/issues/6)
 restent suivis dans l’Issue ; celle-ci ne se ferme pas sur la seule livraison backend.

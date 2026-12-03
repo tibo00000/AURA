@@ -488,7 +488,7 @@ fun AuraApp() {
                     onOpenAlbum = { albumId -> navController.navigate(AuraRoute.album(albumId)) { launchSingleTop = true } },
                     onLikeTrack = { track ->
                         scope.launch {
-                            repository.toggleLike(track.id, track.isLiked, "artist", artistId)
+                            repository.toggleLike(track.id, track.isLiked, "artist", artistId, isrc = track.isrc)
                             vm.refreshLocal()
                         }
                     },
@@ -497,6 +497,7 @@ fun AuraApp() {
                             val result = repository.addTrackToPlaylist(
                                 playlistId = playlist.id,
                                 trackId = track.id,
+                                isrc = track.isrc,
                                 contextType = "artist",
                                 title = track.title,
                                 artistName = track.artistName,
@@ -602,7 +603,7 @@ fun AuraApp() {
                     onOpenArtist = { artistId -> navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true } },
                     onLikeTrack = { track ->
                         scope.launch {
-                            repository.toggleLike(track.id, track.isLiked, "album", albumId)
+                            repository.toggleLike(track.id, track.isLiked, "album", albumId, isrc = track.isrc)
                             vm.refreshLocal()
                         }
                     },
@@ -611,6 +612,7 @@ fun AuraApp() {
                             val result = repository.addTrackToPlaylist(
                                 playlistId = playlist.id,
                                 trackId = track.id,
+                                isrc = track.isrc,
                                 contextType = "album",
                                 title = track.title,
                                 artistName = track.artistName,

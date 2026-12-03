@@ -462,7 +462,7 @@ fun LibraryScreen(
                         onAddTrackToPlaylist = { track -> activeTrackForPlaylist = track },
                         onLikeTrack = { track ->
                             scope.launch {
-                                repository.toggleLike(track.id, track.isLiked, "library_search")
+                                repository.toggleLike(track.id, track.isLiked, "library_search", isrc = track.isrc)
                                 refreshTick++
                             }
                         },
@@ -492,6 +492,7 @@ fun LibraryScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "library_search",
                         title = track.title,
                         artistName = track.artistName,
@@ -962,7 +963,7 @@ fun FavoritesScreen(
                     val onUnlikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "favorites")
+                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "favorites", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -1132,6 +1133,7 @@ fun FavoritesScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "favorites",
                         title = track.title,
                         artistName = track.artistName,
@@ -1660,6 +1662,7 @@ fun PlaylistDetailScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = detail.summary.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         title = track.title,
                         artistName = track.artistName,
                         albumTitle = track.albumTitle,
@@ -2063,13 +2066,13 @@ fun ArtistRouteScreen(
                         onAddToQueue = { playerViewModel.onEvent(PlayerEvent.AddToQueue(track.toQueuedTrack())) },
                         onLike = {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = false, contextType = "artist", contextId = artistId)
+                                repository.toggleLike(track.id, currentlyLiked = false, contextType = "artist", contextId = artistId, isrc = track.isrc)
                                 refreshTick++
                             }
                         },
                         onUnlike = {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "artist", contextId = artistId)
+                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "artist", contextId = artistId, isrc = track.isrc)
                                 refreshTick++
                             }
                         },
@@ -2097,6 +2100,7 @@ fun ArtistRouteScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "artist",
                         title = track.title,
                         artistName = track.artistName,
@@ -2424,7 +2428,7 @@ fun AlbumRouteScreen(
                 onAddTrackToPlaylist = { track -> activeTrackForPlaylist = track },
                 onLikeTrack = { track ->
                     scope.launch {
-                        repository.toggleLike(track.id, track.isLiked, "album", albumId)
+                        repository.toggleLike(track.id, track.isLiked, "album", albumId, isrc = track.isrc)
                         refreshTick++
                     }
                 },
@@ -2453,6 +2457,7 @@ fun AlbumRouteScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "album",
                         title = track.title,
                         artistName = track.artistName,
@@ -3850,7 +3855,7 @@ fun LibraryTracksScreen(
                     val onLikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, false, "library_tracks", "library_tracks")
+                                repository.toggleLike(track.id, false, "library_tracks", "library_tracks", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -3859,7 +3864,7 @@ fun LibraryTracksScreen(
                     val onUnlikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, true, "library_tracks", "library_tracks")
+                                repository.toggleLike(track.id, true, "library_tracks", "library_tracks", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -4000,6 +4005,7 @@ fun LibraryTracksScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "library_tracks",
                         title = track.title,
                         artistName = track.artistName,

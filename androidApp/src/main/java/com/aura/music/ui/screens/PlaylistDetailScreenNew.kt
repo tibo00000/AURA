@@ -1037,6 +1037,7 @@ fun PlaylistDetailScreenNew(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.trackId,
+                        isrc = track.isrc,
                         contextType = "playlist",
                         title = track.title,
                         artistName = track.artistName,
@@ -1127,7 +1128,7 @@ private fun PlaylistTrackRowItem(
     val onLikeClick = remember(track.trackId, playlistId) {
         {
             scope.launch {
-                repository.toggleLike(track.trackId, currentlyLiked = false, contextType = "playlist", contextId = playlistId)
+                repository.toggleLike(track.trackId, currentlyLiked = false, contextType = "playlist", contextId = playlistId, isrc = track.isrc)
                 onRefresh()
             }
             Unit
@@ -1136,7 +1137,7 @@ private fun PlaylistTrackRowItem(
     val onUnlikeClick = remember(track.trackId, playlistId) {
         {
             scope.launch {
-                repository.toggleLike(track.trackId, currentlyLiked = true, contextType = "playlist", contextId = playlistId)
+                repository.toggleLike(track.trackId, currentlyLiked = true, contextType = "playlist", contextId = playlistId, isrc = track.isrc)
                 onRefresh()
             }
             Unit

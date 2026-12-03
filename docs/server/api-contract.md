@@ -26,6 +26,12 @@ trackId cibles contradictoires. `source_metadata.isrc` reste propre à l'occurre
 indépendamment du Track lié pour l'audio. Les clients ignorant ces champs restent
 compatibles ; une requête qui les omet conserve le fonctionnement historique.
 
+Les DTO Android/shared acceptent `isrc_conflict: boolean | null` (facultatif,
+défaut null) sur les fichiers synchronisés et `reason: string | null` sur les
+résultats de résolution. Une transition contradictoire reste `needs_review` ;
+les anciens serveurs qui omettent ces champs restent lisibles. Un résultat
+hérité sans ISRC conserve la cible locale, aussi dans le PUT existant.
+
 ## Dates d'ajout des playlists importées
 Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601
 avec fuseau, optionnelle. Spotify fournit `added_at` par occurrence ; l'importeur

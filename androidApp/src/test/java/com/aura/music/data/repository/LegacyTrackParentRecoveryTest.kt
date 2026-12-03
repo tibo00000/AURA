@@ -43,6 +43,7 @@ class LegacyTrackParentRecoveryTest {
         open(file).let { db ->
             db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal","SDM","sdm",pictureUri="file:artist",createdAt=1,updatedAt=1)))
             db.trackDao().upsertTrack(original)
+            db.trackArtistDao().insertCredits(listOf(TrackArtistEntity(original.id, "principal", 0, "primary", "legacy")))
             db.trackDao().upsertTrackMediaLinks(listOf(media))
             db.trackLikeDao().insertLike(TrackLikeEntity(original.id,1))
             db.playlistDao().insertPlaylist(PlaylistEntity("playlist","Titi",isPinned=false,createdAt=1,updatedAt=2))

@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -63,6 +64,8 @@ android {
         buildConfig = true
     }
 
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("contracts/fixtures"))
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -78,6 +81,40 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+// Keep the timed search test independent of the JVM state accumulated by Robolectric.
+afterEvaluate {
+    val functionalTests = tasks.named<Test>("testDebugUnitTest")
+    val benchmarkMethod = "com.aura.music.domain.search.LocalSearchEngineTest.testScalability50kTracks"
+    val searchScalability = tasks.register<Test>("testDebugSearchScalability") {
+        group = "verification"
+        description = "Runs the unchanged 50k search benchmark in a dedicated test JVM."
+        val original = functionalTests.get()
+        dependsOn(original.taskDependencies.getDependencies(original))
+        testClassesDirs = original.testClassesDirs
+        classpath = original.classpath
+        workingDir = original.workingDir
+        systemProperties(original.systemProperties)
+        javaLauncher.set(original.javaLauncher)
+        minHeapSize = original.minHeapSize
+        maxHeapSize = original.maxHeapSize
+        jvmArgs(original.jvmArgs)
+        maxParallelForks = 1
+        ignoreFailures = false
+        useJUnit()
+        filter { includeTestsMatching(benchmarkMethod) }
+        reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/$name"))
+        reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/$name"))
+        binaryResultsDirectory.set(layout.buildDirectory.dir("test-results/$name/binary"))
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        mustRunAfter(functionalTests)
+    }
+    functionalTests.configure {
+        filter { excludeTestsMatching(benchmarkMethod) }
+        finalizedBy(searchScalability)
     }
 }
 

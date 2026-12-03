@@ -1,5 +1,7 @@
 package com.aura.music.desktop.domain
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
 import com.aura.music.data.local.*
@@ -78,6 +80,7 @@ class DesktopDownloadManager(
                     listOf(
                         TrackEntity(
                             id = track.id,
+                            isrc = normalizeIsrc(track.isrc),
                             primaryArtistId = null,
                             albumId = null,
                             title = track.title,
@@ -101,6 +104,7 @@ class DesktopDownloadManager(
                 request = DownloadRequestDto(
                     trackId = track.id,
                     sourceHint = SourceHintDto(
+                        isrc = mergeIsrc(existing?.isrc, track.isrc).value,
                         providerName = "deezer",
                         providerTrackId = track.id,
                         title = track.title,
@@ -224,6 +228,7 @@ class DesktopDownloadManager(
                 trackId = trackId,
                 videoId = videoId,
                 sourceHint = SourceHintDto(
+                    isrc = existing?.isrc,
                     providerName = "deezer",
                     providerTrackId = trackId,
                     title = title,
@@ -282,6 +287,7 @@ class DesktopDownloadManager(
                     tracksToInsert.add(
                         TrackEntity(
                             id = item.trackId,
+                            isrc = normalizeIsrc(item.metadata?.isrc),
                             primaryArtistId = null,
                             albumId = null,
                             title = placeholderTitle,

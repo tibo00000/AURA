@@ -35,7 +35,8 @@ class PlaylistManager(
         albumTitle: String?,
         durationMs: Long?,
         coverUri: String?,
-        contextType: String?
+        contextType: String?,
+        isrc: String?,
     ) -> Unit)? = null,
     private val cloudFileRepositoryProvider: (() -> CloudFileRepository)? = null,
     private val context: android.content.Context? = null,
@@ -136,6 +137,7 @@ class PlaylistManager(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
         isCurrent: () -> Boolean = { true },
     ): AddToPlaylistResult = withContext(Dispatchers.IO) {
         try {
@@ -170,7 +172,7 @@ class PlaylistManager(
                             "added_from_context_id" to playlistId
                         )
                     )
-                    ensureTrackExists?.invoke(trackId, title, artistName, albumTitle, durationMs, coverUri, contextType)
+                    ensureTrackExists?.invoke(trackId, title, artistName, albumTitle, durationMs, coverUri, contextType, isrc)
                     database.playlistDao().insertPlaylistItem(
                         PlaylistItemEntity(
                             id = itemId,

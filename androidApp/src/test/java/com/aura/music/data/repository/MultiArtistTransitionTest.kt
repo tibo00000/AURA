@@ -7,6 +7,7 @@ import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import com.aura.music.data.local.*
+import com.aura.music.data.network.*
 import com.aura.music.data.metadata.prepareArtistCredits
 import com.aura.music.data.metadata.AudioMetadataEditor
 import com.aura.music.data.network.ArtistCreditDto
@@ -31,7 +32,7 @@ class MultiArtistTransitionTest {
     @get:Rule val temp = TemporaryFolder()
     private fun open(file: File) = Room.databaseBuilder<AuraDatabase>(
         RuntimeEnvironment.getApplication(), file.absolutePath, factory = { AuraDatabaseConstructor.initialize() },
-    ).setDriver(AndroidSQLiteDriver()).addMigrations(AuraDatabase.MIGRATION_9_10).build()
+    ).setDriver(AndroidSQLiteDriver()).addMigrations(AuraDatabase.MIGRATION_9_10, AuraDatabase.MIGRATION_10_11).build()
     private fun track() = TrackEntity("track:local:1", "principal", null, "Manual title", "manual title", "SDM",
         canonicalAudioSourceType = "local", isLiked = true, isDownloadedByAura = false, createdAt = 1, updatedAt = 2)
     private val credits = listOf(ArtistCreditDto("principal", "SDM"), ArtistCreditDto("guest", "Josman"))
@@ -142,6 +143,7 @@ class MultiArtistTransitionTest {
         }
         AndroidSQLiteDriver().open(file.absolutePath).use { connection ->
             connection.execSQL("DROP TABLE track_artists")
+            connection.restorePreIsrcTables()
             connection.execSQL("DROP TABLE metadata_transition_state")
             connection.execSQL("DROP TABLE metadata_transition_runs")
             connection.execSQL("PRAGMA user_version = 9")
@@ -235,6 +237,92 @@ class MultiArtistTransitionTest {
             coordinator.run(auth.captureScope())
             assertEquals(2,calls)
         } finally { db.close() }
+    }
+
+    @Test fun isrcTransitionConservesTargetsAndQuarantinesCloudContradictions() = runBlocking {
+        val code = "GBDUW0000059"
+        val other = "USRC17607839"
+        for ((initial, incoming) in listOf(null to code, code to null, code to code, code to other)) {
+            val file = temp.newFile("isrc-${initial ?: "unknown"}-${incoming ?: "legacy"}.db")
+            val db = open(file)
+            val original = track().copy(isrc = initial)
+            try {
+                db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
+                db.trackDao().upsertTrack(original)
+                val auth = com.aura.music.core.manager(com.aura.music.core.MemorySessionStore(
+                    com.aura.music.core.StoredSession(com.aura.music.core.token("A"), null, "A", null))) { error("Unexpected renewal") }
+                var calls = 0
+                val api = java.lang.reflect.Proxy.newProxyInstance(AuraApiService::class.java.classLoader,
+                    arrayOf<Class<*>>(AuraApiService::class.java)) { _, method, _ ->
+                    check(method.name == "listSyncFiles") { "Unexpected request ${method.name}" }
+                    calls++
+                    AuraResponse(data = SyncedFileListResponseData(listOf(SyncedFileResponseData(
+                        original.id, artists = credits, isrc = incoming, metadataTransitionVersion = 1,
+                        metadataTransitionStatus = "resolved"))))
+                } as AuraApiService
+                val coordinator = com.aura.music.data.metadata.MetadataTransitionCoordinator(db, auth, api,
+                    com.aura.music.data.playlist.PlaylistSourceReader({ error("Unexpected provider access") })) {}
+                kotlinx.coroutines.withTimeout(5_000) { coordinator.run(auth.captureScope()) }
+                assertEquals(1, calls)
+                val result = db.trackDao().getRawTrackById(original.id)!!
+                assertEquals(initial ?: incoming, result.isrc)
+                assertEquals(original.title, result.title)
+                assertEquals(original.canonicalAudioSourceType, result.canonicalAudioSourceType)
+                assertTrue(result.isLiked)
+                if (incoming == other) {
+                    assertEquals(original, result)
+                    assertTrue(db.trackArtistDao().getCredits(original.id).isEmpty())
+                } else assertEquals(listOf("principal", "guest"), db.trackArtistDao().getCredits(original.id).map { it.artistId })
+            } finally { db.close() }
+            AndroidSQLiteDriver().open(file.absolutePath).use { connection ->
+                connection.prepare("SELECT status FROM metadata_transition_state").use { query ->
+                    assertTrue(query.step())
+                    assertEquals(if (incoming == other) "needs_review" else "resolved", query.getText(0))
+                }
+            }
+        }
+    }
+
+    @Test fun legacyMetadataResultSendsTheKnownTargetAndRespectsServerConflict() = runBlocking {
+        val file = temp.newFile("isrc-server-conflict.db")
+        val db = open(file)
+        val code = "GBDUW0000059"
+        val original = track().copy(isrc = code)
+        try {
+            db.artistDao().insertArtistsIgnore(listOf(ArtistEntity("principal", "SDM", "sdm", createdAt=1, updatedAt=1)))
+            db.trackDao().upsertTrack(original)
+            val auth = com.aura.music.core.manager(com.aura.music.core.MemorySessionStore(
+                com.aura.music.core.StoredSession(com.aura.music.core.token("A"), null, "A", null))) { error("Unexpected renewal") }
+            val requests = mutableListOf<String>()
+            val api = java.lang.reflect.Proxy.newProxyInstance(AuraApiService::class.java.classLoader,
+                arrayOf<Class<*>>(AuraApiService::class.java)) { _, method, args ->
+                requests.add(method.name)
+                when (method.name) {
+                    "listSyncFiles" -> AuraResponse(data = SyncedFileListResponseData(listOf(SyncedFileResponseData(original.id))))
+                    "resolveMissingMetadata" -> {
+                        assertEquals(code, (args!![1] as MetadataResolveRequestDto).isrc)
+                        AuraResponse(data = MetadataResolveResultDto("resolved", artists = credits))
+                    }
+                    "updateSyncFileMetadata" -> {
+                        assertEquals(code, (args!![2] as SyncedFileMetadataUpdateRequest).isrc)
+                        AuraResponse(data = SyncedFileResponseData(original.id, isrc = "USRC17607839", isrcConflict = true))
+                    }
+                    else -> error("Unexpected request ${method.name}")
+                }
+            } as AuraApiService
+            val coordinator = com.aura.music.data.metadata.MetadataTransitionCoordinator(db, auth, api,
+                com.aura.music.data.playlist.PlaylistSourceReader({ error("Unexpected provider access") })) {}
+            kotlinx.coroutines.withTimeout(5_000) { coordinator.run(auth.captureScope()) }
+            assertEquals(listOf("listSyncFiles", "resolveMissingMetadata", "updateSyncFileMetadata"), requests)
+            assertEquals(original, db.trackDao().getRawTrackById(original.id))
+            assertTrue(db.trackArtistDao().getCredits(original.id).isEmpty())
+        } finally { db.close() }
+        AndroidSQLiteDriver().open(file.absolutePath).use { connection ->
+            connection.prepare("SELECT status FROM metadata_transition_state").use { query ->
+                assertTrue(query.step())
+                assertEquals("needs_review", query.getText(0))
+            }
+        }
     }
 
     @Test fun oldCombinedCanonicalPageIsRepairedWithoutOverwritingItsPicture() = runBlocking {

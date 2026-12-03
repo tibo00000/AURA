@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-Statut : L1 validé le 2026-12-02 ; L2 implémenté et vérifié localement, validation utilisateur attendue.
+Statut : L1 validé le 2026-12-02 ; L2 validé ; L3 capture/sync implémenté et vérifié localement ; voir BUILD.md.
 
 ## Identité et format
 
@@ -109,8 +109,8 @@ changement de version de l’application n’est effectué en développement.
 Une lecture SQLite locale par groupe de 500 upserts protège les valeurs connues
 avec les écritures dans une même transaction. Aucun accès réseau ajouté. Les
 conflits sont retournés par les upserts Track ; leur exploitation dans les flux
-Android est suivie dans L3 ; la projection serveur est implémentée en L2. Les constructeurs
-qui ne reçoivent pas encore de code restent inconnus jusqu’à ces lots.
+Android est implémentée en L3 ; la projection serveur est implémentée en L2. Les constructeurs
+qui ne reçoivent aucun code conservent une valeur connue et restent inconnus sinon.
 
 Les fixtures communes `contracts/fixtures/isrc.json` sont consommées par Python
 et Kotlin ; elles fixent aussi les cas musicaux destinés aux lots suivants.
@@ -125,6 +125,41 @@ permanente n’est déclarée pour Tauri.
 | Plateforme | Contrat ISRC | Flux et identité musicale |
 |---|---|---|
 | Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 et enrichissement L5 |
-| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3, comparaisons L4 |
-| JVM historique | Stockage partagé et transport L1 vérifiés | Maintenance des comparaisons pertinentes en L4 |
+| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3 implémentés localement, validation suivie dans BUILD ; comparaisons L4 |
+| JVM historique | Stockage partagé et transport L1 vérifiés | Mappers L3 conservateurs ; comparaisons pertinentes en L4 |
 | Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |
+
+## Capture et synchronisation — L3
+
+Lire l’ISRC dans les réponses Spotify (`external_ids.isrc`) et Deezer (`isrc`)
+déjà récupérées. Aucun GET de détail ajouté par morceau. Imports et favoris
+Spotify gardent leurs références fournisseur ; la normalisation reste commune.
+
+Les mappers API/fichiers/jobs/transitions et les actions en ligne conservent le
+code dans Track, les indications de téléchargement et les écritures de métadonnées.
+Les réponses héritées null/omises ne l’effacent pas. Les reconstructions de scan
+n’utilisent pas les tags audio pour établir l’ISRC cible.
+
+Une occurrence conserve `source_isrc`. Son ISRC peut alimenter Track seulement
+lorsque ses références fournisseur exactes désignent ce Track (alias techniques
+existants compris). Un autre Track utilisé pour l’audio ne reçoit pas ce code.
+Les décisions de liaison/distinction, IDs, favoris et occurrences restent stables.
+
+Les transactions immédiates Room/outbox et les contrôles de session/concurrence
+existants sont maintenus. Les transitions existantes transportent le code déjà
+présent ; leur version n’est pas avancée pour déclencher un backfill. L5 conserve
+la responsabilité de l’enrichissement des valeurs inconnues.
+
+Le codec d’identité technique Android reste inchangé. Le contrôle partagé des
+références d’une occurrence reconnaît ses alias existants sans décoder/réécrire
+les IDs. Le client JVM historique conserve aussi la valeur cible dans les
+mappers cloud, téléchargement et hydratation ; une recherche par nom ne lui
+attribue pas l’ISRC du premier résultat sans référence exacte.
+
+Les placeholders nouvellement créés avec une référence Spotify/Deezer connue
+utilisent l’identifiant fournisseur canonique existant ; sans référence, le repli
+historique est conservé. Aucun ancien identifiant n’est renommé ou fusionné.
+
+La vérification Android requise exécute les tests fonctionnels et le benchmark
+50k dans des processus distincts ; les seuils et assertions du benchmark sont
+conservés. Voir la [procédure locale](../android/local-test-verification.md).

@@ -156,6 +156,28 @@ class PerfFav003CloudReconciliationTest {
     }
 
     @Test
+    fun isrcIsCapturedOnceAndSurvivesLegacyAndContradictoryCloudResponses() = runBlocking {
+        val auth = newAuthManager("A")
+        var item = SyncedFileResponseData(trackId = "trk_isrc_fixture", title = "Song", artistName = "Artist",
+            recordingMetadata = com.aura.music.data.network.RecordingMetadataDto("gb-duw-00-00059"))
+        var requests = 0
+        val repo = newCloudRepo(auth) {
+            requests++
+            jsonOk(AuraResponse(data = SyncedFileListResponseData(listOf(item))))
+        }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        item = item.copy(recordingMetadata = null, isrc = null)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        item = item.copy(isrc = "FR9W12600001")
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        assertEquals(1, db.trackDao().getTrackCount())
+        assertEquals(3, requests)
+    }
+
+    @Test
     fun cloudAdditionDatesRepairRecentOrderAndIgnoreLaterMetadataChanges() = runBlocking {
         val auth = newAuthManager("A")
         var changes = 0

@@ -114,6 +114,7 @@ class PlaylistAssociatedImportTest {
                 path.endsWith("/refresh") -> {
                     val refresh = Json.decodeFromString<PlaylistRefreshRequest>(body())
                     assertEquals("789", refresh.tracks.single().providerId)
+                    assertEquals("GBDUW0000059", refresh.tracks.single().isrc)
                     assertEquals(expectConfirmation, refresh.tracks.single().requiresConfirmation)
                     items = listOf(PlaylistItemResponse("source-occurrence", requireNotNull(playlistId), identity.canonicalId, 0, stamp,
                         sourceMetadata = refresh.tracks.single()))
@@ -128,7 +129,7 @@ class PlaylistAssociatedImportTest {
         val api = KtorAuraApiService(client, "https://api.example.invalid")
         val sync = SyncRepository(db, api, context, auth)
         val sourceReader = PlaylistSourceReader({ error("Spotify must not be used") }) { _, _ ->
-            JSONObject("""{"total":1,"next":null,"data":[{"id":789,"title":"Title","artist":{"name":"Artist"},"duration":185}]}""")
+            JSONObject("""{"total":1,"next":null,"data":[{"id":789,"title":"Title","artist":{"name":"Artist"},"duration":185,"isrc":"gb-duw-00-00059"}]}""")
         }
         source = PlaylistSourceRepository(db, api, auth, sync, sourceReader)
         library = LocalLibraryRepository(db, MediaStoreAudioDataSource(context), { sync }, apiService = api, context = context)
@@ -140,6 +141,8 @@ class PlaylistAssociatedImportTest {
     @Test fun sourceImportKeepsTheReferenceAndTrackIdentityWithoutStartingLegacyDownloads() = runBlocking {
         val id = importer.commitImport(report)
         val state = requireNotNull(db.playlistDao().getPlaylistSyncState(id))
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(identity.canonicalId)!!.isrc)
+        assertEquals("GBDUW0000059", db.playlistDao().getPlaylistTracks(id).single().sourceIsrc)
         assertEquals("deezer", state.sourceProvider)
         assertEquals("55", state.sourceExternalId)
         assertEquals(identity.canonicalId, db.playlistDao().getPlaylistTracks(id).single().trackId)

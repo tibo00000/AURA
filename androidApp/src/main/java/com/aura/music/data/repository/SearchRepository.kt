@@ -422,6 +422,7 @@ class SearchRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
     ) = localLibraryRepository.toggleLike(
         trackId = trackId,
         currentlyLiked = currentlyLiked,
@@ -431,5 +432,6 @@ class SearchRepository(
         albumTitle = albumTitle,
         durationMs = durationMs,
         coverUri = coverUri,
+        isrc = isrc,
     )
 }

@@ -43,6 +43,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 - statistiques d'ecoute
 - mappings provider et metadonnees enrichies
 
+## ISRC cible et synchronisation
+- `tracks.isrc` est facultatif, normalisé et indexé sans unicité (Room v11, migration additive 10→11).
+- Les réponses fournisseurs déjà lues, les imports, les actions catalogue, les fichiers cloud et les jobs alimentent cette valeur. Les mappers conservent une valeur connue lorsque le champ est omis, nul, invalide ou contradictoire.
+- `playlist_items.source_isrc` désigne la cible de l’occurrence. Un snapshot ne peut compléter `tracks.isrc` que si la référence fournisseur exacte de la cible désigne ce Track, alias techniques existants compris. Le Track audio d’une liaison différente ne reçoit jamais ce code.
+- Le remplacement audio transmet l’ISRC cible conservé, y compris inconnu ; ni les tags du nouveau fichier ni le candidat YouTube ne redéfinissent la cible.
+- Les transactions Room/outbox, identifiants, favoris par trackId et occurrences restent inchangés. Les conflits de transition utilisent `needs_review` et n’appliquent pas les métadonnées contradictoires.
+- Aucun GET fournisseur supplémentaire par morceau, aucune nouvelle révision de transition et aucun backfill au démarrage : l’enrichissement des inconnus relève de L5. Les scans locaux conservent le code déjà stocké.
+- Voir le [contrat commun ISRC](../architecture/isrc-track-contract.md) et les fixtures `contracts/fixtures/isrc.json`.
+
 ## Persistance des images et metadonnees enrichies
 - `tracks.cover_uri`, `albums.cover_uri` et `artists.picture_uri` stockent les meilleures URIs connues, locales ou distantes
 - une image resolue via backend ou provider doit etre ecrite dans `Room` pour etre reutilisable hors cycle de rendu

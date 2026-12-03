@@ -1,5 +1,9 @@
 package com.aura.music.data.repository
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.data.playlist.PlaylistRecordingIdentity
 import com.aura.music.data.local.AlbumEntity
 import com.aura.music.data.local.AlbumBrowseRow
 import com.aura.music.data.local.AlbumDetailRow
@@ -157,7 +161,7 @@ class LocalLibraryRepository(
         PlaylistManager(
             database = database,
             syncRepositoryProvider = syncRepositoryProvider,
-            ensureTrackExists = { trackId, title, artistName, albumTitle, durationMs, coverUri, contextType ->
+            ensureTrackExists = { trackId, title, artistName, albumTitle, durationMs, coverUri, contextType, isrc ->
                 ensureTrackEntityExistsInTx(
                     trackId = trackId,
                     title = title,
@@ -166,6 +170,7 @@ class LocalLibraryRepository(
                     durationMs = durationMs,
                     coverUri = coverUri,
                     contextType = contextType,
+                    isrc = isrc,
                 )
             },
             cloudFileRepositoryProvider = cloudFileRepositoryProvider,
@@ -390,15 +395,26 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
+        provider: String? = null,
+        providerId: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val normArtist = normalize(artistName)
         val normTitle = normalize(title)
         val cleanArtist = normArtist.filter { it.isLetterOrDigit() || it == '_' }
         val cleanTitle = normTitle.filter { it.isLetterOrDigit() || it == '_' }
-        val trackId = "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
+        val trackId = PlaylistRecordingIdentity.from(provider, providerId)?.canonicalId
+            ?: "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
 
         val existing = database.trackDao().getTrackById(trackId)
-        if (existing != null) return@withContext trackId
+        if (existing != null) {
+            val raw = database.trackDao().getRawTrackById(trackId)
+            if (raw != null) {
+                val code = mergeIsrc(raw.isrc, isrc)
+                if (code.value != raw.isrc) database.trackDao().upsertTrack(raw.copy(isrc = code.value))
+            }
+            return@withContext trackId
+        }
 
         val now = System.currentTimeMillis()
         val artistId = "art_cloud_${cleanArtist}".take(64)
@@ -436,6 +452,7 @@ class LocalLibraryRepository(
         database.trackDao().upsertTrack(
             com.aura.music.data.local.TrackEntity(
                 id = trackId,
+                isrc = normalizeIsrc(isrc),
                 primaryArtistId = artistId,
                 albumId = albumId,
                 title = title,
@@ -610,6 +627,7 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
         isCurrent: () -> Boolean = { true },
     ): AddToPlaylistResult = playlistManager.addTrackToPlaylist(
         playlistId = playlistId,
@@ -622,6 +640,7 @@ class LocalLibraryRepository(
         durationMs = durationMs,
         coverUri = coverUri,
         isCurrent = isCurrent,
+        isrc = isrc,
     )
 
     suspend fun removeTrackFromPlaylist(playlistId: String, playlistItemId: String) =
@@ -697,12 +716,12 @@ class LocalLibraryRepository(
         coverUri: String? = null,
         contextType: String? = null,
         now: Long = System.currentTimeMillis(),
+        isrc: String? = null,
     ) {
         val existing = database.trackDao().getRawTrackById(trackId)
         if (existing != null) {
-            if (existing.coverUri == null && coverUri != null) {
-                database.trackDao().upsertTrack(existing.copy(coverUri = coverUri, updatedAt = now))
-            }
+            val updated = existing.copy(isrc = mergeIsrc(existing.isrc, isrc).value, coverUri = existing.coverUri ?: coverUri)
+            if (updated != existing) database.trackDao().upsertTrack(updated.copy(updatedAt = now))
             return
         }
 
@@ -774,6 +793,7 @@ class LocalLibraryRepository(
         database.trackDao().upsertTrack(
             TrackEntity(
                 id = trackId,
+                isrc = mergeIsrc(isrc, resolvedCloudItem?.targetIsrc()).value,
                 primaryArtistId = artistId,
                 albumId = albumId,
                 title = cleanTitle,
@@ -814,6 +834,7 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         // 1. Mise à jour Room locale synchrone immédiate (0 ms)
@@ -846,6 +867,7 @@ class LocalLibraryRepository(
                         coverUri = coverUri,
                         contextType = contextType,
                         now = now,
+                        isrc = isrc,
                     )
                     database.trackLikeDao().insertLike(
                         TrackLikeEntity(

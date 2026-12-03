@@ -1,5 +1,7 @@
 package com.aura.music.desktop.domain
 
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.domain.identity.mergeIsrc
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
 import com.aura.music.data.local.*
@@ -275,6 +277,7 @@ class DesktopCloudSyncManager(
 
             val newTrack = TrackEntity(
                 id = cloudFile.trackId,
+                isrc = mergeIsrc(existing?.isrc, cloudFile.targetIsrc()).value,
                 primaryArtistId = artistId,
                 albumId = albumId,
                 title = resolvedTitle,
@@ -292,6 +295,7 @@ class DesktopCloudSyncManager(
 
             // Insertion uniquement si le morceau est nouveau ou a réellement changé
             if (existing == null ||
+                existing.isrc != newTrack.isrc ||
                 existing.title != newTrack.title ||
                 existing.artistName != newTrack.displayArtistName ||
                 existing.albumTitle != newTrack.displayAlbumTitle ||
@@ -600,6 +604,7 @@ class DesktopCloudSyncManager(
                     val existingTrack = database.trackDao().getRawTrackById(trackId)
                     val trackEntity = TrackEntity(
                         id = trackId,
+                        isrc = existingTrack?.isrc,
                         primaryArtistId = primaryArtistId,
                         albumId = albumId,
                         title = resolvedTitle,

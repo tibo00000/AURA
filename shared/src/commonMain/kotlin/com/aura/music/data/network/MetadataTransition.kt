@@ -26,4 +26,5 @@ data class MetadataResolveResultDto(
     @SerialName("cover_uri") val coverUri: String? = null,
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
+    val reason: String? = null,
 )

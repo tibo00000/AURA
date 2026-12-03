@@ -1,5 +1,7 @@
 package com.aura.music.data.repository
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -153,9 +155,11 @@ class DownloadRepository(
         artistName: String,
         albumTitle: String?,
         coverUri: String?,
-        userToken: String
+        userToken: String,
+        isrc: String? = null,
     ): Flow<Result<Unit>> = flow {
         try {
+            var targetIsrc = normalizeIsrc(isrc)
             val now = System.currentTimeMillis()
             val slugArtist = normalize(artistName)
             val artistId = "artist:$slugArtist"
@@ -207,10 +211,16 @@ class DownloadRepository(
                     }
 
                     // Ensure Track exists
-                    if (database.trackDao().getRawTrackById(trackId) == null) {
+                    val existingTarget = database.trackDao().getRawTrackById(trackId)
+                    targetIsrc = mergeIsrc(existingTarget?.isrc, isrc).value
+                    if (existingTarget != null && targetIsrc != existingTarget.isrc) {
+                        database.trackDao().upsertTrack(existingTarget.copy(isrc = targetIsrc, updatedAt = now))
+                    }
+                    if (existingTarget == null) {
                         database.trackDao().upsertTrack(
                             TrackEntity(
                                 id = trackId,
+                                isrc = targetIsrc,
                                 primaryArtistId = artistId,
                                 albumId = albumId,
                                 title = title,
@@ -239,6 +249,7 @@ class DownloadRepository(
                 request = DownloadRequestDto(
                     trackId = trackId,
                     sourceHint = SourceHintDto(
+                        isrc = targetIsrc,
                         providerName = "youtube",
                         providerTrackId = trackId,
                         title = title,
@@ -1147,11 +1158,14 @@ class DownloadRepository(
         coverUri: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            var targetIsrc: String? = null
             val now = System.currentTimeMillis()
             // 1. Ensure TrackEntity exists BEFORE any job insertion (FK constraint)
             database.useWriterConnection { transactor ->
                 transactor.immediateTransaction {
-                    if (database.trackDao().getRawTrackById(trackId) == null) {
+                    val existingTarget = database.trackDao().getRawTrackById(trackId)
+                    targetIsrc = existingTarget?.isrc
+                    if (existingTarget == null) {
                         val placeholder = TrackEntity(
                             id = trackId,
                             primaryArtistId = null,
@@ -1183,6 +1197,7 @@ class DownloadRepository(
                     trackId = trackId,
                     videoId = videoId,
                     sourceHint = SourceHintDto(
+                        isrc = targetIsrc,
                         providerName = "youtube",
                         providerTrackId = trackId,
                         title = title,

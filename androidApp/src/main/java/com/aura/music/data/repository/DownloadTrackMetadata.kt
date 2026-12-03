@@ -2,6 +2,7 @@ package com.aura.music.data.repository
 
 import com.aura.music.data.local.TrackEntity
 import com.aura.music.data.network.DownloadJobResponseData
+import com.aura.music.data.network.withTargetIsrc
 
 /** Match our generated labels exactly; a user's title starting with "Piste" is not a placeholder. */
 internal fun TrackEntity.hasDownloadPlaceholder(): Boolean =
@@ -33,7 +34,8 @@ internal fun reconcileDownloadTrack(
     ) else base
     // A completed job can survive a removed private cloud copy. Do not turn
     // the locally reconstructed placeholder into a playable phantom.
-    val checked = if (provisional && item.audioAvailable == false && !repaired.isDownloadedByAura &&
-        repaired.canonicalAudioSourceType == "cloud") repaired.copy(canonicalAudioSourceType = "cloud_only") else repaired
+    val enriched = repaired.withTargetIsrc(metadata?.isrc)
+    val checked = if (provisional && item.audioAvailable == false && !enriched.isDownloadedByAura &&
+        enriched.canonicalAudioSourceType == "cloud") enriched.copy(canonicalAudioSourceType = "cloud_only") else enriched
     return if (existing != null && checked != existing) checked.copy(updatedAt = now) else checked
 }

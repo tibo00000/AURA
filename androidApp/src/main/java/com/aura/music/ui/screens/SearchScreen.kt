@@ -565,6 +565,7 @@ fun SearchScreen(
                                                 scope.launch {
                                                     downloadRepository.triggerDownload(
                                                         trackId = track.id,
+                                                        isrc = track.isrc,
                                                         title = track.title,
                                                         artistName = track.displayArtistName,
                                                         albumTitle = track.displayAlbumTitle,
@@ -672,6 +673,7 @@ fun SearchScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "search",
                         title = track.title,
                         artistName = track.artistName,

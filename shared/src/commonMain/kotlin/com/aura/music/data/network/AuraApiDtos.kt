@@ -650,6 +650,7 @@ data class SyncedFileResponseData(
     @SerialName("metadata_transition_status") val metadataTransitionStatus: String? = null,
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
+    @SerialName("isrc_conflict") val isrcConflict: Boolean? = null,
 )
 
 @Serializable

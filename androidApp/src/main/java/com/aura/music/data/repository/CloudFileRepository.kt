@@ -11,6 +11,8 @@ import com.aura.music.data.media.AudioIntegrityValidator
 import com.aura.music.data.media.MediaLinkResolver
 import com.aura.music.data.media.UriPathParser
 import com.aura.music.data.network.AuraApiService
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.domain.identity.mergeIsrc
 import com.aura.music.data.network.SyncedFileResponseData
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.jvm.javaio.toInputStream
@@ -387,6 +389,7 @@ class CloudFileRepository(
                         tracksToUpsert.add(
                             com.aura.music.data.local.TrackEntity(
                                 id = item.trackId,
+                                isrc = item.targetIsrc(),
                                 primaryArtistId = artistId,
                                 albumId = albumId,
                                 title = fileTitle,
@@ -407,7 +410,9 @@ class CloudFileRepository(
                         )
                     } else {
                         existingById[existingTrack.id] = existingTrack
-                        var trackToUpdate = existingTrack.copy(createdAt = libraryAddedAt)
+                        val code = mergeIsrc(existingTrack.isrc, item.targetIsrc())
+                        if (code.conflict) Log.w(TAG, "Conflicting ISRC kept for target ${item.trackId}")
+                        var trackToUpdate = existingTrack.copy(createdAt = libraryAddedAt, isrc = code.value)
 
                         val isPlaceholderTitle = existingTrack.hasDownloadPlaceholder() ||
                             existingTrack.title.isBlank() ||
@@ -1017,6 +1022,7 @@ class CloudFileRepository(
                         var triggerError: Throwable? = null
                         downloadRepo.triggerDownload(
                             trackId = trackId,
+                            isrc = getCachedCloudFile(trackId)?.targetIsrc() ?: database.trackDao().getRawTrackById(trackId)?.isrc,
                             title = resolvedTitle,
                             artistName = resolvedArtist,
                             albumTitle = resolvedAlbum,
@@ -1155,6 +1161,7 @@ class CloudFileRepository(
         albumId: String? = null,
         coverUri: String? = null
     ) {
+        val targetIsrc = getCachedCloudFile(trackId)?.targetIsrc()
         val now = System.currentTimeMillis()
         val fileUri = Uri.fromFile(targetFile).toString()
 
@@ -1221,6 +1228,7 @@ class CloudFileRepository(
 
                     val newTrack = com.aura.music.data.local.TrackEntity(
                         id = trackId,
+                        isrc = targetIsrc,
                         primaryArtistId = artistId,
                         albumId = albumId,
                         title = fileTitle,
@@ -1242,6 +1250,7 @@ class CloudFileRepository(
                     Log.d(TAG, "Dynamically reconstructed and saved TrackEntity for deleted/missing track $trackId")
                 } else {
                     val updatedTrack = rawTrack.copy(
+                        isrc = mergeIsrc(rawTrack.isrc, targetIsrc).value,
                         canonicalAudioSourceType = "downloaded",
                         isDownloadedByAura = true,
                         coverUri = coverUri ?: rawTrack.coverUri,

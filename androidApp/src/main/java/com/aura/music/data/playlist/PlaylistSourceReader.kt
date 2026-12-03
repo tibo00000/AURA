@@ -1,6 +1,7 @@
 package com.aura.music.data.playlist
 
 import com.aura.music.data.network.PlaylistTrackMetadata
+import com.aura.music.domain.identity.normalizeIsrc
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -85,6 +86,7 @@ internal class PlaylistSourceReader(
             return PlaylistTrackMetadata(
                 provider = provider,
                 providerId = track.requiredText("id"),
+                isrc = normalizeIsrc((if (spotify) track.optJSONObject("external_ids")?.opt("isrc") else track.opt("isrc")) as? String),
                 title = track.requiredText(if (spotify) "name" else "title"),
                 artist = artist,
                 artists = (if (spotify) track.optJSONArray("artists")?.objects().orEmpty() else

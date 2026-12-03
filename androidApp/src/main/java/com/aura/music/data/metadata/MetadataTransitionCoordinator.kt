@@ -1,5 +1,7 @@
 package com.aura.music.data.metadata
 
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.domain.identity.mergeIsrc
 import android.util.Log
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
@@ -60,27 +62,45 @@ internal class MetadataTransitionCoordinator(
                         val direct = if (already == null && (seen == null || canImproveFromSpotify)) reader.readTrackMetadata(state.trackId) else null
                         val result = when {
                             already != null -> MetadataResolveResultDto(already.metadataTransitionStatus ?: if (already.artists.isEmpty()) "unidentified" else "resolved", artists = already.artists,
-                                title = already.title, albumTitle = already.albumTitle, albumId = already.albumId, durationMs = already.durationMs, coverUri = already.coverUri)
+                                title = already.title, albumTitle = already.albumTitle, albumId = already.albumId, durationMs = already.durationMs, coverUri = already.coverUri, isrc = already.targetIsrc())
                             direct != null -> MetadataResolveResultDto("resolved", artists = direct.artists, title = direct.title,
-                                albumTitle = direct.album, durationMs = direct.durationMs, coverUri = direct.coverUri)
+                                albumTitle = direct.album, durationMs = direct.durationMs, coverUri = direct.coverUri, isrc = direct.isrc)
                             seen != null -> MetadataResolveResultDto(seen.metadataTransitionStatus ?: "unidentified", artists = seen.artists,
-                                title = seen.title, albumTitle = seen.albumTitle, albumId = seen.albumId, durationMs = seen.durationMs, coverUri = seen.coverUri)
+                                title = seen.title, albumTitle = seen.albumTitle, albumId = seen.albumId, durationMs = seen.durationMs, coverUri = seen.coverUri, isrc = seen.targetIsrc())
                             else -> {
                                 val response = api.resolveMissingMetadata(bearer, MetadataResolveRequestDto(
-                                    expected.id, expected.title, expected.displayArtistName, expected.displayAlbumTitle, expected.durationMs))
+                                    expected.id, expected.title, expected.displayArtistName, expected.displayAlbumTitle, expected.durationMs, isrc = expected.isrc))
                                 if (response.error != null || response.meta?.partialFailure == true) error("Unconfirmed metadata")
                                 response.data ?: error("Missing metadata result")
                             }
                         }
                         if (!current()) return@withContext
+                        if (result.status == "needs_review" || mergeIsrc(expected.isrc, result.targetIsrc()).conflict) {
+                            database.useWriterConnection { writer -> writer.immediateTransaction {
+                                if (current()) dao.save(state.copy(status = "needs_review", attempts = state.attempts + 1))
+                            } }
+                            Log.w("MetadataTransition", "ISRC/reference conflict kept for review: ${state.trackId}")
+                            continue
+                        }
                         val credits = result.artists
+                        var acceptedIsrc = mergeIsrc(expected.isrc, result.targetIsrc()).value
                         if (cloud != null && (seen == null || direct != null)) {
                             val response = api.updateSyncFileMetadata(bearer, state.trackId, SyncedFileMetadataUpdateRequest(
                                 trackId = state.trackId, title = result.title, albumTitle = result.albumTitle, albumId = result.albumId,
                                 durationMs = result.durationMs, coverUri = result.coverUri, artists = credits.takeIf { it.isNotEmpty() },
                                 fillMissingOnly = true, expectedUpdatedAt = cloud.updatedAt, metadataTransitionVersion = version,
+                                isrc = acceptedIsrc,
                             ))
-                            if (response.error != null || response.data == null) error("Unconfirmed metadata persistence")
+                            if (response.error != null || response.meta?.partialFailure == true) error("Unconfirmed metadata persistence")
+                            val stored = response.data ?: error("Unconfirmed metadata persistence")
+                            if (stored.isrcConflict == true || mergeIsrc(stored.targetIsrc(), acceptedIsrc).conflict) {
+                                database.useWriterConnection { writer -> writer.immediateTransaction {
+                                    if (current()) dao.save(state.copy(status = "needs_review", attempts = state.attempts + 1))
+                                } }
+                                Log.w("MetadataTransition", "Server kept a conflicting ISRC target: ${state.trackId}")
+                                continue
+                            }
+                            acceptedIsrc = stored.targetIsrc() ?: acceptedIsrc
                         }
                         if (!current()) return@withContext
                         val plan = prepareArtistCredits(database, mapOf(expected.id to expected), mapOf(expected.id to credits), System.currentTimeMillis())
@@ -105,6 +125,7 @@ internal class MetadataTransitionCoordinator(
                                     coverUri = result.coverUri, createdAt = now, updatedAt = now)))
                             }
                             val updated = enriched.copy(
+                                isrc = mergeIsrc(enriched.isrc, acceptedIsrc).value,
                                 albumId = albumId,
                                 title = title, normalizedTitle = if (title == enriched.title) enriched.normalizedTitle else com.aura.music.domain.search.SearchNormalizer.normalize(title),
                                 displayAlbumTitle = enriched.displayAlbumTitle?.takeIf { it.isNotBlank() } ?: result.albumTitle,

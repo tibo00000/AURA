@@ -1,5 +1,7 @@
 package com.aura.music.desktop.domain
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import com.aura.music.data.local.AlbumEntity
 import com.aura.music.data.local.ArtistEntity
 import com.aura.music.data.local.AuraDatabase
@@ -16,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
@@ -135,6 +138,9 @@ object DesktopTrackHydrator {
                                 root
                             }
 
+                            val sourceIsrc = normalizeIsrc(trackObj["isrc"]?.jsonPrimitive?.contentOrNull).takeIf {
+                                deezerId != null && deezerId == trackObj["id"]?.jsonPrimitive?.contentOrNull
+                            }
                             val title = trackObj["title"]?.jsonPrimitive?.content ?: stub.title
                             val durationSec = trackObj["duration"]?.jsonPrimitive?.longOrNull ?: 0L
                             val durationMs = durationSec * 1000L
@@ -189,6 +195,7 @@ object DesktopTrackHydrator {
                             val rawTrack = database.trackDao().getRawTrackById(stub.id)
                             val updatedTrack = (rawTrack ?: TrackEntity(
                                 id = stub.id,
+                                isrc = stub.isrc,
                                 primaryArtistId = artistId,
                                 albumId = albumId,
                                 title = title,
@@ -203,6 +210,7 @@ object DesktopTrackHydrator {
                                 createdAt = now,
                                 updatedAt = now
                             )).copy(
+                                isrc = mergeIsrc(rawTrack?.isrc ?: stub.isrc, sourceIsrc).value,
                                 primaryArtistId = artistId,
                                 albumId = albumId,
                                 title = title,

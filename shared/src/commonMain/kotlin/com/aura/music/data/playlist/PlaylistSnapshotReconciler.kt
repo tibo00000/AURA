@@ -11,6 +11,7 @@ import com.aura.music.data.local.PlaylistSnapshotStateEntity
 import com.aura.music.data.local.PlaylistSyncStateEntity
 import com.aura.music.data.local.TrackEntity
 import com.aura.music.data.network.PlaylistSnapshotResponse
+import com.aura.music.data.network.isrcForTrack
 import com.aura.music.domain.identity.mergeIsrc
 import com.aura.music.domain.search.SearchNormalizer
 import kotlinx.coroutines.CancellationException
@@ -174,6 +175,7 @@ class PlaylistSnapshotReconciler(
                             val title = metadata?.title ?: "Morceau synchronisé"
                             TrackEntity(
                                     id = item.trackId,
+                                    isrc = metadata?.isrcForTrack(item.trackId),
                                     primaryArtistId = null,
                                     albumId = null,
                                     title = title,
@@ -191,6 +193,7 @@ class PlaylistSnapshotReconciler(
                         } else if (metadata != null) {
                             val title = if (track.title in setOf("Morceau synchronisé", "Unknown Title")) metadata.title else track.title
                             track.copy(
+                                isrc = mergeIsrc(track.isrc, metadata.isrcForTrack(item.trackId)).value,
                                 title = title,
                                 normalizedTitle = if (title == track.title) track.normalizedTitle else SearchNormalizer.normalize(title),
                                 displayArtistName = if (track.displayArtistName in setOf("Artiste inconnu", "Unknown artist", ""))
