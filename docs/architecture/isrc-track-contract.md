@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-Statut : L1–L5 et correctif L4.1 livrés pour backend/Android dans la publication 0.9.0 du 4 décembre 2026 ; Tauri indépendant et non commencé. Résultats : BUILD.md.
+Statut : L1–L5 et correctif L4.1 livrés en 0.9.0 ; rattrapage des pistes locales et revue publiés pour backend/Android en 0.10.0 le 4 décembre 2026. Tauri indépendant et non commencé. Résultats : BUILD.md.
 
 ## Identité et format
 
@@ -125,8 +125,8 @@ permanente n’est déclarée pour Tauri.
 
 | Plateforme | Contrat ISRC | Flux et identité musicale |
 |---|---|---|
-| Backend | Migration ISRC appliquée et backend 0.9.0 actif | L1/L2/L4 et résolution ciblée L5 livrés en production |
-| Android/shared | Room v11 et contrats facultatifs vérifiés | L3/L4/L4.1/L5 publiés en OTA 0.9.0/code15 ; activation locale à l’installation |
+| Backend | Migration ISRC appliquée et backend 0.10.0 actif | L1/L2/L4/L5 et champs de détail pour le rattrapage local livrés en production |
+| Android/shared | Room v11 et contrats facultatifs vérifiés | L3/L4/L4.1/L5 et revue locale publiés en OTA 0.10.0/code16 ; activation locale à l’installation |
 | JVM historique | Stockage partagé et transport L1 vérifiés | Sources L4 et publication asynchrone L4.1 vérifiées ; aucun binaire JVM publié dans la livraison 0.9.0 |
 | Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |
 

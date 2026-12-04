@@ -29,7 +29,8 @@ Chaque item suit cette structure :
 | AND-ISRC-L41 | android, shared, JVM | Corriger admission et cycle de vie A→B, déporter les index UI | completed | DOM-ISRC-L4 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | 292 Android + benchmark 1147/14/6 ms, 32 shared, 32 JVM réussis ; 13 tests d’intégration ; validation fonctionnelle utilisateur attendue, L5 exclu ; parité #6 non commencée |
 | AND-ISRC-L5 | android, backend, shared | Enrichissement ISRC limité, reprenable et suivi non bloquant | completed | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | 602 backend Linux, 304 Android + benchmark 1145/18/7 ms, 32 shared/32 JVM ; migration nominative appliquée ; backend et OTA 0.9.0 publiés ; Tauri préservé |
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
-| AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Vérification locale : 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publication non effectuée, version 0.9.0/code15 maintenue |
+| AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Source ff328692 ; 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publié via REL-ISRC-LOCAL |
+| REL-ISRC-LOCAL | backend, android, ops | Publier le rattrapage local et sa revue en OTA 0.10.0 | completed | AND-ISRC-LOCAL | `docs/ops/ota-deployment-guide.md`, `docs/architecture/isrc-track-contract.md` | Backend sain, OTA/code16, signature et SHA public vérifiés ; aucune migration, installation native ou publication Git |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -417,6 +418,19 @@ Resultat attendu :
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
+### 🚀 [RELEASE v0.10.0] - 2026-12-04 (versionCode: 16)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les morceaux ajoutés depuis votre téléphone peuvent désormais recevoir un ISRC lorsqu’une correspondance très sûre est trouvée.
+- Un écran « Identifier les morceaux » permet de confirmer les autres propositions ou de laisser un morceau sans ISRC.
+- Vos choix sont mémorisés ; vos titres, pochettes, favoris et sources audio sont conservés.
+
+Publication explicitement autorisée après livraison locale ff328692. Backend
+et OTA publiés le 4 décembre 2026 à 13:47:56Z ; signature, descripteur et SHA
+du retéléchargement public vérifiés. Résultat suivi dans REL-ISRC-LOCAL.
+Aucun nouveau schéma distant.
+
 ### 🚀 [RELEASE v0.9.0] - 2026-12-04 (versionCode: 15)
 
 **Nouveautés pour l’utilisateur :**
@@ -656,7 +670,82 @@ mise à jour Android/OTA pour activer ce parcours sur le téléphone. Aucune nou
 migration ni configuration serveur requise. L'autorisation précédente de 0.9.0
 et de la migration nominative reste consignée dans sa livraison historique.
 
+## Publication REL-ISRC-LOCAL — 4 décembre 2026
+
+Après la livraison locale ff328692, accord explicite « oui vasy » pour déployer
+le complément serveur et publier sa mise à jour OTA. Nouvelle capacité visible :
+version mineure **0.10.0**, **versionCode 16** ; notes utilisateur ci-dessus
+extraites des changements depuis la dernière publication 0.9.0/131381ca.
+Aucune modification métier supplémentaire pendant cette publication.
+
+### Vérification et artefacts
+
+- Résultats fonctionnels de ff328692 conservés : 603 backend Linux, 322 Android,
+  32 shared, 32 JVM ; benchmark obligatoire 1129/10/3 ms, zéro échec/ignoré.
+- Compilation ciblée `:androidApp:assembleDebug --max-workers=1` réussie au
+  premier essai en 1 min 23 s, via wrapper et JDK x64 21.0.11 existant.
+- Configuration publique de production vérifiée sans exposition de valeurs ;
+  rôle client anon/projet attendu, quatre paramètres compilés présents dans le
+  DEX et API de test absente. Nouveau parcours et coordinateur présents dans l'APK.
+- Package `com.aura.music`, 0.10.0/code16, **93530220 octets** ; signature v2
+  valide et certificat historique SHA-256 inchangé :
+  `9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307`.
+- APK immuable : `https://aura-prod.duckdns.org/app/updates/aura-0.10.0.apk`.
+  SHA-256 **f1cce0eead35902413ab8b4591482acb22f96ef691d92f4bfe489196dfcad281**,
+  identique à la sortie Gradle, à la copie de staging, au fichier du volume
+  distant et au retéléchargement HTTPS intégral. Notes publiques identiques à
+  BUILD.md, version/minimum/hash/URL du descripteur entièrement comparés.
+
+### Backend et bascule
+
+Comparaison des 62 fichiers applicatifs du runtime 0.9.0 : un seul changement,
+`app/services/metadata_transition.py`, correspondant au diff ff328692. Base
+`sha256:ab0ee1f5b8a26b8e05db6f08134807927a05ff52670aafbecaca635106ebc2be`.
+Archive limitée au seul fichier runtime, Dockerfile et manifeste (3566 octets),
+SHA `9536ba42aea6dddb59eff75a744f3bdacc039a30de0c9770ed57348e7e553d7c` ;
+aucun secret, donnée utilisateur, test ou archive générale du dépôt transféré.
+
+Image dérivée hors réseau, sans installation ni changement de dépendances :
+`aura-api:isrc-local-0.10.0-20261204`, ID
+`sha256:b45957a00c3a133be35d8dee8550d81e5a643823020077322822d4378f416302`.
+Fichier embarqué vérifié par SHA ; contrôles de résolution exacte/détail en un
+appel et code connu sans appel réussis dans l'image isolée, sans réseau.
+Configuration d'image conservée ; le diff Compose résolu porte uniquement sur
+le choix de l'image du service cible.
+
+Zéro job audio queued/running lors des préflights ; ancien worker arrêté avant
+recréation du seul service aura-api, nouveau backend healthy à13:46:53Z.
+Environnement complet, commandes, montages et identifiants des autres conteneurs
+comparés et inchangés ; aucun redémarrage Caddy. Santé publique 200, fichiers et
+mix privés anonymes 401. Pas de rollback requis, échec de build ou relance.
+
+Publication OTA atomique à13:47:56Z après comparaison du SHA dans le staging
+privé, puis du fichier copié dans le volume. Ancien descripteur sauvegardé et
+APK 0.9.0 conservé ; `min_supported_version=2` inchangé, compatibilité maintenue.
+La configuration précédente et les reçus restent en mode privé sur le VPS dans
+`/root/aura-isrc-local-0.10.0-20261204/` ; ne pas exporter les configurations
+résolues contenant l'environnement. Journaux/reçus publics de vérification :
+`reports/local/isrc-local-release/` (ignorés par Git).
+
+### Suivi et actions requises
+
+Main ddfe2a83 et checkout Tauri HEAD 80820aac/diff suivi b71c74fa inchangés.
+Publication issue du worktree dédié, sans push ni merge. #5/#6 restent ouverts,
+Tauri non commencé, indépendant et non bloquant. Aucun binaire JVM/Tauri publié.
+Room v11, migrations et configuration serveur inchangés ; aucune migration
+distante exécutée ou nécessaire pour ce complément.
+
+**Actions requises :** Paramètres → Vérifier les mises à jour → installer 0.10.0
+sans désinstaller AURA, puis ouvrir l'app connecté selon les réglages réseau.
+La passe exacte reprend avant le rattrapage local ; après le délai différé
+habituel, progression par petits lots pendant l'utilisation. Les cas restants
+se traitent dans « Identifier les morceaux ». Aucune installation native
+automatique ; essai subjectif sur téléphone et réserve de capture de l'état
+terminé du harnais conservés. Aucune autre action serveur ou migration requise.
+
 ## Journal des changements
+
+- 2026-12-04T14:50:00+01:00 | release, docs | REL-ISRC-LOCAL, [RELEASE v0.10.0] | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Après autorisation, backend et OTA/code16 publiés, signature et SHA public identiques au candidat ; aucune migration ni installation native.
 
 - 2026-12-04T14:34:58+01:00 | code, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Rattrapage strict unique et revue native vérifiés localement (603 backend, 322 Android + benchmark, 32 shared/32 JVM), sans migration, packaging, version ou publication.
 

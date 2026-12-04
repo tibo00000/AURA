@@ -49,5 +49,7 @@ inconnus L5 ne prouvent pas l'absence de code dans le catalogue.
 Critères, inventaire unique, décisions persistantes et limites réseau sont
 définis dans le contrat ISRC. L'écran « Identifier les morceaux » est accessible
 depuis les paramètres et la bannière. Les informations personnelles et l'audio
-restent inchangés. Nouvelle livraison préparée localement ; publication séparée
-nécessaire. #6 suit la parité indépendamment, sans modification Tauri.
+restent inchangés. Après accord explicite, backend et OTA 0.10.0/code16 publiés
+le 4 décembre 2026 à 13:47:56Z, SHA public/signature vérifiés. Aucune nouvelle
+migration ; mise à jour par l'installateur Android requise côté utilisateur.
+#6 suit la parité indépendamment, sans modification Tauri.

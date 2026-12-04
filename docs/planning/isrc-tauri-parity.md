@@ -83,5 +83,5 @@ les autres informations et évite les nouvelles propositions automatiques.
 Android inventorie une seule fois après L5 ; les décisions locales ne sont pas
 une nouvelle API cloud. Tauri devra définir son équivalent pour les cibles
 en ligne selon ses infrastructures ; aucun scanner local n'est exigé.
-Ce complément est préparé localement, pas encore publié. Ticket #6 indépendant,
+Ce complément est publié pour backend/Android en 0.10.0/code16. Ticket #6 indépendant,
 non commencé et non bloquant ; aucun fichier Rust/TypeScript modifié.
