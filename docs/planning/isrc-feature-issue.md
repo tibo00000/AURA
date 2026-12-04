@@ -39,3 +39,15 @@ Vérifications : 602 backend Linux, 304 Android + benchmark obligatoire 1145/18/
 32 shared et 32 JVM réussis. L’application continue à fonctionner pendant le
 rattrapage, qui respecte la politique réseau et reprend à la prochaine ouverture.
 #5 reste ouvert jusqu’à la parité #6 ; Tauri demeure non commencé et non bloquant.
+
+## Complément autorisé : pistes locales sans référence
+
+Après essai de 0.9.0, l'utilisateur autorise l'ajout automatique des ISRC pour
+les correspondances très sûres, puis la revue manuelle des autres. Le nombre
+« ISRC ajoutés » ne représente pas le total de codes déjà présents ; les états
+inconnus L5 ne prouvent pas l'absence de code dans le catalogue.
+Critères, inventaire unique, décisions persistantes et limites réseau sont
+définis dans le contrat ISRC. L'écran « Identifier les morceaux » est accessible
+depuis les paramètres et la bannière. Les informations personnelles et l'audio
+restent inchangés. Nouvelle livraison préparée localement ; publication séparée
+nécessaire. #6 suit la parité indépendamment, sans modification Tauri.

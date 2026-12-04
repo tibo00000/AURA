@@ -29,6 +29,7 @@ Chaque item suit cette structure :
 | AND-ISRC-L41 | android, shared, JVM | Corriger admission et cycle de vie A→B, déporter les index UI | completed | DOM-ISRC-L4 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | 292 Android + benchmark 1147/14/6 ms, 32 shared, 32 JVM réussis ; 13 tests d’intégration ; validation fonctionnelle utilisateur attendue, L5 exclu ; parité #6 non commencée |
 | AND-ISRC-L5 | android, backend, shared | Enrichissement ISRC limité, reprenable et suivi non bloquant | completed | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | 602 backend Linux, 304 Android + benchmark 1145/18/7 ms, 32 shared/32 JVM ; migration nominative appliquée ; backend et OTA 0.9.0 publiés ; Tauri préservé |
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
+| AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Vérification locale : 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publication non effectuée, version 0.9.0/code15 maintenue |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -565,7 +566,101 @@ Aucun push, merge, déploiement, migration distante, packaging applicatif ou ins
 Essais ultérieurs sur téléphone : écoute/seek/écran verrouillé/Bluetooth avec A→B, remplacements A/B en lecture, suppression/refus réseau, changement de compte pendant chargement, restauration à froid et défilement/recherche 50k avec profil mémoire.
 Actions requises pour activation L4.1 : compilation/installation des clients concernés après autorisation séparée ; aucune nouvelle migration ou activation backend L4.1, prérequis distant L2 existant indépendant.
 
+## Livraison locale AND-ISRC-LOCAL — 4 décembre 2026
+
+Après essai de 0.9.0, l'utilisateur autorise explicitement l'ajout automatique des
+correspondances très sûres, puis une revue manuelle des autres. Les 35 ajouts
+affichés ne comptent pas les ISRC déjà présents ; un état `unidentified` L5 indique
+l'absence de preuve exacte, pas l'absence de code dans le catalogue. Le parcours
+« Modifier les infos » historique ne transportait pas l'ISRC d'une proposition.
+Le nouveau parcours dédié réutilise la même recherche catalogue sans modifier
+ce parcours d'édition ni écrire les tags physiques.
+
+Après L5 exact, inventaire unique version logique 3 dans le registre existant,
+cinq pistes par minute, trois essais transitoires au plus, cache de recherche et
+de détail borné. Un candidat unique doit confirmer titre complet (qualificatifs
+conservés), artiste complet, album connu et durée à 1 500 ms près, puis un détail
+Deezer exact avec ISRC valide et mêmes champs. Réponse saturée/partielle,
+référence fournisseur déjà problématique, ambiguïté ou contradiction : revue.
+La résolution `isrc_only` expose les champs de détail facultatifs déjà prévus,
+sans nouvel endpoint ni GET supplémentaire pour ces champs. Un serveur ancien
+sans détail complet ne permet pas l'attribution automatique ; le choix manuel
+reste possible si son code exact est confirmé.
+
+Écran « Identifier les morceaux » accessible depuis paramètres/bannière : choisir
+un enregistrement ou « Laisser sans ISRC ». Les décisions sont persistées sur
+cet appareil par compte et ne sont pas reproposées après redémarrage. Elles ne
+sont pas exportées comme nouveau registre cloud ; une réinstallation peut donc
+nécessiter une nouvelle revue. Les pistes ajoutées après l'inventaire unique
+n'ouvrent pas automatiquement une seconde campagne.
+
+Seuls l'ISRC cible et l'état de revue changent. Titres, artistes, album, pochette,
+favoris, IDs, occurrences et choix audio/liaison/distinction restent conservés.
+Une copie cloud de la cible exacte est confirmée conditionnellement avant sa
+mise en cache Room ; la ressource audio B n'est jamais utilisée comme ID cible.
+Sans copie cloud, écriture locale ; le futur upload existant transporte le code.
+Aucun nouveau dual-write local puis cloud. Compte/époque et ligne attendue sont
+recontrôlés, code connu et modifications concurrentes protégés. Transactions
+immédiates, sérialisation des décisions et aucune I/O de ce parcours sur UI.
+Pas de nouvelle indexation globale au démarrage ni requête réseau à chaque scan.
+
+Vérifications (JDK x64 21.0.11, wrapper, un worker, propriétés de test isolées) :
+- Ciblée : 11 tests de données +3 UI réussis, benchmark 1148/20/4 ms.
+- Première suite complète concluante : 319 Android, 32 shared, 32 JVM ; benchmark
+  1103/10/5 ms. Relecture : contrôle de contradiction à compléter sur détail déjà
+  en cache ; corrigé puis test de régression ajouté, sans changer le moteur.
+- Finale : **322 Android fonctionnels + benchmark dédié obligatoire**, zéro
+  échec/ignoré ; index 50k **1129 ms <3000**, recherches **10/3 ms <250**.
+  **32 shared et 32 JVM** restent concluants et UP-TO-DATE sur les mêmes sources.
+  Treize nouveaux tests de données et cinq UI couvrent critères/versions,
+  ambiguïtés, absence de code, cache/contradictions, plafond/reprise, refus durable,
+  réseau, compte/concurrence, cloud avant Room et parcours de revue.
+- Backend : **9 tests ciblés Windows**, puis **603 Linux complets** réussis,
+  zéro échec/ignoré, 104.79 s. Image locale existante, réseau désactivé et sources
+  montées en lecture seule ; aucun service distant ni installation.
+- Captures natives à 360 dp inspectées pour revue, erreur et bannière. L'état
+  terminé passe ses assertions de présence/affichage mais sa capture native est
+  partielle/noire selon le passage : limite du rendu du harnais, non utilisée
+  comme preuve visuelle concluante. Essai sur téléphone restant avant validation
+  subjective ; aucun émulateur/appareil n'a été installé.
+
+Commandes requises :
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+La tâche Android finalise obligatoirement par `testDebugSearchScalability`,
+seuils/assertions inchangés. Pour le backend : `python -m pytest -q tests`
+depuis `server/`, avec les dépendances existantes et TESTING=1 ; exécution finale
+Linux isolée décrite dans `reports/local/isrc-local/python-full-linux.log`.
+Rapports XML, journaux de toutes les commandes et captures :
+`reports/local/isrc-local/` (ignorés par Git).
+
+Échecs de vérification conservés : le premier lancement Python sandbox est resté
+sans processus ni sortie, interrompu ; lancement via le venv existant hors
+sandbox concluant. La première commande globale utilisait à tort
+`:desktopApp:test` ; échec de sélection de tâche en 3 s, aucun test exécuté.
+Correction vers `:desktopApp:desktopTest` documenté, suite complète concluante ;
+dernier passage après correction du cache concluant également. Trois invocations
+globales au total, aucune relance supplémentaire ni seuil affaibli.
+
+Room v11, Track, schéma SQL et version serveur de transition 1 inchangés.
+Version Android **0.9.0/code15 maintenue**. Main et checkout Tauri préservés
+(HEAD `80820aac`, empreinte diff suivi
+`b71c74faa6adcdeefd5246a4d489df2db883b3cccf6d51af77f2f11b76ae643b`).
+#5/#6 restent ouverts ; parité Tauri complémentaire documentée, `not_started`
+et non bloquante. Aucun push, merge, déploiement, migration, packaging ou
+installation effectué pour ce complément.
+
+Actions requises : autorisation distincte puis publication backend et nouvelle
+mise à jour Android/OTA pour activer ce parcours sur le téléphone. Aucune nouvelle
+migration ni configuration serveur requise. L'autorisation précédente de 0.9.0
+et de la migration nominative reste consignée dans sa livraison historique.
+
 ## Journal des changements
+
+- 2026-12-04T14:34:58+01:00 | code, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Rattrapage strict unique et revue native vérifiés localement (603 backend, 322 Android + benchmark, 32 shared/32 JVM), sans migration, packaging, version ou publication.
+
+- 2026-12-04T14:14:12+01:00 | decision, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Rattrapage des pistes locales autorisé : ajout strict automatique et revue manuelle persistante, sans publication ni changement de version.
 
 - 2026-12-04T13:38:14+01:00 | code, api, docs | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Enrichissement limité et durable, références exactes/cache, suivi natif non bloquant, 602 backend/304 Android+benchmark/32 shared/32 JVM concluants.
 - 2026-12-04T13:38:13+01:00 | schema, decision | AND-ISRC-L5 | `docs/server/database-postgres.md` | Migration ISRC nominativement autorisée et appliquée à AURA production sous 20261204122547, schéma/permissions et canal REST vérifiés.

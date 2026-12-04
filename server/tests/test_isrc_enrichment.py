@@ -52,6 +52,19 @@ def test_wrong_catalogue_reference_requires_review():
     assert 'isrc' not in result
 
 
+def test_exact_detail_includes_comparison_fields_without_another_request():
+    client = Catalogue({'id': 42, 'isrc': 'GBDUW0000059', 'title': 'Song (Live)',
+        'artist': {'id': 7, 'name': 'Artist'}, 'duration': 182,
+        'album': {'title': 'Album', 'cover_big': 'https://example.invalid/cover'}})
+    result = asyncio.run(resolve_target_isrc(client, build_aura_id('track', 'deezer', '42'), {}))
+    assert result['title'] == 'Song (Live)'
+    assert result['artists'][0]['name'] == 'Artist'
+    assert result['album_title'] == 'Album'
+    assert result['duration_ms'] == 182000
+    assert result['cover_uri'] == 'https://example.invalid/cover'
+    assert client.requests == ['42']
+
+
 def test_request_remains_compatible_with_old_client():
     old = MetadataResolveRequest(track_id='42',title='Song',artist_name='Artist')
     assert old.isrc_only is False

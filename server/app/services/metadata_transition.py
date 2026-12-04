@@ -28,7 +28,11 @@ async def resolve_target_isrc(client, track_id, metadata):
     if str(candidate.get('id')) != str(ref.provider_id):
         return {'status': 'needs_review', 'version': VERSION, 'reason': 'reference_conflict'}
     code = deezer_recording_fields(candidate).get('isrc')
-    return {'status': 'resolved' if code else 'unidentified', 'version': VERSION, 'isrc': code}
+    album = candidate.get('album') or {}
+    return {'status': 'resolved' if code else 'unidentified', 'version': VERSION, 'isrc': code,
+        'title': candidate.get('title'), 'artists': deezer_artist_credits(candidate),
+        'album_title': album.get('title'), 'duration_ms': (candidate.get('duration') or 0) * 1000,
+        'cover_uri': album.get('cover_big') or album.get('cover_medium')}
 
 
 def label(value):

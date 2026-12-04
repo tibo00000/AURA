@@ -334,8 +334,11 @@ fun AuraApp() {
             )
         }
         AuraAppScaffold(
-            enrichmentProgress = application.container.isrcEnrichmentCoordinator.progress.collectAsState().value
+            enrichmentProgress = (application.container.isrcEnrichmentCoordinator.progress.collectAsState().value?.takeIf { it.phase != "completed" }
+                ?: application.container.localIsrcReviewCoordinator.progress.collectAsState().value
+                ?: application.container.isrcEnrichmentCoordinator.progress.collectAsState().value)
                 ?.takeIf { it.owner == application.container.authSessionManager.sessionScope.collectAsState().value },
+            onIsrcReview = { navController.navigate(AuraRoute.IsrcReview) { launchSingleTop = true } },
             onEnrichmentSettings = { navController.navigate(AuraRoute.Settings) { launchSingleTop = true } },
             navController = navController,
             topDestinations = topDestinations,
@@ -694,9 +697,15 @@ fun AuraApp() {
                     onNavigateToSandbox = { navController.navigate(AuraRoute.Sandbox) },
                     onNavigateToCloudSync = { navController.navigate(AuraRoute.CloudSync) },
                     appUpdateManager = appContainer.appUpdateManager,
-                    onOpenWhatsNew = { whatsNewViewModel.openManually() }
+                    onOpenWhatsNew = { whatsNewViewModel.openManually() },
+                    onIsrcReview = { navController.navigate(AuraRoute.IsrcReview) { launchSingleTop = true } }
                 )
 
+            }
+            composable(AuraRoute.IsrcReview) {
+                val owner by application.container.authSessionManager.sessionScope.collectAsState()
+                com.aura.music.ui.screens.IsrcReviewScreen(application.container.localIsrcReviewCoordinator,
+                    owner, onNavigateBack = { navController.popBackStack() })
             }
             composable(AuraRoute.CloudSync) {
                 val ctx = LocalContext.current
@@ -746,6 +755,7 @@ fun AuraApp() {
 private fun AuraAppScaffold(
     enrichmentProgress: com.aura.music.data.metadata.IsrcEnrichmentProgress? = null,
     onEnrichmentSettings: () -> Unit = {},
+    onIsrcReview: () -> Unit = {},
     navController: NavHostController,
     topDestinations: List<TopLevelDestination>,
     currentTrack: QueuedTrack?,
@@ -764,7 +774,7 @@ private fun AuraAppScaffold(
     val showMiniPlayer = currentTrack != null && currentRoute != AuraRoute.Player
 
     Scaffold(
-        topBar = { com.aura.music.ui.components.LibraryEnrichmentBanner(enrichmentProgress, onEnrichmentSettings) },
+        topBar = { com.aura.music.ui.components.LibraryEnrichmentBanner(enrichmentProgress, onIsrcReview, onEnrichmentSettings) },
         snackbarHost = {
             if (snackbarHostState != null) {
                 androidx.compose.material3.SnackbarHost(hostState = snackbarHostState) { data ->
@@ -897,6 +907,7 @@ object AuraRoute {
     const val Favorites = "favorites"
     const val Downloads = "downloads"
     const val Settings = "settings"
+    const val IsrcReview = "isrc_review"
     const val Player = "player"
     const val LibraryTracks = "library_tracks"
     const val LibraryArtists = "library_artists"

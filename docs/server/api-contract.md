@@ -981,6 +981,9 @@ client/cache existant et vérification de l’ID retourné. Une référence inco
 ou Spotify côté serveur ne déclenche pas de recherche par titre ; le client
 Spotify peut lire sa référence exacte via sa session fournisseur existante.
 Un code absent/invalide donne unidentified, une référence contradictoire
-needs_review. La version serveur reste 1 et les autres métadonnées ne sont
-pas enrichies par ce mode. Les requêtes héritées gardent leur fonctionnement.
+needs_review. La version serveur reste 1. Le détail déjà obtenu peut retourner
+les champs facultatifs title/artists/album_title/duration_ms/cover_uri pour
+contrôler un rapprochement local ; ce mode ne les écrit pas sur la cible.
+Un code déjà connu reste renvoyé sans requête ni garantie de détail complet.
+Les requêtes et clients hérités gardent leur fonctionnement.
 Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.

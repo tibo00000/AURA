@@ -216,3 +216,36 @@ Le suivi Android affiche la préparation puis les morceaux analysés et les code
 ajoutés, avec attente réseau et résultat final, sans bloquer la lecture.
 Les compteurs portent sur l’analyse, sans promettre un code pour chaque morceau.
 La parité de ce suivi/reprise est ajoutée au ticket Tauri #6, indépendant.
+
+## Rattrapage des pistes sans référence catalogue
+
+Décision du 4 décembre 2026 : après le passage exact L5, autoriser une recherche
+catalogue pour les pistes encore inconnues. L'ajout automatique exige un seul
+candidat strict (titre complet, artiste complet, album connu, durée à 1 500 ms
+près), puis une confirmation par son identifiant Deezer exact. Les qualificatifs
+de version ne sont jamais retirés. Une réponse de recherche saturée (25 titres),
+partielle, contradictoire ou plusieurs candidats interdit l'attribution automatique.
+Le détail doit confirmer les mêmes champs et un ISRC valide. Il s'agit d'un
+rapprochement de métadonnées accepté par l'utilisateur, pas d'une certification audio.
+
+Le registre local existant, version logique 3, conserve un inventaire unique par
+compte, les essais bornés et les décisions. Au plus cinq pistes par minute ;
+trois essais transitoires au plus. Les cas non résolus sont proposés dans
+« Identifier les morceaux » (bannière et paramètres). L'utilisateur peut choisir
+un enregistrement catalogue ou « Laisser sans ISRC ». Cette dernière décision
+évite toute nouvelle proposition automatique ; elle ne prouve pas l'absence
+d'un ISRC dans les catalogues. Les nouvelles pistes après cet inventaire ne
+déclenchent pas une nouvelle campagne automatique.
+
+L'acceptation n'écrit que l'ISRC cible : ni tags/audio, ni titre, pochette, album,
+favori, occurrence, ID ou décision de liaison/distinction. Un code existant et
+une modification concurrente sont préservés. Si une copie cloud de la cible
+exacte existe, son écriture conditionnelle est confirmée avant mise en cache
+Room ; une panne laisse la proposition à traiter. Sans copie cloud, la décision
+est locale et le futur upload existant transporte le code. Aucun nouveau flux
+de mutation Room puis écriture réseau, ni nouvelle table, n'est ajouté.
+
+La résolution `isrc_only` peut retourner les champs de détail catalogue déjà
+prévus par le contrat facultatif ; aucun appel supplémentaire n'est nécessaire
+pour les obtenir. Les anciens clients restent compatibles. La parité #6 suit
+ce parcours indépendamment ; aucun travail Tauri n'est modifié.

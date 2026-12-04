@@ -435,3 +435,14 @@ ou à la réouverture de l’app. Changement de compte : annulation et progressi
 filtrée par époque de session ; aucun ISRC connu/modification concurrente écrasé.
 Les morceaux analysés et codes ajoutés restent distincts : l’absence de code
 ne constitue pas un échec d’installation et n’empêche jamais l’écoute.
+
+Le rattrapage local complémentaire utilise le même registre en version logique 3
+(Room v11 inchangé). Son inventaire n'est créé qu'une fois, après la fin du
+passage exact. Les états `pending`, `resolved`, `already_known`, `needs_review`,
+`left_without_isrc` et `skipped_changed` mémorisent aussi la revue manuelle.
+Un mutex commun sérialise passage et décisions ; chaque écriture revalide le
+compte/époque et la ligne attendue dans une transaction immédiate. Les codes
+confirmés côté cloud sont ensuite mis en cache avec leur état ; les refus locaux
+n'engendrent aucune opération de synchronisation. Les accès DAO/réseau restent
+sur IO et les comparaisons sont pures, sans index de bibliothèque sur UI.
+Voir les critères et limites dans le [contrat ISRC](../architecture/isrc-track-contract.md).

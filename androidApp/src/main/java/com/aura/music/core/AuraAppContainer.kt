@@ -29,6 +29,7 @@ class AuraAppContainer(context: Context) {
             kotlinx.coroutines.delay(30_000)
             authSessionManager.sessionScope.collectLatest { owner ->
                 isrcEnrichmentCoordinator.clear()
+                localIsrcReviewCoordinator.clear()
                 if (owner != null) {
                     val legacy = com.aura.music.data.metadata.MetadataTransitionCoordinator(
                         database, authSessionManager, auraApiService,
@@ -40,6 +41,7 @@ class AuraAppContainer(context: Context) {
                     while (authSessionManager.isCurrent(owner)) {
                         enrichmentSettings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { database.userSettingsDao().getSettings() }
                         isrcEnrichmentCoordinator.pass(owner)
+                        if (isrcEnrichmentCoordinator.progress.value?.phase == "completed") localIsrcReviewCoordinator.pass(owner)
                         val localOnly = isrcEnrichmentCoordinator.progress.value?.phase == "running"
                         if (!localOnly) legacy.run(owner, maxTracks = 5)
                         kotlinx.coroutines.delay(if (localOnly) 500 else 60_000)
@@ -63,6 +65,15 @@ class AuraAppContainer(context: Context) {
             spotifyMetadata = { com.aura.music.data.playlist.PlaylistSourceReader(spotifyAuthManager::getValidAccessToken).readTrackMetadata(it) },
             networkAllowed = ::enrichmentNetworkAllowed, onChanged = localLibraryRepository::invalidateSearchIndex,
             cachedInventory = cloudFileRepository::currentCachedCloudFiles)
+    }
+    internal val localIsrcReviewCoordinator by lazy {
+        com.aura.music.data.metadata.LocalIsrcReviewCoordinator(database, authSessionManager, auraApiService,
+            cloudInventory = { cloudFileRepository.getOrFetchCloudFiles().getOrThrow() },
+            networkAllowed = {
+                enrichmentSettings = database.userSettingsDao().getSettings()
+                enrichmentNetworkAllowed()
+            },
+            onChanged = localLibraryRepository::invalidateSearchIndex)
     }
     private val mediaStoreAudioDataSource by lazy { MediaStoreAudioDataSource(appContext) }
 

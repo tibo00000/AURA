@@ -19,6 +19,7 @@ internal data class IsrcEnrichmentProgress(
     val analysed: Int = 0,
     val added: Int = 0,
     val review: Int = 0,
+    val localReview: Boolean = false,
 )
 
 /** Durable ISRC-only pass in the existing transition ledger. No audio or user-intent mutation. */

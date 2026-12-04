@@ -102,6 +102,7 @@ fun SettingsScreen(
     onNavigateToCloudSync: () -> Unit,
     appUpdateManager: com.aura.music.core.AppUpdateManager? = null,
     onOpenWhatsNew: () -> Unit = {},
+    onIsrcReview: () -> Unit = {},
 ) {
     var refreshTick by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -596,6 +597,11 @@ fun SettingsScreen(
                     title = "Bibliothèque locale & Données",
                     icon = Icons.Rounded.Storage
                 ) {
+                    Button(onClick = onIsrcReview, modifier = Modifier.fillMaxWidth()) {
+                        Text("Identifier les morceaux sans ISRC")
+                    }
+                    Text("Vérifiez les correspondances restantes. Vos choix sont mémorisés.",
+                        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)

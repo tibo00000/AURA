@@ -71,3 +71,17 @@ historique, reprend après interruption, respecte les réglages réseau et affic
 analysés/ISRC ajoutés sans bloquer la lecture. Le ticket #6 doit reprendre le
 contrat et cette expérience selon les infrastructures Tauri existantes, sans
 importer les tables Room ou imposer le calendrier Android. T reste non commencé.
+
+## Complément : pistes sans référence catalogue
+
+L'utilisateur autorise le rapprochement automatique strict puis une revue
+persistante des cas restants. Critères communs dans le contrat ISRC : titre
+complet/qualificatifs, artiste complet, album connu, durée proche, candidat
+unique non tronqué et détail exact confirmé. Pas de certification audio.
+Le choix manuel d'un enregistrement ou « Laisser sans ISRC » conserve toutes
+les autres informations et évite les nouvelles propositions automatiques.
+Android inventorie une seule fois après L5 ; les décisions locales ne sont pas
+une nouvelle API cloud. Tauri devra définir son équivalent pour les cibles
+en ligne selon ses infrastructures ; aucun scanner local n'est exigé.
+Ce complément est préparé localement, pas encore publié. Ticket #6 indépendant,
+non commencé et non bloquant ; aucun fichier Rust/TypeScript modifié.

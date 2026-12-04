@@ -13,12 +13,17 @@ import com.aura.music.data.metadata.IsrcEnrichmentProgress
 
 /** Status stays outside navigation/content and never prevents playback or library use. */
 @Composable
-internal fun LibraryEnrichmentBanner(progress: IsrcEnrichmentProgress?, onSettings: () -> Unit) {
+internal fun LibraryEnrichmentBanner(progress: IsrcEnrichmentProgress?, onReview: () -> Unit = {}, onSettings: () -> Unit) {
     if (progress == null || progress.total == 0 && progress.phase == "completed") return
-    var dismissed by rememberSaveable(progress.owner.userId, progress.owner.epoch) { mutableStateOf(false) }
+    var dismissed by rememberSaveable(progress.owner.userId, progress.owner.epoch, progress.localReview) { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf(false) }
     if (dismissed && progress.phase == "completed") return
-    val title = when (progress.phase) {
+    val title = if (progress.localReview) when (progress.phase) {
+        "completed" -> if (progress.review > 0) "Des morceaux restent à identifier" else "Identification terminée"
+        "waiting_network" -> "Identification en attente de connexion"
+        "waiting_provider" -> "Identification temporairement interrompue"
+        else -> "Identification des morceaux sans ISRC"
+    } else when (progress.phase) {
         "preparing" -> "Préparation de votre bibliothèque"
         "completed" -> "Informations musicales actualisées"
         "waiting_network" -> "Actualisation en attente de connexion"
@@ -48,6 +53,7 @@ internal fun LibraryEnrichmentBanner(progress: IsrcEnrichmentProgress?, onSettin
                 else -> "Le traitement avance par petits lots et reprend après interruption. Vous pouvez continuer à écouter."
             }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (progress.localReview && progress.review > 0) TextButton(onClick = onReview) { Text("Vérifier (${progress.review})") }
                 TextButton(onClick = { details = !details }) { Text(if (details) "Réduire" else "Détails") }
                 if (progress.phase == "waiting_network") TextButton(onClick = onSettings) { Text("Paramètres") }
                 if (progress.phase == "completed") TextButton(onClick = { dismissed = true }) { Text("Fermer") }

@@ -62,7 +62,11 @@ data class MetadataTransitionStateEntity(
 
 @Dao
 interface MetadataTransitionDao {
-    @Query("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status!='pending' THEN 1 ELSE 0 END),0) AS analysed, COALESCE(SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END),0) AS added, COALESCE(SUM(CASE WHEN status='needs_review' THEN 1 ELSE 0 END),0) AS review FROM metadata_transition_state WHERE user_id=:userId AND version=:version")
+    @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version AND track_id=:trackId")
+    suspend fun state(userId: String, version: Int, trackId: String): MetadataTransitionStateEntity?
+    @Query("SELECT tracks.* FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('needs_review','skipped_changed') AND tracks.isrc IS NULL ORDER BY tracks.title,tracks.id LIMIT :limit")
+    suspend fun reviewTracks(userId: String, version: Int, limit: Int): List<TrackEntity>
+    @Query("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status!='pending' THEN 1 ELSE 0 END),0) AS analysed, COALESCE(SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END),0) AS added, COALESCE(SUM(CASE WHEN status IN ('needs_review','skipped_changed') AND EXISTS (SELECT 1 FROM tracks WHERE tracks.id=track_id AND tracks.isrc IS NULL) THEN 1 ELSE 0 END),0) AS review FROM metadata_transition_state WHERE user_id=:userId AND version=:version")
     suspend fun progress(userId: String, version: Int): MetadataTransitionCounts
     @Query("INSERT OR IGNORE INTO metadata_transition_state(user_id,track_id,version,status,attempts) SELECT :userId,id,:version,'pending',0 FROM tracks WHERE isrc IS NULL")
     suspend fun seedMissingIsrc(userId: String, version: Int)
