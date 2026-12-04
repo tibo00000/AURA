@@ -745,6 +745,8 @@ terminé du harnais conservés. Aucune autre action serveur ou migration requise
 
 ## Journal des changements
 
+- 2026-12-04T23:36:31+01:00 | decision, docs | REL-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md` (contrat inchangé), BUILD.md | Sur demande explicite, main intègre par avance rapide les huit commits ISRC jusqu'à efbf5ece ; arbre identique à la 0.10.0 vérifiée, push origin/main autorisé, checkout Tauri préservé et aucune nouvelle action serveur nécessaire.
+
 - 2026-12-04T14:50:00+01:00 | release, docs | REL-ISRC-LOCAL, [RELEASE v0.10.0] | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Après autorisation, backend et OTA/code16 publiés, signature et SHA public identiques au candidat ; aucune migration ni installation native.
 
 - 2026-12-04T14:34:58+01:00 | code, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Rattrapage strict unique et revue native vérifiés localement (603 backend, 322 Android + benchmark, 32 shared/32 JVM), sans migration, packaging, version ou publication.
