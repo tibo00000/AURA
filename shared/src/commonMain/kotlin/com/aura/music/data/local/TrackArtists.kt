@@ -62,6 +62,14 @@ data class MetadataTransitionStateEntity(
 
 @Dao
 interface MetadataTransitionDao {
+    @Query("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status!='pending' THEN 1 ELSE 0 END),0) AS analysed, COALESCE(SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END),0) AS added, COALESCE(SUM(CASE WHEN status='needs_review' THEN 1 ELSE 0 END),0) AS review FROM metadata_transition_state WHERE user_id=:userId AND version=:version")
+    suspend fun progress(userId: String, version: Int): MetadataTransitionCounts
+    @Query("INSERT OR IGNORE INTO metadata_transition_state(user_id,track_id,version,status,attempts) SELECT :userId,id,:version,'pending',0 FROM tracks WHERE isrc IS NULL")
+    suspend fun seedMissingIsrc(userId: String, version: Int)
+    @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version AND status='pending' ORDER BY track_id LIMIT :limit")
+    suspend fun pendingBatch(userId: String, version: Int, limit: Int): List<MetadataTransitionStateEntity>
+    @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version")
+    suspend fun states(userId: String, version: Int): List<MetadataTransitionStateEntity>
     @Query("SELECT COUNT(*) FROM metadata_transition_runs WHERE user_id=:userId AND version=:version")
     suspend fun hasRun(userId: String, version: Int): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -73,6 +81,8 @@ interface MetadataTransitionDao {
     @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version AND status='pending'")
     suspend fun pending(userId: String, version: Int): List<MetadataTransitionStateEntity>
 }
+
+data class MetadataTransitionCounts(val total: Int, val analysed: Int, val added: Int, val review: Int)
 
 @Entity(tableName = "metadata_transition_runs", primaryKeys = ["user_id", "version"])
 data class MetadataTransitionRunEntity(@ColumnInfo(name = "user_id") val userId: String, val version: Int)

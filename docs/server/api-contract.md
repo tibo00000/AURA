@@ -971,3 +971,16 @@ Contrat complet : `docs/architecture/weekly-discovery.md`.
 Les métadonnées cloud/cache conservent de façon additive `metadata_provenance` et
 `recording_metadata` ; voir `docs/architecture/metadata-conservation.md`. Ces objets
 ne modifient pas les tags physiques et sont ignorables par les anciens clients.
+
+## Résolution ISRC ciblée — L5
+
+POST /me/metadata/resolve accepte isrc_only: boolean facultatif, false par défaut.
+L’authentification existante reste requise. Avec true : code cible déjà connu
+renvoyé sans appel catalogue ; sinon référence Deezer exacte, détail via le
+client/cache existant et vérification de l’ID retourné. Une référence inconnue
+ou Spotify côté serveur ne déclenche pas de recherche par titre ; le client
+Spotify peut lire sa référence exacte via sa session fournisseur existante.
+Un code absent/invalide donne unidentified, une référence contradictoire
+needs_review. La version serveur reste 1 et les autres métadonnées ne sont
+pas enrichies par ce mode. Les requêtes héritées gardent leur fonctionnement.
+Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.

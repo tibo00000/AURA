@@ -12,6 +12,7 @@ data class MetadataResolveRequestDto(
     @SerialName("duration_ms") val durationMs: Long? = null,
     val artists: List<ArtistCreditDto> = emptyList(),
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("isrc_only") val isrcOnly: Boolean = false,
 )
 
 @Serializable

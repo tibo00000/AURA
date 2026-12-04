@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-Statut : L1/L2/L3 validés ; L4 implémenté et vérifié localement ; L5 non commencé, Tauri indépendant. Résultats : BUILD.md.
+Statut : L1–L5 et correctif L4.1 livrés pour backend/Android dans la publication 0.9.0 du 4 décembre 2026 ; Tauri indépendant et non commencé. Résultats : BUILD.md.
 
 ## Identité et format
 
@@ -94,8 +94,9 @@ restent prioritaires. `isrc_conflicts` dans le bilan liste les cibles dont le
 code valide contredit un code conservé. Aucun ISRC d'occurrence n'est transféré
 à l'intention d'acquisition d'un autre Track utilisé pour l'audio.
 
-La migration reste locale tant qu'aucune autorisation nominative d'application
-à un environnement distant n'a été donnée.
+La migration a été autorisée nominativement et appliquée à AURA production le
+4 décembre 2026, sous la version Supabase 20261204122547 ; les contrôles de
+nullabilité, index non unique, format, RLS et privilèges sont concluants.
 
 Tauri est suivi séparément dans [le ticket de parité](../planning/isrc-tauri-parity.md),
 sans dépendance bloquante. JVM historique bénéficie du stockage partagé et garde
@@ -124,9 +125,9 @@ permanente n’est déclarée pour Tauri.
 
 | Plateforme | Contrat ISRC | Flux et identité musicale |
 |---|---|---|
-| Backend | L1/L2 implémentés et vérifiés localement | Activation distante distincte ; comparaisons L4 implémentées localement ; enrichissement L5 non commencé |
-| Android/shared | Stockage et transport L1 vérifiés | Capture/sync L3 implémentés localement, validation suivie dans BUILD ; comparaisons L4 |
-| JVM historique | Stockage partagé et transport L1 vérifiés | Mappers conservateurs et comparaisons pertinentes L4 implémentés localement |
+| Backend | Migration ISRC appliquée et backend 0.9.0 actif | L1/L2/L4 et résolution ciblée L5 livrés en production |
+| Android/shared | Room v11 et contrats facultatifs vérifiés | L3/L4/L4.1/L5 publiés en OTA 0.9.0/code15 ; activation locale à l’installation |
+| JVM historique | Stockage partagé et transport L1 vérifiés | Sources L4 et publication asynchrone L4.1 vérifiées ; aucun binaire JVM publié dans la livraison 0.9.0 |
 | Desktop Tauri | Contrat facultatif commun, ticket #6 | Développement indépendant ; aucune dépendance inverse du backend/Android |
 
 ## Capture et synchronisation — L3
@@ -170,7 +171,7 @@ La [politique musicale commune](musical-comparison-policy.md) fixe les preuves,
 contradictions, replis et frontières avec les ressources. Son [inventaire des
 76 familles](../planning/isrc-comparison-inventory.md) trace chaque parcours.
 Le schéma Track et les migrations L1/L2 restent inchangés en L4.
-La matrice ci-dessus suit la livraison locale ; elle ne signifie pas activation distante.
+La matrice ci-dessus distingue la publication backend/Android des sources JVM et de la parité Tauri.
 
 ## Correctif d'intégration L4.1
 
@@ -185,5 +186,33 @@ La [politique musicale](musical-comparison-policy.md) et
 l'[architecture du lecteur](../android/player/architecture.md) décrivent
 l'admission interne, le cycle de vie et l'isolation des index. L4.1 corrige Android
 et la publication de la recherche JVM. La parité Tauri #6 reste non commencée,
-indépendante et ouverte. L4 attend sa validation fonctionnelle définitive et L5
-reste non commencé, même après réussite des vérifications locales.
+indépendante et ouverte. La réserve de livraison L4.1 a été suivie de l’autorisation
+L5 et de publication du 4 décembre 2026 ; les résultats figurent dans BUILD.md.
+
+## Enrichissement progressif — L5
+
+L5 est autorisé le 4 décembre 2026 après L4.1. Le passage ISRC utilise les tables
+metadata_transition_state/runs existantes avec une version locale dédiée (2),
+sans avancer la transition serveur de métadonnées (1) ni modifier les schémas.
+Seuls les Track sans ISRC sont inventoriés sur IO ; traitements bornés par lots,
+états durables et trois tentatives au plus après échec transitoire.
+Les codes déjà présents dans l’inventaire cloud autorisé sont réutilisés par
+référence exacte ; sinon seuls les identifiants fournisseur exacts autorisent
+une recherche d’ISRC. Aucun code n’est déduit du titre ou du fichier audio.
+Une référence inconnue ou un fournisseur sans code reste inconnu sans boucle.
+Le mode facultatif isrc_only de la résolution existante évite les recherches
+approximatives et réutilise le client/cache catalogue existant.
+Les réponses sans ce champ restent acceptées par les anciens contrats.
+
+L’exécution différée respecte la connectivité et les réglages de recherche
+en ligne, avec pause réseau/fournisseur et reprise au prochain passage/ouverture.
+Une session obsolète ne peut écrire ou publier sa progression. Les écritures
+conservent toute valeur connue et toute modification concurrente ; aucun favori,
+audio, édition ou occurrence n’est modifié. Une copie de code depuis un autre
+Track audio lié demeure interdite. La synchronisation cloud est confirmée avant
+la mise en cache locale des métadonnées reçues, dans le flux existant.
+
+Le suivi Android affiche la préparation puis les morceaux analysés et les codes
+ajoutés, avec attente réseau et résultat final, sans bloquer la lecture.
+Les compteurs portent sur l’analyse, sans promettre un code pour chaque morceau.
+La parité de ce suivi/reprise est ajoutée au ticket Tauri #6, indépendant.

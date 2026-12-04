@@ -415,3 +415,23 @@ Room ni de contrat backend n'est nécessaire.
 - **Règle Anti-Écrasement lors des Scans** : Lors de l'exécution de `refreshLocalMediaIndex()`, si une piste locale existe déjà dans Room (`existingTrack != null`), les métadonnées personnalisées par l'utilisateur (titre, nom d'artiste, titre d'album, pochette, relations) ont la priorité absolue et ne sont jamais écrasées par les anciennes métadonnées brutes de `MediaStore`.
 - **Accès au Stockage Android 11+** : L'accès direct en écriture aux fichiers audio physiques nécessite la permission `MANAGE_EXTERNAL_STORAGE` gérée via `StoragePermissionHelper`.
 
+## Rattrapage ISRC borné — L5
+
+Exception ciblée à l’enrichissement des seules entités visibles : le rattrapage
+ISRC différé de la bibliothèque, autorisé et suivi dans l’interface, utilise les
+tables de transition existantes (version locale 2, version serveur 1 inchangée).
+Après 30 secondes, chaque passage traite au plus 100 états, avec au plus dix
+résolutions distantes ISRC et cinq éléments de la transition historique, puis
+attend une minute ; les lots réutilisant uniquement des données disponibles
+peuvent avancer après 500 ms. L’inventaire cloud partage le cache existant.
+Les métadonnées et états d’un lot sont persistés en une transaction immédiate,
+avec un seul signal d’invalidation, sans écriture audio/favori/occurrence.
+La politique online_search_enabled/online_search_network_policy est vérifiée
+avant les accès ; les codes du cache restent utilisables hors ligne.
+Trois tentatives au plus par titre après erreur fournisseur ; les cas sans
+référence exacte ou sans code sont terminaux pour ce passage, sans boucle.
+La reprise s’appuie sur les états durables et intervient au prochain passage
+ou à la réouverture de l’app. Changement de compte : annulation et progression
+filtrée par époque de session ; aucun ISRC connu/modification concurrente écrasé.
+Les morceaux analysés et codes ajoutés restent distincts : l’absence de code
+ne constitue pas un échec d’installation et n’empêche jamais l’écoute.

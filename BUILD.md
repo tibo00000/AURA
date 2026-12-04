@@ -27,6 +27,7 @@ Chaque item suit cette structure :
 | INF-ISRC-L3-VERIFY | android, tests | Diagnostiquer le benchmark 50k et rendre les deux vérifications obligatoires | completed | AND-ISRC-L3 | `docs/android/local-test-verification.md` | Main 3415 ms en suite ; médianes JVM neuves main/L3 1082/1081 ms ; seuils/moteur inchangés, deux tâches obligatoires |
 | DOM-ISRC-L4 | backend, shared, android, JVM | Centraliser et appliquer les comparaisons musicales ISRC | completed | AND-ISRC-L3 | `docs/architecture/musical-comparison-policy.md`, `docs/planning/isrc-comparison-inventory.md`, `docs/architecture/isrc-track-contract.md` | Base 93ccb519 ; 594 backend Linux, 592 Windows +2 couverts Linux, 30 shared, 15 JVM, 278 Android + benchmark 1961 ms ; L5 non commencé, Tauri #6 indépendant |
 | AND-ISRC-L41 | android, shared, JVM | Corriger admission et cycle de vie A→B, déporter les index UI | completed | DOM-ISRC-L4 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | 292 Android + benchmark 1147/14/6 ms, 32 shared, 32 JVM réussis ; 13 tests d’intégration ; validation fonctionnelle utilisateur attendue, L5 exclu ; parité #6 non commencée |
+| AND-ISRC-L5 | android, backend, shared | Enrichissement ISRC limité, reprenable et suivi non bloquant | completed | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | 602 backend Linux, 304 Android + benchmark 1145/18/7 ms, 32 shared/32 JVM ; migration nominative appliquée ; backend et OTA 0.9.0 publiés ; Tauri préservé |
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
 
 Contraintes :
@@ -415,6 +416,73 @@ Resultat attendu :
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
+### 🚀 [RELEASE v0.9.0] - 2026-12-04 (versionCode: 15)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les rapprochements entre catalogues reconnaissent mieux les enregistrements, tout en conservant vos éditions, favoris et playlists.
+- Un morceau peut utiliser une copie audio équivalente tout en gardant son titre, sa pochette et son album.
+- Les informations musicales manquantes sont complétées progressivement, avec un suivi visible et une reprise après interruption.
+- Le mix de découverte reconnaît mieux les enregistrements déjà connus et les versions différentes.
+- Les rapprochements de la recherche et de la bibliothèque sont préparés en arrière-plan.
+
+## Livraison ISRC L5 et publication 0.9.0
+
+Autorisation utilisateur de terminer L5 et l’activation, puis choix explicite de publier en OTA à la place du transfert USB.
+Migration nominative confirmée par « Oui, appliquer à AURA production ». Aucun push ou merge, aucune installation native automatique.
+
+### Vérifications finales
+
+| Périmètre | Résultat |
+|---|---|
+| Backend ciblé Windows | 40 réussis |
+| Backend complet Linux, image locale existante hors réseau | 602 réussis, zéro ignoré/échec |
+| Android complet, dernier passage après couverture des alias | 304 réussis, zéro ignoré/échec |
+| Benchmark dédié obligatoire | 1 réussi ; index 50k 1145 ms (<3000), recherches 18/7 ms (<250) |
+| shared / Desktop JVM complets | 32 / 32 réussis, zéro ignoré/échec |
+| UI native Compose | Préparation/progression, attente, détails, fermeture et changement de compte ; captures 360dp inspectées, contraste corrigé |
+| APK de production | Signature historique, package/version, URL API et clé client publiable, SHA local/distant/public vérifiés |
+
+Dix tests d’enrichissement couvrent cache hors ligne, références exactes/alias, conflits, absence de transfert depuis un autre audio, reprise durable, plafonds réseau/tentatives, changement de compte et modification concurrente ; deux tests UI couvrent progression, contrôles et lecture non bloquée.
+L5 réutilise metadata_transition_state/runs version locale 2, sans migration Room supplémentaire ni avance de la transition serveur 1.
+Lots de 100 états, dix résolutions ISRC maximum par passage ; codes du cache réutilisés sans réseau, y compris les alias techniques ; cinq éléments maximum de l’ancienne transition par passage réseau.
+Reprise après 60 secondes pour les passages distants, 500 ms pour les lots locaux, selon les réglages réseau ; états durables et trois essais par titre après erreur fournisseur.
+Les changements et états d’un lot sont regroupés dans une transaction immédiate, avec invalidation coalescée ; aucune mutation audio/favori/occurrence ou appel réseau de comparateur.
+L’ISRC existant et les changements concurrents restent protégés ; les morceaux sans code restent utilisables. Aucune fusion, Recording, certification audio ou reconstruction globale bloquante au démarrage.
+
+### Historique de vérification
+
+- Sélection Python initiale : fichier de tests inexistant, zéro test ; sélection corrigée vers test_multi_artist_transition.py, 40 réussis.
+- Android ciblé initial : erreur de smart cast intermodule ; première relance arrêtée sur une fixture incomplète et le constructeur avec lambda finale ; compatibilité restaurée, seconde/dernière relance 22+1 réussis (1195/16/6 ms).
+- Après inspection native et regroupement des écritures : suites complètes 32 shared, 32 JVM et 303+1 Android réussies (1141/23/6 ms) ; test supplémentaire d’alias/conflits cache, puis dernier passage 304+1 réussi (1145/18/7 ms).
+- Linux complet : première collecte sans racine du dépôt (trois fixtures/outils manquants) ; première relance 532 réussis/70 échecs de stockage, dus au tmpfs restreint et à la racine du conteneur en lecture seule ; seconde/dernière relance avec stockage jetable réel, sources toujours read-only et réseau coupé, 602 réussis. Aucun seuil/assertion modifié.
+- Build APK initial sur configuration volontairement factice des tests, non publié ; rebuild de publication avec les seules quatre propriétés publiques client de la configuration canonique, sans secret serveur.
+- Contrôle automatique de transfert : archive de vérification trop large refusée ; paquet réduit aux seuls 22 fichiers runtime et manifeste/Dockerfile accepté, 57749 octets, sans documentation/infrastructure/configuration/secret.
+- Précontrôle Compose corrigé pour le service réel aura-api et la variable d’image historique requise ; premier remplacement annulé automatiquement par une comparaison de listes d’environnement dépendant de l’ordre, ancienne image saine confirmée ; contrôle corrigé par comparaison intégrale des clés/valeurs et des montages indépendamment de l’ordre, relance réussie.
+
+Les limites de relance sont conservées ; aucun échec n’est masqué. Logs, XML, captures et reçus : reports/local/isrc-l5.
+Les tests restent sans credentials/volumes de production ; aucun changement de dépendance, moteur de recherche, seuil, D3, statistiques ou favoris.
+
+### Migration appliquée
+
+Projet AURA production : artefact 20261202212729_track_isrc_and_playlist_metadata.sql, SHA-256 d9351a338b615f49de04253a1b5e12c3ef883687dfc1d08c70723a63ff1e5811, enregistré sous 20261204122547/track_isrc_and_playlist_metadata.
+Précondition b6e5b9c5a49704b2ea7e1d6f94b4ca58 confirmée avant application ; isrc nullable, index non unique, format validé, RLS inchangée, refresh refusé à anon et accordé à authenticated, normalisation et conservation en conflit vérifiées.
+Le client REST backend voit la colonne par une requête retournant zéro ligne ; aucune donnée utilisateur de test créée.
+Les advisors Supabase signalent aussi des conditions de privilèges/GraphQL et d’authentification inchangées, hors périmètre ; aucune correction opportuniste (référence : https://supabase.com/docs/guides/database/database-linter).
+
+### Backend et OTA publiés
+
+- Backend : aura-api:isrc-0.9.0-20261204, ID sha256:ab0ee1f5b8a26b8e05db6f08134807927a05ff52670aafbecaca635106ebc2be, dérivé sans installation du runtime sha256:1d297a096643fb99a9bee97d275a4f258986c3977e75e476ac704b4efc772d10.
+- Les 22 empreintes runtime sont vérifiées dans l’image ; code hors périmètre identique à main après normalisation des fins de ligne/BOM ; configuration, commandes, environnement et montages conservés, mono-processus et autres conteneurs inchangés.
+- Préflight sans téléchargement queued/running, arrêt gracieux avant recréation, santé publique 200, fichiers/mix anonymes 401. Staging privé et reçus : /root/aura-isrc-0.9.0-20261204 ; configurations contenant des secrets restent uniquement sur le VPS, mode privé.
+- APK com.aura.music 0.9.0/code15, 94028828 octets, certificat SHA-256 historique 9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307.
+- APK public immuable /app/updates/aura-0.9.0.apk ; SHA-256 fdd143f00d82dff49460d6c5212e9c2d4e37c3b4c73a8039a196653f2398ddb9. Copie distante puis descripteur remplacés atomiquement, ancien APK/descripteur conservés, min_supported_version=2 inchangé.
+- Publication 2026-12-04T12:34:40Z ; descripteur public et retéléchargement intégral vérifiés, empreintes égales au candidat signé, santé et contrôles privés concluants.
+
+**Actions requises :** côté utilisateur, Paramètres → Vérifier les mises à jour puis confirmer l’installation Android ; ouvrir AURA connecté selon les réglages réseau pour le rattrapage différé (30 secondes après lancement), sans attendre son achèvement pour écouter.
+Aucune autre action serveur ou migration requise pour cette livraison ; essais d’écoute/seek/Bluetooth, remplacements A/B, restauration et fluidité 50k sur téléphone restent à effectuer après installation.
+Main et checkout Tauri préservés ; #5 reste ouvert jusqu’à la parité #6, Tauri non commencé et non bloquant, aucun binaire JVM/Tauri publié.
+
 ## Vérification locale L4.1 — 4 décembre 2026
 
 Base : c2f0a55f, conservé ; nouveau commit local autorisé après succès des contrôles.
@@ -498,6 +566,11 @@ Essais ultérieurs sur téléphone : écoute/seek/écran verrouillé/Bluetooth a
 Actions requises pour activation L4.1 : compilation/installation des clients concernés après autorisation séparée ; aucune nouvelle migration ou activation backend L4.1, prérequis distant L2 existant indépendant.
 
 ## Journal des changements
+
+- 2026-12-04T13:38:14+01:00 | code, api, docs | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Enrichissement limité et durable, références exactes/cache, suivi natif non bloquant, 602 backend/304 Android+benchmark/32 shared/32 JVM concluants.
+- 2026-12-04T13:38:13+01:00 | schema, decision | AND-ISRC-L5 | `docs/server/database-postgres.md` | Migration ISRC nominativement autorisée et appliquée à AURA production sous 20261204122547, schéma/permissions et canal REST vérifiés.
+- 2026-12-04T13:38:12+01:00 | release, docs | AND-ISRC-L5, [RELEASE v0.9.0] | `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Backend et Android 0.9.0/code15 publiés, SHA public/certificat historique vérifiés, installation native laissée à l’utilisateur et parité Tauri indépendante.
+
 
 - 2026-12-04T12:29:07+01:00 | code, docs | AND-ISRC-L41 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | Admission A→B et cycle de vie corrigés, index d’écrans construits hors UI, cible et droits préservés.
 - 2026-12-04T12:29:06+01:00 | docs | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-comparison-inventory.md` | Vérification locale L4.1 concluante (292 Android + benchmark obligatoire, 32 shared, 32 JVM), résultats et échecs détaillés ci-dessus.

@@ -370,3 +370,16 @@ sans interférence. Aucune suppression de marqueur existant n'est prévue.
 `20261119161443_multi_artist_credits_and_existing_copy_reuse.sql` ajoute `tracks.artists` JSONB (tableau) et reprend le principal connu. Elle remplace la RPC d'actualisation en conservant signature, RLS, auth.uid() et droits. Les nouvelles métadonnées restent aussi dans `playlist_items.source_metadata` et les intentions persistantes existantes. Les crédits de fichiers privés restent dans leurs métadonnées personnelles, sans réécriture du catalogue public depuis les fichiers utilisateur.
 
 Migration complémentaire `20261119171920_playlist_legacy_audio_identity_reuse.sql` : accepte les identifiants audio historiques `track_…` lors de la réutilisation explicite ; précondition sur l’empreinte de la fonction, propriété, RLS et exclusions conservées. Appliquée avec autorisation générale explicite (historique distant `20261119172246`).
+
+## Application ISRC en production — 4 décembre 2026
+
+Après accord nominatif « Oui, appliquer à AURA production », le fichier
+20261202212729_track_isrc_and_playlist_metadata.sql (SHA-256
+d9351a338b615f49de04253a1b5e12c3ef883687dfc1d08c70723a63ff1e5811)
+est appliqué au projet AURA sous 20261204122547/track_isrc_and_playlist_metadata.
+Précondition de fonction b6e5b9c5a49704b2ea7e1d6f94b4ca58 confirmée avant écriture.
+Contrôles : tracks.isrc nullable, idx_tracks_isrc non unique, contrainte de format
+validée, RLS tracks/playlist_items conservée, refresh inaccessible à anon et
+autorisé à authenticated. Normalisation et conservation en conflit vérifiées
+sans écriture de données utilisateur ; le canal REST backend voit la colonne.
+Aucun enrichissement global SQL, aucune fusion, suppression ou migration L5.

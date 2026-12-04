@@ -126,11 +126,12 @@ Les clients sans known_tracks et l’historique sans code gardent les replis
 historiques ; aucun GET d’enrichissement n’est ajouté. Les mix prêts persistés
 restent conservés jusqu’à leur renouvellement.
 
-## Prérequis L5
+## Livraison L5 et activation
 
-Valider la livraison L4 avant toute mise en œuvre. Définir seulement les budgets,
-la reprise/idempotence, le déclenchement et l’observation de l’enrichissement
-progressif sur les infrastructures existantes. Aucun backfill, changement de
-version de transition ou rescan ne fait partie de L4. L’activation exige un
-redéploiement backend et une mise à jour des clients concernés, chacun autorisé
-séparément ; la migration additive L2 reste un prérequis distant indépendant.
+L5 est autorisé et livré le 4 décembre 2026 : états durables existants, lots
+limités, priorité aux codes disponibles et références exactes, suivi non bloquant,
+reprise et plafonnement des tentatives. Aucun rescannage audio ni version globale
+de transition avancée. Backend ISRC actif, migration L2 préparée appliquée après
+autorisation nominative, client Android 0.9.0/code15 publié en OTA.
+Les essais d’écoute sur téléphone restent à effectuer après installation par
+l’utilisateur ; Tauri #6 reste indépendant, non commencé et non bloquant.

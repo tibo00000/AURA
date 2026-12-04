@@ -28,16 +28,42 @@ class AuraAppContainer(context: Context) {
         applicationScope.launch {
             kotlinx.coroutines.delay(30_000)
             authSessionManager.sessionScope.collectLatest { owner ->
-                if (owner != null) com.aura.music.data.metadata.MetadataTransitionCoordinator(
-                    database, authSessionManager, auraApiService,
-                    com.aura.music.data.playlist.PlaylistSourceReader(spotifyAuthManager::getValidAccessToken),
-                    localLibraryRepository::invalidateSearchIndex,
-                ).run(owner)
+                isrcEnrichmentCoordinator.clear()
+                if (owner != null) {
+                    val legacy = com.aura.music.data.metadata.MetadataTransitionCoordinator(
+                        database, authSessionManager, auraApiService,
+                        com.aura.music.data.playlist.PlaylistSourceReader(spotifyAuthManager::getValidAccessToken),
+                        onChanged = localLibraryRepository::invalidateSearchIndex,
+                        networkAllowed = ::enrichmentNetworkAllowed,
+                        cloudInventory = { cloudFileRepository.getOrFetchCloudFiles().getOrThrow() },
+                    )
+                    while (authSessionManager.isCurrent(owner)) {
+                        enrichmentSettings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { database.userSettingsDao().getSettings() }
+                        isrcEnrichmentCoordinator.pass(owner)
+                        val localOnly = isrcEnrichmentCoordinator.progress.value?.phase == "running"
+                        if (!localOnly) legacy.run(owner, maxTracks = 5)
+                        kotlinx.coroutines.delay(if (localOnly) 500 else 60_000)
+                    }
+                }
             }
         }
     }
 
     private val database by lazy { AuraDatabase.getInstance(appContext) }
+    private fun enrichmentNetworkAllowed(): Boolean = com.aura.music.data.network.NetworkPolicyChecker.isAllowed(
+        onlineSearchEnabled = enrichmentSettings?.onlineSearchEnabled ?: false,
+        policy = enrichmentSettings?.onlineSearchNetworkPolicy ?: "wifi_only", context = appContext)
+    @Volatile private var enrichmentSettings: com.aura.music.data.local.UserSettingsEntity? = null
+    internal val isrcEnrichmentCoordinator by lazy {
+        com.aura.music.data.metadata.IsrcEnrichmentCoordinator(database, authSessionManager, auraApiService,
+            cloudInventory = {
+                enrichmentSettings = database.userSettingsDao().getSettings()
+                cloudFileRepository.getOrFetchCloudFiles().getOrThrow()
+            },
+            spotifyMetadata = { com.aura.music.data.playlist.PlaylistSourceReader(spotifyAuthManager::getValidAccessToken).readTrackMetadata(it) },
+            networkAllowed = ::enrichmentNetworkAllowed, onChanged = localLibraryRepository::invalidateSearchIndex,
+            cachedInventory = cloudFileRepository::currentCachedCloudFiles)
+    }
     private val mediaStoreAudioDataSource by lazy { MediaStoreAudioDataSource(appContext) }
 
     val authSessionManager by lazy {

@@ -10,6 +10,27 @@ from app.domain.musical_identity import compare_musical_identity, MusicalCompari
 VERSION = 1
 
 
+async def resolve_target_isrc(client, track_id, metadata):
+    """Bounded ISRC backfill: known value or exact catalogue reference, never a text guess."""
+    known = target_isrc(metadata)
+    if known:
+        return {'status': 'resolved', 'version': VERSION, 'isrc': known}
+    try:
+        ref = parse_aura_id(track_id, expected_kind='track')
+    except ValueError:
+        ref = None
+    if ref is None or ref.provider_name != 'deezer':
+        return {'status': 'unidentified', 'version': VERSION}
+    try:
+        candidate = await client.get_track(ref.provider_id)
+    except DeezerNotFound:
+        return {'status': 'unidentified', 'version': VERSION}
+    if str(candidate.get('id')) != str(ref.provider_id):
+        return {'status': 'needs_review', 'version': VERSION, 'reason': 'reference_conflict'}
+    code = deezer_recording_fields(candidate).get('isrc')
+    return {'status': 'resolved' if code else 'unidentified', 'version': VERSION, 'isrc': code}
+
+
 def label(value):
     return ' '.join(''.join(c for c in unicodedata.normalize('NFKD', value or '').casefold()
         if not unicodedata.combining(c)).split())

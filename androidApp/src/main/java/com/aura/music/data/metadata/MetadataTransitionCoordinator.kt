@@ -21,17 +21,23 @@ internal class MetadataTransitionCoordinator(
     private val auth: AuthSessionManager,
     private val api: AuraApiService,
     private val reader: PlaylistSourceReader,
+    private val networkAllowed: () -> Boolean = { true },
+    private val cloudInventory: (suspend () -> List<SyncedFileResponseData>)? = null,
     private val onChanged: () -> Unit,
 ) {
-    suspend fun run(owner: AuthSessionManager.Scope) = withContext(Dispatchers.IO) {
+    private var repairedOwner: AuthSessionManager.Scope? = null
+    suspend fun run(owner: AuthSessionManager.Scope, maxTracks: Int = Int.MAX_VALUE) = withContext(Dispatchers.IO) {
         val version = 1
         val dao = database.metadataTransitionDao()
         fun current() = auth.isCurrent(owner)
         if (!current()) return@withContext
-        val repaired = database.useWriterConnection { writer -> writer.immediateTransaction {
-            repairMissingTrackParents(database, System.currentTimeMillis(), ::current)
-        } }
-        if (repaired.changed && current()) onChanged()
+        if (repairedOwner != owner) {
+            val repaired = database.useWriterConnection { writer -> writer.immediateTransaction {
+                repairMissingTrackParents(database, System.currentTimeMillis(), ::current)
+            } }
+            if (repaired.changed && current()) onChanged()
+            if (current()) repairedOwner = owner
+        }
         if (dao.hasRun(owner.userId, version) == 0) {
             val inventory = database.trackArtistDao().getTracksForTransition()
             database.useWriterConnection { writer -> writer.immediateTransaction {
@@ -42,17 +48,20 @@ internal class MetadataTransitionCoordinator(
         }
         var confirmed = 0
         var dirty = false
-        while (current()) {
-            val pending = dao.pending(owner.userId, version)
+        var handled = 0
+        while (current() && handled < maxTracks && networkAllowed()) {
+            val pending = dao.pendingBatch(owner.userId, version, minOf(25, maxTracks - handled))
             if (pending.isEmpty()) break
             try {
                 val bearer = auth.validSession(scope = owner).bearer
-                val inventory = api.listSyncFiles(bearer)
-                if (!current()) return@withContext
-                val clouds = inventory.data?.items?.takeIf { inventory.error == null && inventory.meta?.partialFailure != true }
-                    ?.associateBy { it.trackId } ?: error("Unconfirmed cloud inventory")
+                val clouds = if (cloudInventory != null) cloudInventory.invoke().associateBy { it.trackId } else {
+                    val inventory = api.listSyncFiles(bearer)
+                    inventory.data?.items?.takeIf { inventory.error == null && inventory.meta?.partialFailure != true }
+                        ?.associateBy { it.trackId } ?: error("Unconfirmed cloud inventory")
+                }
                 for (state in pending) {
-                    if (!current()) return@withContext
+                    if (!current() || !networkAllowed()) return@withContext
+                    handled++
                     val expected = database.trackDao().getRawTrackById(state.trackId) ?: continue
                     try {
                         val cloud = clouds[state.trackId]

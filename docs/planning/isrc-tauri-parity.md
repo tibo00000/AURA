@@ -61,3 +61,13 @@ L'implémentation Kotlin (révision mémoire de source, préférences locales) n
 pas un schéma Rust/TypeScript identique. Le contrat fonctionnel est commun.
 Aucun regroupement visuel par ISRC n'est inclus ; T reste `not_started`, ouvert
 et indépendant. Aucun changement de D3, des favoris ou des statistiques.
+
+## Parité de l’enrichissement L5
+
+Le contrat de résolution existant accepte isrc_only facultatif (défaut false),
+pour réutiliser un code connu ou résoudre une référence Deezer exacte sans
+recherche textuelle. Le rattrapage Android sépare ses états de la transition
+historique, reprend après interruption, respecte les réglages réseau et affiche
+analysés/ISRC ajoutés sans bloquer la lecture. Le ticket #6 doit reprendre le
+contrat et cette expérience selon les infrastructures Tauri existantes, sans
+importer les tables Room ou imposer le calendrier Android. T reste non commencé.
