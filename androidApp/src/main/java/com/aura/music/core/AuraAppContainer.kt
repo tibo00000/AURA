@@ -127,6 +127,25 @@ class AuraAppContainer(context: Context) {
         )
     }
 
+    val musicalPlaybackResources by lazy {
+        com.aura.music.domain.player.MusicalPlaybackResources(
+            context = appContext, owner = { authSessionManager.sessionScope.value },
+            revision = { localLibraryRepository.searchIndexRevision.value },
+            files = cloudFileRepository::currentCachedCloudFiles,
+            localRows = localLibraryRepository::getAllTracks,
+            rememberTargets = localLibraryRepository::rememberPlaybackTargets,
+            changes = kotlinx.coroutines.flow.combine(localLibraryRepository.searchIndexRevision,
+                cloudFileRepository.cachedCloudFiles, authSessionManager.sessionScope) { version, files, owner ->
+                Triple(version, files, owner) as Any
+            },
+            localResourceRevision = { id ->
+                database.trackDao().getMediaLinkByTrackId(id)?.let {
+                    "${it.contentUri}:${it.fileSizeBytes}:${it.dateModifiedEpochMs}:${it.availabilityStatus}"
+                }
+            },
+        )
+    }
+
     val playbackOrchestrator by lazy {
         PlaybackOrchestrator(
             context = appContext,
@@ -135,6 +154,7 @@ class AuraAppContainer(context: Context) {
             repository = localLibraryRepository,
             playbackResolver = trackPlaybackResolver,
             playlistPlaybackProvider = { playlistPlayback },
+            musicalResourcesProvider = { musicalPlaybackResources },
         )
     }
 

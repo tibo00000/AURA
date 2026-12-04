@@ -49,7 +49,11 @@ data class QueuedTrack(
     val playlistCloudAvailable: Boolean? = null,
     val playlistCloudTrackId: String? = null,
     val isrc: String? = null,
-)
+    /** In-memory provenance/version; null for confirmed user/playlist choices. Never persisted as an authorization. */
+    val automaticAudioSourceRevision: String? = null,
+) {
+    val isAutomaticAudioSource: Boolean get() = automaticAudioSourceRevision != null
+}
 
 /**
  * Contexte de lecture actif.

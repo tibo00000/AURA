@@ -25,13 +25,20 @@ internal class ControllerMediaResolver(
         controller: MediaSession.ControllerInfo,
         items: List<MediaItem>,
         queue: QueueState? = null,
+        isCurrent: () -> Boolean = { true },
     ): List<MediaItem> {
         if (!trust.allows(controller)) throw SecurityException("Contrôleur non autorisé")
         val internal = trust.isInternal(controller)
+        if (!isCurrent()) throw kotlinx.coroutines.CancellationException("Source de lecture obsolète")
         return withContext(Dispatchers.IO) {
-            items.map { item ->
+            val admitted = items.map { item ->
+                if (!isCurrent()) throw kotlinx.coroutines.CancellationException("Source de lecture obsolète")
                 if (internal && queue != null) {
-                    queue.preparedOccurrence(item)?.let { return@map checkSource(it.toPlaylistMediaItem(context)) }
+                    queue.preparedOccurrence(item)?.let {
+                        if (it.playlistCloudAvailable == false && it.contentUri == null)
+                            throw SecurityException("Source audio indisponible")
+                        return@map checkSource(it.toPlaylistMediaItem(context))
+                    }
                 }
                 val query = item.requestMetadata.searchQuery
                 val track = if (item.mediaId.isEmpty() && !query.isNullOrBlank()) {
@@ -65,17 +72,20 @@ internal class ControllerMediaResolver(
                         .setMediaMetadata(item.mediaMetadata).build()
                 }
             }
+            if (!isCurrent()) throw kotlinx.coroutines.CancellationException("Source de lecture obsolète")
+            admitted
         }
     }
 
     private fun QueueState.preparedOccurrence(item: MediaItem): QueuedTrack? {
-        val playlist = context?.takeIf { it.type == "playlist" } ?: return null
+        val activeContext = context
         val occurrenceId = item.occurrenceId() ?: return null
-        fun matches(track: QueuedTrack): Boolean = track.playlistCloudAvailable != null &&
-            track.internalId == occurrenceId && track.trackId == item.mediaId
+        fun matches(track: QueuedTrack): Boolean =
+            (track.isAutomaticAudioSource || activeContext?.type == "playlist" && track.playlistCloudAvailable != null) &&
+                track.internalId == occurrenceId && track.trackId == item.mediaId
 
         return currentTrack?.takeIf(::matches) ?: priorityQueue.firstOrNull(::matches)
-            ?: playlist.tracks.firstOrNull(::matches) ?: history.lastOrNull(::matches)
+            ?: activeContext?.tracks?.firstOrNull(::matches) ?: history.lastOrNull(::matches)
     }
 
     private fun checkSource(item: MediaItem): MediaItem {

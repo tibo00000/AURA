@@ -378,10 +378,27 @@ class QueueManager {
         _state.update { it.copy(shuffleEnabled = shuffleEnabled, repeatMode = repeatMode) }
     }
 
+    /** Update sources atomically by occurrence; context ordering, shuffle and IDs are immutable here. */
+    fun updateAudioSources(updates: Map<String, QueuedTrack>, expected: Map<String, QueuedTrack>? = null) {
+        _state.update { state ->
+            fun update(track: QueuedTrack): QueuedTrack {
+                val replacement = updates[track.internalId]?.takeIf {
+                    it.trackId == track.trackId && it.internalId == track.internalId &&
+                        (expected == null || expected[track.internalId] == track)
+                } ?: return track
+                return track.copy(contentUri = replacement.contentUri, playlistCloudAvailable = replacement.playlistCloudAvailable,
+                    playlistCloudTrackId = replacement.playlistCloudTrackId, automaticAudioSourceRevision = replacement.automaticAudioSourceRevision)
+            }
+            state.copy(currentTrack = state.currentTrack?.let(::update),
+                context = state.context?.let { it.copy(tracks = it.tracks.map(::update)) },
+                priorityQueue = state.priorityQueue.map(::update), history = state.history.map(::update))
+        }
+    }
+
     /** Drop the playlist sources confirmed under a previous Aura account. */
     fun invalidatePlaylistCloudSources() {
         _state.update { state ->
-            fun QueuedTrack.needsCloud() = playlistCloudAvailable == true && contentUri == null
+            fun QueuedTrack.needsCloud() = isAutomaticAudioSource || playlistCloudAvailable == true && contentUri == null
             fun QueuedTrack.withoutCloud() = if (playlistCloudAvailable == true) {
                 copy(playlistCloudAvailable = false, playlistCloudTrackId = null)
             } else this

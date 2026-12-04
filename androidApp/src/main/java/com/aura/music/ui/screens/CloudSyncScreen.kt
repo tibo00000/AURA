@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 import com.aura.music.ui.utils.FastTimeFormatter
 
@@ -145,13 +146,9 @@ fun CloudSyncScreen(
         localTracks.filter { !it.contentUri.isNullOrBlank() }
     }
 
-    val localLookupIndex = remember(locallyStoredTracks) {
-        TrackLookupIndex.build(locallyStoredTracks, emptyList(), emptySet())
-    }
+    val localLookupIndex = rememberTrackLookupIndex(allLibraryTracks = locallyStoredTracks)
 
-    val cloudLookupIndex = remember(cloudFiles) {
-        TrackLookupIndex.build(emptyList(), cloudFiles, emptySet())
-    }
+    val cloudLookupIndex = rememberTrackLookupIndex(emptyList(), cloudFiles, emptySet())
 
     val pendingUploadTracks = remember(localTracks, cloudLookupIndex) {
         localTracks.filter { track ->

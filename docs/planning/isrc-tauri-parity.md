@@ -37,3 +37,27 @@ la découverte. Les occurrences source_isrc restent séparées de l'audio choisi
 Les familles C12, U37–U41 et la partie Tauri de C14/A07 sont suivies dans #6 ;
 aucun code Rust/TypeScript n'est inclus dans L4. La matrice canonique ISRC se
 trouve dans `docs/architecture/isrc-track-contract.md`.
+
+## Réserves L4 et adaptations L4.1
+
+La relecture L4 a révélé une admission A→B limitée aux playlists et des
+constructions synchrones/répétées d'index dans les interfaces Android/JVM.
+L'intervention L4.1 corrige ces parcours sans toucher au checkout Tauri.
+La livraison fonctionnelle définitive reste soumise à validation utilisateur.
+
+Le ticket #6 doit reprendre les garanties suivantes dans ses propres mécanismes :
+- Identité/métadonnées/pochette/album/ISRC/favori/historique de la cible A ;
+  ID réel de B pour accès, éviction et opérations physiques.
+- Provenance interne, occurrence stable et session toujours contrôlées ;
+  équivalence musicale sans autorisation implicite de ressource.
+- Remplacement explicite de A prioritaire, sans modifier l'ISRC cible ;
+  remplacement/inaccessibilité de B et changement de compte invalidant la liaison.
+- Restauration depuis les cibles, puis nouvelle résolution des droits et ressources.
+- Index multivalués partagés par leur vue, calculés hors UI ; pas de construction
+  par ligne/recomposition, ni de publication d'un résultat obsolète/d'un autre compte.
+- Tests d'intégration cible/ressource et mesures à grande bibliothèque propres au client.
+
+L'implémentation Kotlin (révision mémoire de source, préférences locales) n'impose
+pas un schéma Rust/TypeScript identique. Le contrat fonctionnel est commun.
+Aucun regroupement visuel par ISRC n'est inclus ; T reste `not_started`, ouvert
+et indépendant. Aucun changement de D3, des favoris ou des statistiques.

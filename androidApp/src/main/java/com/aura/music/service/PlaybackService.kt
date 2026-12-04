@@ -101,7 +101,7 @@ class PlaybackService : MediaLibraryService() {
             auth.sessionScope.collect { active ->
                 if (active != owner) {
                     owner = active
-                    queue.invalidatePlaylistCloudSources()
+                    com.aura.music.domain.player.invalidatePreparedAccountSources(queue, exoPlayer)
                 }
                 privatePlayback.onScopeChanged(active)
             }
@@ -332,10 +332,14 @@ class PlaybackService : MediaLibraryService() {
                     isCurrent = { container.authSessionManager.sessionScope.value == owner },
                 )?.let { return it }
             }
+            val queueSnapshot = queueManager.state.value
             val admittedItems = ControllerMediaResolver(this@PlaybackService, controllerTrust,
                 com.aura.music.core.PrivateStreamPolicy(java.net.URI(com.aura.music.data.network.BuildConfig.API_BASE_URL)),
                 repository::getTrackById, { repository.searchLocalTracks(it, limit = 20) }
-            ).resolve(controller, mediaItems, queueManager.state.value)
+            ).resolve(controller, mediaItems, queueSnapshot) {
+                container.authSessionManager.sessionScope.value == owner &&
+                    queueManager.state.value == queueSnapshot
+            }
             if (container.authSessionManager.sessionScope.value != owner) {
                 throw CancellationException("La session de lecture a changé.")
             }

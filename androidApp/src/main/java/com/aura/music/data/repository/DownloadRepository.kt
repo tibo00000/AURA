@@ -55,6 +55,8 @@ data class DownloadResolutionAlert(
     val singleTitle: String? = null
 )
 
+data class ScopedAudioReplacement(val trackId: String, val owner: AuthSessionManager.Scope?)
+
 internal enum class AudioVersionRefresh { APPLIED, ALREADY_APPLIED, FAILED }
 
 /**
@@ -82,6 +84,8 @@ class DownloadRepository(
 
     private val _audioVersionReassignedFlow = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val audioVersionReassignedFlow = _audioVersionReassignedFlow.asSharedFlow()
+    private val _scopedAudioVersionReassignedFlow = MutableSharedFlow<ScopedAudioReplacement>(extraBufferCapacity = 64)
+    val scopedAudioVersionReassignedFlow = _scopedAudioVersionReassignedFlow.asSharedFlow()
 
     private val _audioVersionRefreshFailedFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val audioVersionRefreshFailedFlow = _audioVersionRefreshFailedFlow.asSharedFlow()
@@ -499,6 +503,7 @@ class DownloadRepository(
         userToken: String? = null
     ) = withContext(Dispatchers.IO) {
         try {
+            val eventOwner = if (invalidateStreamingCache) authSessionManagerProvider().sessionScope.value else null
             if (!isScopeValid()) return@withContext
             if (invalidateStreamingCache && replacementJobId != null && userToken != null) {
                 when (refreshReassignedAudio(replacementJobId, trackId, userToken, replacementRevision.orEmpty(), isScopeValid)) {
@@ -546,6 +551,8 @@ class DownloadRepository(
                 _downloadSuccessFlow.tryEmit(trackId)
             }
             if (invalidateStreamingCache) {
+                if (authSessionManagerProvider().sessionScope.value != eventOwner) return@withContext
+                _scopedAudioVersionReassignedFlow.tryEmit(ScopedAudioReplacement(trackId, eventOwner))
                 _audioVersionReassignedFlow.tryEmit(trackId)
             }
         } catch (e: Exception) {

@@ -164,3 +164,52 @@ ne peut réouvrir une admission déjà échouée ; aucun contournement de l'auth
 - `android/app/src/main/java/com/aura/music/data/player/QueueManager.kt` : gere `playback context`, `priority queue` et `history` en memoire
 - `android/app/src/main/java/com/aura/music/data/player/PlaybackStateStore.kt` : persiste le snapshot de reprise via `PlaybackSnapshotDao`
 - `android/app/src/main/java/com/aura/music/ui/player/PlayerViewModel.kt` : transforme l'etat metier en etat ecran, met a jour la progression periodiquement
+
+## Ressources équivalentes et cycle de vie — L4.1
+
+`MusicalPlaybackResources` prépare les occurrences depuis les inventaires locaux
+et cloud du compte courant, sur demande. Recherche, artiste, album et priorité
+conservent la cible A, même absente de Room ; la ressource locale/cloud B fournit
+uniquement l'audio. Les métadonnées cibles manquantes sont mémorisées dans Room
+sans copier l'URI de B. `recordTargetTransition` reprend le traitement historique :
+favori par trackId de A et historique A avec le completion_percent existant (1.0).
+Aucune nouvelle statistique de durée réelle n'est introduite.
+
+`ControllerMediaResolver` reconnaît les occurrences automatiques préparées dans
+tous ces contextes, uniquement pour le contrôleur interne réel et un internalId
+présent dans la file. Il reconstruit les métadonnées/source depuis cette file,
+ignore les URL/extras fournis par l'appelant, rejette une source indisponible et
+vérifie la session ainsi que l'absence de changement de file pendant l'admission.
+Les politiques de provenance et d'accès à la ressource exacte restent requises.
+L'ISRC ne fournit jamais un droit d'accès ; les contrôleurs externes gardent leur
+résolution Room habituelle sans pouvoir imposer une liaison A→B.
+
+Une révision facultative en mémoire de QueuedTrack distingue les sélections
+automatiques des liens confirmés et détecte le remplacement de B même à ID/URI
+inchangés (révision cloud ou attributs du lien MediaStore). Le rafraîchissement
+remplace uniquement les champs source par internalId, avec garde contre les
+modifications concurrentes ; il conserve A, les occurrences, le shuffle et les
+choix manuels. Les invalidations/évictions ciblent l'ID réel de la ressource B.
+Un remplacement explicite de A est prioritaire, avec intention locale persistée
+par compte dans `playback_audio_choices`, sans sync ni modification des schémas.
+Les événements de remplacement sont associés à leur époque de session.
+
+Disparition/refus d'accès de B : A reste dans la file, sa source devient
+indisponible et la lecture est interrompue ; aucun remplacement silencieux de
+métadonnées. Changement de compte : les liaisons automatiques de l'ancien compte
+sont retirées et le lecteur actif est vidé. Restauration : les cibles du snapshot
+sont relues dans Room (pochette et ISRC compris) puis préparées à partir des
+inventaires courants. Aucun URI ni droit cloud n'est persisté dans le snapshot ;
+la priorité garde sa non-persistance existante.
+
+Les index de lecture sont construits sur Default et chargés sur IO, une fois par
+snapshot/révision/compte, à la première préparation ; aucune indexation globale
+n'est lancée au démarrage. Les écrans Android utilisent un propriétaire d'index
+asynchrone par écran et le transmettent aux lignes. La recherche JVM utilise le
+même mécanisme de publication. Les calculs annulés ou de comptes/données obsolètes
+ne peuvent publier leur résultat.
+
+Les tests Room/Media3 couvrent admission, favoris/historique, remplacement,
+invalidation, session et restauration. Ils ne remplacent pas une écoute sur
+appareil, un changement de compte pendant la lecture réelle, ni une mesure de
+fluidité et de mémoire sur téléphone.

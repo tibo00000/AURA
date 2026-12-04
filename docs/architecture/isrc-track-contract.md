@@ -171,3 +171,19 @@ contradictions, replis et frontières avec les ressources. Son [inventaire des
 76 familles](../planning/isrc-comparison-inventory.md) trace chaque parcours.
 Le schéma Track et les migrations L1/L2 restent inchangés en L4.
 La matrice ci-dessus suit la livraison locale ; elle ne signifie pas activation distante.
+
+## Correctif d'intégration L4.1
+
+Aucune modification de Track, des contrats API, des migrations ou de Room.
+Une révision de source facultative, exclusivement en mémoire dans QueuedTrack,
+distingue les liaisons automatiques et détecte les remplacements audio à ID/URI
+inchangés. Elle n'est ni un ISRC audio ni une certification de contenu.
+La cible conserve son mediaId, ses métadonnées, son ISRC et son favori/historique ;
+la ressource effective porte les opérations physiques et reste soumise aux droits.
+
+La [politique musicale](musical-comparison-policy.md) et
+l'[architecture du lecteur](../android/player/architecture.md) décrivent
+l'admission interne, le cycle de vie et l'isolation des index. L4.1 corrige Android
+et la publication de la recherche JVM. La parité Tauri #6 reste non commencée,
+indépendante et ouverte. L4 attend sa validation fonctionnelle définitive et L5
+reste non commencé, même après réussite des vérifications locales.

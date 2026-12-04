@@ -17,3 +17,14 @@ L5 n’est pas commencé et attend la validation utilisateur de L4. La
 non commencée et non bloquante ; l’Issue parente reste ouverte jusqu’à la parité.
 Les résultats d’exécution sont consignés dans BUILD.md, sans annoncer une
 activation distante ni un client déployé.
+
+## Réserve de livraison et intervention L4.1
+
+Le commit L4 c2f0a55f est conservé. Ses suites automatisées et ses choix
+architecturaux sont validés ; la validation fonctionnelle définitive est réservée
+après découverte de l'admission A→B limitée aux playlists et d'index UI synchrones.
+L4.1 traite l'admission, le cycle de vie et la publication asynchrone des index,
+avec vérification Room/Media3 et mesures TrackLookupIndex Android 50k.
+Les résultats et les échecs intermédiaires sont consignés dans BUILD.md.
+L4.1 ne change ni schéma Track/API, ni D3/favoris/statistiques, ni le périmètre L5.
+La validation utilisateur reste nécessaire avant L5 ; #5 et #6 restent ouverts.

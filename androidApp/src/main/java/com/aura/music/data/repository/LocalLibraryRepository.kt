@@ -316,6 +316,19 @@ class LocalLibraryRepository(
     suspend fun getRecentTracks(limit: Int = 12): List<TrackListRow> =
         withContext(Dispatchers.IO) { database.trackDao().getRecentTracks(limit) }
 
+    /** Persist target metadata for history/restoration, never the URI or identity of an equivalent audio. */
+    internal suspend fun rememberPlaybackTargets(tracks: List<com.aura.music.domain.player.QueuedTrack>, isCurrent: () -> Boolean) = withContext(Dispatchers.IO) {
+        database.useWriterConnection { transactor ->
+            transactor.immediateTransaction {
+                for (track in tracks.distinctBy { it.trackId }) {
+                    if (!isCurrent()) return@immediateTransaction
+                    ensureTrackEntityExistsInTx(track.trackId, track.title, track.artistName, track.albumTitle,
+                        track.durationMs, track.coverUri, "online_playback", isrc = track.isrc)
+                }
+            }
+        }
+    }
+
     suspend fun recordHistoryItem(
         trackId: String,
         contextType: String? = null,

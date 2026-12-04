@@ -1,6 +1,7 @@
 package com.aura.music.ui.screens
 
 import java.io.File
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -250,9 +251,7 @@ fun LibraryScreen(
     }
 
     val isSearchActive = query.trim().length >= 2
-    val lookupIndex = remember(cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(emptyList(), cloudFiles, syncedCloudTrackIds)
 
     RouteScaffold(
         title = "Bibliothèque",
@@ -711,18 +710,7 @@ fun FavoritesScreen(
         }
     }
     val snackbarHostState = remember { SnackbarHostState() }
-    val lookupIndex by produceState(
-        initialValue = remember { TrackLookupIndex.EMPTY },
-        key1 = cloudFiles,
-        key2 = syncedCloudTrackIds
-    ) {
-        value = TrackLookupIndex.buildAsync(
-            allLibraryTracks = emptyList(),
-            cloudFiles = cloudFiles,
-            syncedCloudTrackIds = syncedCloudTrackIds,
-            dispatcher = Dispatchers.Default
-        )
-    }
+    val lookupIndex = rememberTrackLookupIndex(cloudFiles = cloudFiles, syncedCloudTrackIds = syncedCloudTrackIds)
 
     val currentPlayerViewModel by rememberUpdatedState(playerViewModel)
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
@@ -1759,9 +1747,7 @@ fun ArtistRouteScreen(
     val cloudFiles = cloudFilesState.value
     val isOnline by appContainer.connectivityObserver.isOnline.collectAsState(initial = true)
     val snackbarHostState = remember { SnackbarHostState() }
-    val lookupIndex = remember(artist?.topTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(artist?.topTracks ?: emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(artist?.topTracks ?: emptyList(), cloudFiles, syncedCloudTrackIds)
 
     RouteScaffold(
         topBar = {
@@ -2278,9 +2264,7 @@ fun AlbumRouteScreen(
             return@RouteScaffold
         }
 
-        val lookupIndex = remember(album.tracks, cloudFiles, syncedCloudTrackIds) {
-            TrackLookupIndex.build(album.tracks, cloudFiles, syncedCloudTrackIds)
-        }
+        val lookupIndex = rememberTrackLookupIndex(album.tracks, cloudFiles, syncedCloudTrackIds)
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
@@ -3579,9 +3563,7 @@ fun LibraryTracksScreen(
     var selectedFilter by remember { mutableStateOf("Tous") }
     var showFiltersSection by remember { mutableStateOf(false) }
 
-    val lookupIndex = remember(localTracksList, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracksList ?: emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(localTracksList ?: emptyList(), cloudFiles, syncedCloudTrackIds)
 
     val sortedTracks by remember(localTracksList, selectedSort, selectedFilter, lookupIndex) {
         derivedStateOf {

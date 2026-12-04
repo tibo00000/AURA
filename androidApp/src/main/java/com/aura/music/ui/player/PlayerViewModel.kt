@@ -245,6 +245,10 @@ class PlayerViewModel(
         }
     }
 
+    fun onAudioVersionReassigned(event: com.aura.music.data.repository.ScopedAudioReplacement) {
+        orchestrator.onAudioVersionReassigned(event.trackId, event.owner)
+    }
+
     fun onAudioVersionReassigned(trackId: String) {
         orchestrator.onAudioVersionReassigned(trackId)
     }

@@ -51,3 +51,38 @@ les cas de non-transitivité, de conflits, de choix utilisateur et de ressources
 La vérification Android conserve tests fonctionnels et benchmark 50k obligatoire.
 La parité Rust/TypeScript reprend la même politique dans le ticket #6 ; aucune
 modification du checkout Tauri ni dépendance bloquante.
+
+## Admission et cycle de vie des ressources préparées
+
+Une occurrence préparée dans la file interne peut lire une autre ressource dans
+les contextes de recherche, artiste, album et file prioritaire. L’admission exige
+le contrôleur interne réel, une occurrence stable présente dans la file, une
+session inchangée et une source issue des inventaires autorisés Room/cloud.
+Les contrôleurs externes ne peuvent pas fournir cette preuve par leurs extras.
+Le mediaId, les métadonnées et les favoris/historique restent ceux de la cible.
+
+La provenance automatique doit être distinguée d’un lien explicitement confirmé,
+y compris dans une file prioritaire dont le contexte peut être une playlist.
+Une révision facultative en mémoire sur QueuedTrack est nécessaire à cette distinction
+et à la détection d’un remplacement conservant le même ID/URI ; null désigne un choix
+non automatique. La révision décrit les métadonnées de ressource, sans certification audio ;
+les champs existants de ressource portent l’ID audio réel, aussi pour une copie
+locale. Track, les contrats API et les schémas persistés restent inchangés.
+Un remplacement explicite de la cible est prioritaire sur une équivalence
+antérieure ; cette intention locale est conservée par compte, sans synchronisation.
+
+Les liaisons automatiques sont réévaluées lorsque les inventaires changent. Une
+source retirée n’est pas réutilisée ; une source indisponible interrompt sa lecture
+sans supprimer la cible. Les liaisons de session précédente sont invalidées.
+La restauration repart des métadonnées cibles et résout les ressources depuis les
+inventaires courants ; aucun URL ou droit cloud n’est conservé dans le snapshot.
+La file prioritaire garde sa politique de non-persistance existante.
+
+## Publication des index dans les interfaces
+
+Les constructions complètes sont exécutées sur Dispatchers.Default, une fois par
+snapshot de données et de compte pour leur écran propriétaire. Les lignes ne
+construisent aucun index. Un résultat obsolète ou d’un autre compte n’est jamais
+publié ni utilisé pendant le remplacement des données ; les calculs obsolètes
+sont annulés. Les index sont multivalués et aucune indexation globale bloquante
+n’est ajoutée au démarrage.

@@ -26,6 +26,7 @@ Chaque item suit cette structure :
 | AND-ISRC-L3 | android, shared | Capturer et synchroniser ISRC sans confondre cible et audio lié | completed | INF-ISRC-L1, SRV-ISRC-L2 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Refs #5/#6 ; 272 fonctionnels + benchmark dédié 1068 ms réussis ; 24 shared/21 JVM à jour ; validation débloquée, Tauri non modifié |
 | INF-ISRC-L3-VERIFY | android, tests | Diagnostiquer le benchmark 50k et rendre les deux vérifications obligatoires | completed | AND-ISRC-L3 | `docs/android/local-test-verification.md` | Main 3415 ms en suite ; médianes JVM neuves main/L3 1082/1081 ms ; seuils/moteur inchangés, deux tâches obligatoires |
 | DOM-ISRC-L4 | backend, shared, android, JVM | Centraliser et appliquer les comparaisons musicales ISRC | completed | AND-ISRC-L3 | `docs/architecture/musical-comparison-policy.md`, `docs/planning/isrc-comparison-inventory.md`, `docs/architecture/isrc-track-contract.md` | Base 93ccb519 ; 594 backend Linux, 592 Windows +2 couverts Linux, 30 shared, 15 JVM, 278 Android + benchmark 1961 ms ; L5 non commencé, Tauri #6 indépendant |
+| AND-ISRC-L41 | android, shared, JVM | Corriger admission et cycle de vie A→B, déporter les index UI | completed | DOM-ISRC-L4 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | 292 Android + benchmark 1147/14/6 ms, 32 shared, 32 JVM réussis ; 13 tests d’intégration ; validation fonctionnelle utilisateur attendue, L5 exclu ; parité #6 non commencée |
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
 
 Contraintes :
@@ -414,7 +415,95 @@ Resultat attendu :
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
+## Vérification locale L4.1 — 4 décembre 2026
+
+Base : c2f0a55f, conservé ; nouveau commit local autorisé après succès des contrôles.
+AND-ISRC-L41 est terminé techniquement ; la validation fonctionnelle utilisateur reste attendue avant L5.
+
+### Commandes et résultats
+
+JDK 21.0.11 x64 existant (JAVA_HOME), wrapper du worktree, aucune tâche de packaging applicatif :
+
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :androidApp:testDebugUnitTest --max-workers=1
+```
+
+La seconde commande est la vérification Android complète finale après corrections ; son finaliseur obligatoire exécute le benchmark en JVM distincte.
+
+| Contrôle | Résultat final |
+|---|---|
+| shared desktopTest complet | 32 réussis, zéro échec/ignoré |
+| Desktop JVM desktopTest complet | 32 réussis, zéro échec/ignoré |
+| Android testDebugUnitTest non filtré | 292 réussis, zéro échec/ignoré |
+| Android testDebugSearchScalability | 1 réussi ; index 50k 1147 ms (<3000), recherches 14/6 ms (<250) |
+| Backend/Python/SQL | Inchangés, non réexécutés L4.1 ; résultats L4 historiques conservés |
+| Cohérence documentaire/Git | diff --check, liens, 76 familles + 9 compléments, six sections du bundle actualisées et 87 autres préservées |
+
+Le moteur/normaliseur de recherche, le benchmark, ses assertions/seuils et les paramètres de vérification L3 restent inchangés.
+
+### Couverture d’intégration
+
+Treize tests Room/Media3 couvrent la matrice de douze cas local/cloud × A présent/absent de Room × recherche/artiste/album, les métadonnées/pochette/album/ISRC, le favori et l’historique de A, les rejets externe/faux internalId/URI étrangère/session obsolète, les remplacements explicites et concurrents, le remplacement/invalidation de B à ID/URI inchangés, logout, restauration et refus 403.
+Le test de lecture atteint READY avec un tampon positif et vérifie l’ouverture de B pendant que Media3 conserve A : fichier WAV local réel, transport cloud déterministe simulé ; les tests TLS/cache/provenance existants restent obligatoires dans la suite complète, sans service distant.
+Deux tests shared de publication réelle Compose vérifient le rejet d’un calcul obsolète et un index partagé à 1000 consommateurs sans reconstruction sur état sans rapport, puis une reconstruction pour chaque nouveau snapshot/compte.
+Les assertions de thread lors du parcours de 50k lignes et des consultations vérifient Default, hors thread appelant/UI ; l’audit des écrans confirme l’absence de construction complète par ligne.
+
+### Mesures TrackLookupIndex Android 50k
+
+Mesures informatives dans la JVM de test, aucun nouveau seuil :
+
+| Opération | Temps final |
+|---|---|
+| Construction 50000 pistes | 263.658 ms |
+| 50000 consultations par ISRC | 65.382 ms |
+| Construction groupe de 50000 mêmes ISRC | 77.282 ms |
+| 10000 consultations de ce groupe | 4.367 ms |
+| 10 replis textuels ambigus sur 50000 candidats | 415.239 ms |
+
+Le repli faible reste linéaire et sans sélection erronée ; la préparation audio Android l’exécute hors UI.
+Les listes d’éditions sont conservées et le représentant URI d’un grand groupe est préindexé.
+Delta heap brut : +54897320 octets, comprenant index/temporaires/allocations de test et dépendant du GC ; aucune mesure précise d’allocations, de RSS, de pic mémoire ou de fluidité sur téléphone.
+La construction observée au premier passage complet était 354.973 ms ; les variations de JVM sont conservées dans les XML.
+
+### Historique des vérifications et relances
+
+| Étape | Échec et résolution |
+|---|---|
+| Compilation initiale | ISRC passé à now:Long ; argument nommé corrigé |
+| Publication shared ciblée | Notification Snapshot manquante du harnais ; relance corrigée 2/2 |
+| Android ciblé initial | 17/18 ; surcharge JUnit double sans delta remplacée par delta 0.0, sémantique inchangée |
+| Première relance ciblée | 21/22 ; source marquée indisponible encore réadmise par le mapper, rejet explicite ajouté |
+| Seconde et dernière relance ciblée | 22/22 réussis ; benchmark 1159/18/10 ms (précédents : 2057/32/7 puis 2053/26/11) |
+| Suites complètes initiales | shared 32/32, JVM 32/32 ; Android 289/290, assertion L4 attendait cloud malgré le nouveau choix local prioritaire ; benchmark 1935/29/9 ms réussi |
+| Première relance complète | Test adapté avec assertions explicites de la copie locale ET du cas cloud seul ; compilation arrêtée sur liste locale vide omise dans ce nouveau cas |
+| Seconde et dernière relance complète | 292+1 réussis après correction de cet argument ; aucune neutralisation d’assertion/seuil, aucun nouvel essai après ce succès |
+
+Les limites de deux relances correctives par vérification en échec sont respectées ; la suite complète requise suit le succès ciblé.
+Logs/XML : `reports/local/isrc-l4-1/`, notamment `android-targeted-final.log`, `full-verification.log`, `android-full-corrected.log`, `android-full-final.log`, `final-verification.json` et les répertoires XML archivés de chaque passage disponible.
+
+### Frontières, limites et actions requises
+
+Track/API/Room/SQL, historique/completion_percent=1.0, D3, favoris et choix manuels inchangés ; aucune certification audio ou empreinte acoustique.
+Une révision facultative en mémoire de QueuedTrack est nécessaire pour distinguer l’automatisme et détecter un remplacement à ID/URI inchangés, à partir des révisions/attributs existants.
+L’intention locale de remplacement explicite est conservée par compte et sérialisée ; aucun droit/URI cloud n’est persisté dans le snapshot, la priorité garde sa non-persistance existante.
+Les métadonnées de A peuvent être mémorisées dans Room sans URI B ni nouvelle mutation synchronisée ; les autorisations restent attachées à B et ne découlent jamais de l’ISRC.
+Les index sont construits sur Default, les résultats obsolètes rejetés et les données lues sur IO ; le cache de lecture est borné au snapshot courant, sur demande, sans indexation globale bloquante au démarrage ni réseau ajouté.
+
+Main ddfe2a83 et checkout Tauri HEAD 80820aac/diff suivi inchangés ; branche ISRC dédiée, version 0.8.0/code14 conservée.
+#5 et #6 restent ouverts ; Tauri not_started, indépendant/non bloquant ; aucun L5 ni regroupement visuel ISRC.
+Aucun push, merge, déploiement, migration distante, packaging applicatif ou installation.
+
+Essais ultérieurs sur téléphone : écoute/seek/écran verrouillé/Bluetooth avec A→B, remplacements A/B en lecture, suppression/refus réseau, changement de compte pendant chargement, restauration à froid et défilement/recherche 50k avec profil mémoire.
+Actions requises pour activation L4.1 : compilation/installation des clients concernés après autorisation séparée ; aucune nouvelle migration ou activation backend L4.1, prérequis distant L2 existant indépendant.
+
 ## Journal des changements
+
+- 2026-12-04T12:29:07+01:00 | code, docs | AND-ISRC-L41 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | Admission A→B et cycle de vie corrigés, index d’écrans construits hors UI, cible et droits préservés.
+- 2026-12-04T12:29:06+01:00 | docs | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-comparison-inventory.md` | Vérification locale L4.1 concluante (292 Android + benchmark obligatoire, 32 shared, 32 JVM), résultats et échecs détaillés ci-dessus.
+- 2026-12-04T12:29:05+01:00 | docs, decision | AND-ISRC-L41, TAU-ISRC-T | `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Réserves techniques traitées localement, validation utilisateur attendue avant L5 et parité Tauri #6 indépendante, aucune livraison externe.
+
+- 2026-12-03T15:59:14+01:00 | code, tests, docs | AND-ISRC-L41 | Relecture L4 : admission des sources préparées limitée aux playlists, liaison automatique non réévaluée après remplacement et constructions synchrones d’index sur UI. Intervention L4.1 explicitement autorisée depuis c2f0a55f propre, commit L4 conservé. Admission interne contrôlée, cycle de vie, restauration et publication asynchrone des index à vérifier dans une tranche distincte. L5, regroupement visuel ISRC et Tauri exclus ; aucune action externe de livraison.
 
 - 2026-12-03T15:21:13+01:00 | code, tests, docs | DOM-ISRC-L4, TAU-ISRC-T | Comparateur Python/Kotlin pur à cinq résultats, décisions explicites prioritaires ; index ISRC multivalués, contradictions bloquées et absence de pont transitif sans code. Raccordement imports/rapprochements local-cloud/JVM, suggestions source_isrc séparées du Track audio, réparation de métadonnées et pochettes respectant l’édition. Lecture conserve cible ID/ISRC et internalId ; URI/ID réel de ressource sélectionné, cache du compte invalidé par session ; sauvegarde/suppression/upload et identités techniques restent exacts. Favoris par trackId et occurrences manuelles conservés. Découverte D3 par enregistrement, profil known_tracks facultatif rétrocompatible, détails/admissions existants et budgets conservés ; mélange automatique avec favoris dédupliqué par code, repli ID. Aucun GET systématique, Recording, schéma/migration L4, reseed/backfill ni changement de version de transition. Inventaire exact des 76 familles et neuf compléments documenté, matrice et contrats actualisés, parité Tauri not_started/non bloquante dans #6 (parent #5 ouvert). Vérifications finales : 594 backend Linux réussis sans ignoré (image locale existante, réseau désactivé/code en lecture seule) ; 592 Windows réussis +2 symlinks couverts Linux ; 30 shared et 15 JVM ciblés réussis ; 278 tests fonctionnels Android + benchmark dédié obligatoire réussis, zéro ignoré, index 50k 1961 ms / recherches 16 et 6 ms. Fixture d’index musical 50k avec toutes les requêtes de code : test complet 443 ms (mesure informative, aucun seuil ajouté). Moteur/normaliseur de recherche, benchmark/assertions/seuils et gradle.properties identiques à main ; paramètres de vérification L3 inchangés. Historique conservé : Python sandbox bloqué sur socketpair Windows puis 84 tests ciblés autorisés réussis ; première collecte globale Python incluait à tort un script ops (0 test, corrigée vers tests/) ; première suite Android 275/276 + benchmark 1953 ms, une assertion de sauvegarde par texte incompatible avec la frontière fichier (corrigée en preuve exacte + disponibilité musicale) ; première relance 277 +1 réussis (1095/13/5 ms), seconde/dernière relance après garde d’import et évitement du fallback inutile 278 +1 réussis (1961/16/6 ms). Logs/XML et garde worktree dans reports/local/isrc-l4. git diff --check et cohérence documentaire L4 concluants ; bundle rafraîchi sur le périmètre L4, écarts documentaires antérieurs sans rapport préservés ; HEAD/diff suivi du checkout Tauri et main inchangés, branche ISRC dédiée. Vérification concluante autorisant le seul commit local L4 ; version 0.8.0/code14 conservée. Aucun push, merge, déploiement, installation, packaging applicatif ou migration distante ; activation backend/clients et migration L2 préparée demandent des autorisations séparées. L5 nécessite validation utilisateur de L4 et reste non commencé.
 

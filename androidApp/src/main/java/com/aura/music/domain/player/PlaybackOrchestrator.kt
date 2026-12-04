@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Orchestre la lecture en appliquant les regles play, pause, next, prev, seek.
@@ -57,6 +59,8 @@ class PlaybackOrchestrator(
     private val repository: LocalLibraryRepository,
     private val playbackResolver: TrackPlaybackResolver = TrackPlaybackResolver(context, AuraDatabase.getInstance(context)),
     private val playlistPlaybackProvider: (() -> PlaylistPlayback)? = null,
+    private val musicalResourcesProvider: (() -> MusicalPlaybackResources)? = null,
+    private val evictAudioResource: suspend (String) -> Unit = { MediaCacheManager.evictTrack(context, it) },
 ) {
     companion object {
         private const val SLEEP_TIMER_REQUEST_CODE = 10099
@@ -71,6 +75,8 @@ class PlaybackOrchestrator(
     private var controller: MediaController? = null
     private var playlistPlayRequest: Job? = null
     private var playbackSelection = 0L
+    private var resourceObserver: Job? = null
+    private val queuePreparation = kotlinx.coroutines.sync.Mutex()
 
     // Sticky error state to prevent controller.pause() from wiping the error out
     private var lastPlayerErrorMessage: String? = null
@@ -115,16 +121,8 @@ class PlaybackOrchestrator(
             val trackId = mediaItem?.mediaId
             if (trackId != null) {
                 scope.launch {
-                    val fresh = repository.getTrackById(trackId)
-                    updateLikedState(fresh?.isLiked ?: false)
-                    
-                    // Log to sync outbox for incremental history synchronization
                     val activeContext = queueManager.state.value.context
-                    repository.recordHistoryItem(
-                        trackId = trackId,
-                        contextType = activeContext?.type,
-                        contextId = activeContext?.id
-                    )
+                    updateLikedState(repository.recordTargetTransition(trackId, activeContext?.type, activeContext?.id))
                 }
             } else {
                 updateLikedState(false)
@@ -271,6 +269,11 @@ class PlaybackOrchestrator(
                     }
                 }
             }
+            val unavailable = queueManager.state.value.currentTrack?.takeIf { it.isAutomaticAudioSource }
+            if (unavailable != null && (isNotFound || isAuthError || isFileNotFound || isParserError)) {
+                queueManager.updateAudioSources(mapOf(unavailable.internalId to unavailable.copy(
+                    contentUri = null, playlistCloudAvailable = false)), mapOf(unavailable.internalId to unavailable))
+            }
             lastPlayerErrorMessage = friendlyMsg
             _uiState.update { current ->
                 current.copy(
@@ -289,6 +292,7 @@ class PlaybackOrchestrator(
      */
     fun connect() {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        observeMusicalResources()
         controllerFuture = MediaController.Builder(context, token).buildAsync().also { future ->
             future.addListener(
                 {
@@ -306,6 +310,8 @@ class PlaybackOrchestrator(
      */
     fun disconnect() {
         scope.launch { stateStore.flushPendingPlaybackSnapshot() }
+        resourceObserver?.cancel()
+        resourceObserver = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -325,28 +331,87 @@ class PlaybackOrchestrator(
      * Appelé lorsqu'une version audio a été réassignée avec succès.
      * Évince le cache de flux de la piste et rafraîchit immédiatement ExoPlayer si la piste est en cours de lecture.
      */
-    fun onAudioVersionReassigned(trackId: String) {
+    fun onAudioVersionReassigned(trackId: String, expectedOwner: com.aura.music.core.AuthSessionManager.Scope? = stateStore.sessionScope) {
         scope.launch {
-            // Complete disk invalidation before reopening the source; never block the UI on cache I/O.
+            val owner = expectedOwner
+            if (stateStore.sessionScope != owner) return@launch
+            val before = queueManager.state.value
             try {
-                MediaCacheManager.evictTrack(context, trackId)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                android.util.Log.w("PlaybackOrchestrator", "Invalidation du cache indisponible")
-                return@launch // Do not reopen a source whose old bytes could not be invalidated.
+                musicalResourcesProvider?.invoke()?.explicitReplacement(trackId, owner)
+                evictAudioResource(trackId)
+                val affected = before.allOccurrences().filter { it.isAutomaticAudioSource &&
+                    (it.trackId == trackId || it.playlistCloudTrackId == trackId) }
+                val updated = musicalResourcesProvider?.invoke()?.prepare(affected, remember = false).orEmpty()
+                if (stateStore.sessionScope != owner) return@launch
+                val current = queueManager.state.value
+                val expected = current.allOccurrences().filter { it.isAutomaticAudioSource }.associateBy { it.internalId }
+                val active = current.currentTrack
+                queueManager.updateAudioSources(updated.associateBy { it.internalId }, expected)
+                if (active?.trackId == trackId || active?.playlistCloudTrackId == trackId) reopenPreparedAudio()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                lastPlayerErrorMessage = "La nouvelle source audio n’a pas pu être confirmée."
+                controller?.pause()
+                syncUiState()
             }
-            val ctrl = controller ?: return@launch
-            if (_uiState.value.currentTrack?.trackId == trackId) {
-                val currentPos = ctrl.currentPosition
-                val isPlaying = ctrl.isPlaying
-                ctrl.clearMediaItems()
-                syncExoPlayerPlaylist(currentPos)
-                if (isPlaying) {
-                    ctrl.play()
+        }
+    }
+
+    private fun com.aura.music.data.player.QueueState.allOccurrences(): List<QueuedTrack> =
+        (listOfNotNull(currentTrack) + priorityQueue + context?.tracks.orEmpty() + history).distinctBy { it.internalId }
+
+    internal fun observeMusicalResources() {
+        if (resourceObserver?.isActive == true || musicalResourcesProvider == null) return
+        resourceObserver = scope.launch {
+            var owner = stateStore.sessionScope
+            musicalResourcesProvider.invoke().changes.collectLatest {
+                if (owner != stateStore.sessionScope) {
+                    owner = stateStore.sessionScope
+                    invalidatePreparedAccountSources(queueManager, controller)
+                    syncUiState()
+                    return@collectLatest
+                }
+                try {
+                    val before = queueManager.state.value
+                    val sources = before.allOccurrences().filter { it.isAutomaticAudioSource }
+                    if (sources.isEmpty()) return@collectLatest
+                    val updated = musicalResourcesProvider.invoke().prepare(sources, remember = false)
+                    if (owner != stateStore.sessionScope) return@collectLatest
+                    queueManager.updateAudioSources(updated.associateBy { it.internalId }, sources.associateBy { it.internalId })
+                    if (sourceChanged(before.currentTrack, queueManager.state.value.currentTrack)) {
+                        before.currentTrack?.let { evictAudioResource(it.playlistCloudTrackId ?: it.trackId) }
+                        if (owner == stateStore.sessionScope) reopenPreparedAudio()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    lastPlayerErrorMessage = "La disponibilité audio n’a pas pu être confirmée."
+                    controller?.pause()
+                    syncUiState()
                 }
             }
         }
+    }
+
+    private fun sourceChanged(before: QueuedTrack?, after: QueuedTrack?): Boolean =
+        before?.internalId == after?.internalId && (before?.contentUri != after?.contentUri ||
+            before?.playlistCloudTrackId != after?.playlistCloudTrackId ||
+            before?.playlistCloudAvailable != after?.playlistCloudAvailable ||
+            before?.automaticAudioSourceRevision != after?.automaticAudioSourceRevision)
+
+    private fun reopenPreparedAudio() {
+        val ctrl = controller ?: return
+        val active = queueManager.state.value.currentTrack
+        val position = ctrl.currentPosition
+        val playing = ctrl.isPlaying
+        ctrl.clearMediaItems()
+        if (active?.isAutomaticAudioSource == true && active.playlistCloudAvailable == false && active.contentUri == null) {
+            lastPlayerErrorMessage = "La ressource audio n’est plus disponible."
+        } else {
+            lastPlayerErrorMessage = null
+            syncExoPlayerPlaylist(position)
+            if (playing) ctrl.play()
+        }
+        syncUiState()
     }
 
     init {
@@ -465,7 +530,23 @@ class PlaybackOrchestrator(
             }
             return
         }
-        playResolved(event)
+        val resources = musicalResourcesProvider
+        if (resources == null || event.contextType !in setOf("search_online_tracks", "artist_online", "album_online", "single_track") &&
+            event.contextTracks.none { it.isAutomaticAudioSource }) { playResolved(event); return }
+        val owner = stateStore.sessionScope
+        val selection = playbackSelection
+        playlistPlayRequest = scope.launch {
+            try {
+                val prepared = resources.invoke().prepare(event.contextTracks)
+                if (owner != stateStore.sessionScope || selection != playbackSelection) return@launch
+                val target = event.contextTracks.getOrNull(event.startIndex)?.internalId
+                val eligible = prepared.filter { it.playlistCloudAvailable != false || it.contentUri != null }
+                val index = eligible.indexOfFirst { it.internalId == target }
+                if (index >= 0) playResolved(event.copy(contextTracks = eligible, startIndex = index))
+                else { lastPlayerErrorMessage = "Aucune source audio confirmée pour ce titre."; syncUiState() }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { lastPlayerErrorMessage = "La source audio n’a pas pu être préparée."; controller?.pause(); syncUiState() }
+        }
     }
 
     private fun playResolved(event: PlayerEvent.PlayTrack) {
@@ -552,9 +633,24 @@ class PlaybackOrchestrator(
     }
 
     private fun handleAddToQueue(track: QueuedTrack) {
-        queueManager.addToQueue(track)
-        syncExoPlayerPlaylist()
-        syncUiState()
+        val resources = musicalResourcesProvider
+        if (resources == null) { queueManager.addToQueue(track); syncExoPlayerPlaylist(); syncUiState(); return }
+        val owner = stateStore.sessionScope
+        val selection = playbackSelection
+        scope.launch {
+            queuePreparation.withLock {
+                try {
+                    val prepared = resources.invoke().prepare(listOf(track)).single()
+                    if (owner != stateStore.sessionScope || selection != playbackSelection) return@withLock
+                    if (prepared.playlistCloudAvailable == false && prepared.contentUri == null) {
+                        lastPlayerErrorMessage = "Aucune source audio confirmée pour ce titre."
+                    } else queueManager.addToQueue(prepared)
+                    syncExoPlayerPlaylist()
+                    syncUiState()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { lastPlayerErrorMessage = "La source audio n’a pas pu être préparée."; syncUiState() }
+            }
+        }
     }
 
     private fun handleRemoveFromQueue(index: Int) {
@@ -692,7 +788,7 @@ class PlaybackOrchestrator(
                     albumTitle = trackRow.albumTitle,
                     contentUri = trackRow.contentUri,
                     durationMs = trackRow.durationMs,
-                    coverUri = null,
+                    coverUri = trackRow.coverUri,
                     source = com.aura.music.domain.player.TrackSource.CONTEXT
                 )
                 
@@ -707,6 +803,10 @@ class PlaybackOrchestrator(
                     startIndex = 0
                 }
                 
+                if (contextType in setOf("search_online_tracks", "artist_online", "album_online", "single_track")) {
+                    finalTracks = musicalResourcesProvider?.invoke()?.prepare(finalTracks).orEmpty().ifEmpty { finalTracks }
+                    if (playbackSelection != selection || stateStore.sessionScope != owner) return
+                }
                 queueManager.setContext(
                     type = contextType,
                     id = contextId,

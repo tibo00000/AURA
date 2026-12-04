@@ -1,6 +1,6 @@
 package com.aura.music.ui.screens
 
-import com.aura.music.ui.utils.withMusicalCloudResource
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 
 import androidx.compose.foundation.background
@@ -177,9 +177,7 @@ fun SearchScreen(
     LaunchedEffect(cloudFileRepository, refreshToken) {
         cloudFileRepository.getOrFetchCloudFiles()
     }
-    val lookupIndex = remember(localTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracks, cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(localTracks, cloudFiles, syncedCloudTrackIds)
 
     LaunchedEffect(refreshToken, libraryRevision, cloudFiles) {
         viewModel.refreshDisplayedLocalResults()
@@ -393,6 +391,7 @@ fun SearchScreen(
                     if (result.localTracks.isNotEmpty() || result.localArtists.isNotEmpty() || result.localAlbums.isNotEmpty()) {
                         item {
                             LocalLibrarySearchTab(
+                                lookupIndex = lookupIndex,
                                 tracks = result.localTracks,
                                 artists = result.localArtists,
                                 albums = result.localAlbums,
@@ -445,6 +444,7 @@ fun SearchScreen(
                     if (result.onlineTracks.isNotEmpty() || result.onlineArtists.isNotEmpty() || result.onlineAlbums.isNotEmpty()) {
                         item {
                             OnlineSearchTab(
+                                lookupIndex = lookupIndex,
                                 tracks = result.onlineTracks,
                                 artists = result.onlineArtists,
                                 albums = result.onlineAlbums,
@@ -456,65 +456,15 @@ fun SearchScreen(
                                 onLikeTrack = { track -> viewModel.likeOnlineTrack(track) },
                                 onPlayTrack = { track ->
                                     focusManager.clearFocus()
-                                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
-                                        ?.takeIf { !it.contentUri.isNullOrBlank() }
-                                    val cloudMatch = lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
-                                    val isOnCloud = track.isAvailableInCloud || cloudMatch != null ||
-                                        lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-
-                                    if (matchedLocal != null || isOnCloud) {
-                                        val trackRow = TrackListRow(
-                                            id = track.id,
-                                            isrc = track.isrc,
-                                            artistId = null,
-                                            albumId = null,
-                                            title = track.title,
-                                            artistName = track.displayArtistName,
-                                            albumTitle = track.displayAlbumTitle,
-                                            contentUri = matchedLocal?.contentUri,
-                                            durationMs = track.durationMs.toLong(),
-                                            coverUri = track.coverUri,
-                                            isLiked = track.isLiked
-                                        )
-                                        onPlayTrackInList(
-                                            trackRow,
-                                            listOf(trackRow),
-                                            "search_online_tracks"
-                                        )
-                                    } else {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ce morceau n'est pas sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                        }
-                                    }
+                                    val target = TrackListRow(track.id, null, null, track.title, track.displayArtistName,
+                                        track.displayAlbumTitle, null, track.durationMs.toLong(), track.coverUri, track.isLiked, isrc = track.isrc)
+                                    onPlayTrackInList(target, listOf(target), "search_online_tracks")
                                 },
                                 onAddToQueue = { track ->
-                                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
-                                        ?.takeIf { !it.contentUri.isNullOrBlank() }
-                                    val cloudMatch = lookupIndex.findCloudMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle, track.isrc)
-                                    val isOnCloud = track.isAvailableInCloud || cloudMatch != null ||
-                                        lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-
-                                    if (matchedLocal != null || isOnCloud) {
-                                        val queued = com.aura.music.domain.player.QueuedTrack(
-                                            trackId = track.id,
-                                            isrc = track.isrc,
-                                            title = track.title,
-                                            artistName = track.displayArtistName,
-                                            albumTitle = track.displayAlbumTitle,
-                                            contentUri = matchedLocal?.contentUri,
-                                            durationMs = track.durationMs.toLong(),
-                                            coverUri = track.coverUri,
-                                            source = com.aura.music.domain.player.TrackSource.PRIORITY
-                                        )
-                                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(queued.withMusicalCloudResource(lookupIndex)))
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ajouté à la file : ${track.title}")
-                                        }
-                                    } else {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ce morceau n'est pas sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                        }
-                                    }
+                                    playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(
+                                        com.aura.music.domain.player.QueuedTrack(track.id, track.title, track.displayArtistName,
+                                            track.displayAlbumTitle, durationMs = track.durationMs.toLong(), coverUri = track.coverUri,
+                                            source = com.aura.music.domain.player.TrackSource.PRIORITY, isrc = track.isrc)))
                                 },
                                 onDownloadTrack = { track ->
                                     val currentStatus = trackDownloadStatusMap[track.id] ?: TrackDownloadStatus.Idle
@@ -744,6 +694,7 @@ fun SearchScreen(
  */
 @Composable
 private fun LocalLibrarySearchTab(
+    lookupIndex: TrackLookupIndex,
     tracks: List<TrackListRow>,
     artists: List<com.aura.music.data.local.ArtistBrowseRow>,
     albums: List<com.aura.music.data.local.AlbumBrowseRow>,
@@ -764,6 +715,7 @@ private fun LocalLibrarySearchTab(
     onRefresh: () -> Unit,
     onEditMetadata: ((TrackListRow) -> Unit)? = null,
 ) {
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (tracks.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -776,6 +728,7 @@ private fun LocalLibrarySearchTab(
                 tracks.take(5).forEach { track ->
                     SearchTrackRowItem(
                         track = track,
+                        lookupIndex = lookupIndex,
                         tracks = tracks,
                         onPlayTrack = onPlayTrack,
                         onAddToQueue = onAddToQueue,
@@ -828,6 +781,7 @@ private fun LocalLibrarySearchTab(
  */
 @Composable
 private fun OnlineSearchTab(
+    lookupIndex: TrackLookupIndex,
     tracks: List<TrackSummary>,
     artists: List<ArtistSummary>,
     albums: List<AlbumSummary>,
@@ -849,9 +803,6 @@ private fun OnlineSearchTab(
 ) {
     var showAllTracks by remember { mutableStateOf(false) }
 
-    val lookupIndex = remember(localTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracks, cloudFiles, syncedCloudTrackIds)
-    }
 
     val sectionOrder = remember(bestMatch) {
         when (bestMatch) {
@@ -1626,6 +1577,7 @@ private fun normalize(value: String): String {
 @Composable
 private fun SearchTrackRowItem(
     track: TrackListRow,
+    lookupIndex: TrackLookupIndex,
     tracks: List<TrackListRow>,
     onPlayTrack: (TrackListRow, List<TrackListRow>) -> Unit,
     onAddToQueue: (TrackListRow) -> Unit,
@@ -1696,8 +1648,8 @@ private fun SearchTrackRowItem(
 
     val isLocalScanned = track.contentUri?.startsWith("content://") == true || track.contentUri?.startsWith("file://") == true || track.contentUri?.startsWith("/") == true
     val isDownloadedLocally = !track.contentUri.isNullOrBlank()
-    val cloudIndex = remember(cloudFiles, syncedCloudTrackIds) { TrackLookupIndex.buildCloudOnly(cloudFiles, syncedCloudTrackIds) }
-    val isPresentInCloud = cloudIndex.isCloudSynced(track.id, track.title, track.artistName, track.albumTitle)
+
+    val isPresentInCloud = lookupIndex.isCloudSynced(track.id, track.title, track.artistName, track.albumTitle)
     val isAlreadySynced = isPresentInCloud
     val onUploadToCloudLambda = remember(track.id, isLocalScanned, isAlreadySynced) {
         if (isLocalScanned && !isAlreadySynced) {

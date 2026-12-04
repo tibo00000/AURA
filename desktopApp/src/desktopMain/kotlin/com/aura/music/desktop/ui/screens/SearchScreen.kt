@@ -114,8 +114,10 @@ fun SearchScreen(
         orchestrator.database.recentSearchDao().getRecentQueriesFlow(12)
     }.collectAsState(initial = emptyList())
 
-    val musicalIndex = remember(allTracks) { DesktopTrackMatcher.index(allTracks) }
-    fun resolveLocalMatch(track: TrackSummary): TrackListRow? = DesktopTrackMatcher.resolve(musicalIndex, track).selected
+    val musicalIndex = com.aura.music.domain.identity.rememberAsyncIndex<com.aura.music.domain.identity.MusicalCandidateIndex<TrackListRow>?>(
+        null, allTracks, orchestrator.apiToken,
+    ) { DesktopTrackMatcher.index(allTracks) }
+    fun resolveLocalMatch(track: TrackSummary): TrackListRow? = musicalIndex?.let { DesktopTrackMatcher.resolve(it, track).selected }
 
     fun performOnlineSearch(query: String) {
         if (query.trim().length < 2) return
