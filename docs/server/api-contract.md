@@ -1,5 +1,16 @@
 # API Contract
 
+## Recherche de contrôle par ISRC — candidat local
+
+`POST /me/metadata/resolve` accepte `lookup_isrc: false` par défaut. À `true`,
+le code cible connu (stockage privé prioritaire, contradiction refusée) est
+résolu par un unique GET catalogue `track/isrc:<code>`, sans recherche textuelle.
+Le résultat ajoute `catalogue_track_id` nullable. Un code retourné différent
+donne `needs_review/isrc_conflict`, une absence `unidentified`. Cette lecture
+authentifiée n'écrit aucune métadonnée. Les anciens clients restent compatibles ;
+un ancien serveur sans titre/référence retournés ne constitue pas un contrôle
+réussi. Le mode historique `isrc_only` avec code connu reste sans appel catalogue.
+
 ## ISRC facultatif sur Track
 
 Le [contrat ISRC](../architecture/isrc-track-contract.md) définit le champ cible

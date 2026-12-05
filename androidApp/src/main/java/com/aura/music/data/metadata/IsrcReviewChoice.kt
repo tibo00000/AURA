@@ -8,6 +8,8 @@ internal data class IsrcReviewEntry(
     val status: String,
     val choice: IsrcReviewChoice?,
     val decidedAt: Long?,
+    val lookup: IsrcReviewChoice? = null,
+    val lookupStatus: String? = null,
 )
 
 private val whitespace = Regex("\\s+")

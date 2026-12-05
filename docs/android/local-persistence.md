@@ -1,5 +1,20 @@
 # Android Local Persistence
 
+## Contrôle des anciens choix ISRC
+
+Le registre existant `metadata_transition_state` version 4 mémorise uniquement
+le contrôle catalogue des décisions résolues version 3 : `pending`, `same_title`,
+`different_title`, `unidentified`, `needs_review` ou `unavailable`. `choice_json`
+contient le résultat catalogue ; il ne remplace jamais le choix original version
+3. La date correspond au dernier contrôle. Aucun nouveau schéma ni nouvelle
+campagne d'attribution ; Room 13 et migration additive 12→13 du correctif revue
+restent inchangés. Le filtre des titres différents s'applique à tout l'historique,
+avant la limite d'affichage de 100. Une correction explicite actualise le contrôle
+dans la même transaction locale. Les vérifications sont des lectures réseau,
+sans mutation synchronisée ni nouvelle entrée d'outbox.
+Accès permanent : Paramètres → Bibliothèque locale & Données → Vérifier les ISRC
+→ Déjà traités → Titres différents, y compris après fermeture de la bannière.
+
 ## Objectif
 Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persistes dans `Room`, et quelles donnees doivent survivre a un redemarrage de l'application.
 

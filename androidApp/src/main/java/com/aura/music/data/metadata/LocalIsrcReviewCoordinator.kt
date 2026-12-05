@@ -30,13 +30,16 @@ internal class LocalIsrcReviewCoordinator(
     private val mutex = Mutex()
     private val _progress = MutableStateFlow<IsrcEnrichmentProgress?>(null)
     val progress = _progress.asStateFlow()
+    private val historyVerifier = IsrcHistoryVerifier(database, auth, api, networkAllowed)
+    val historyProgress = historyVerifier.progress
+    suspend fun verifyHistory(owner: AuthSessionManager.Scope) = historyVerifier.pass(owner)
     private val searches = linkedMapOf<String, List<TrackSummary>>()
     private val details = linkedMapOf<String, MetadataResolveResultDto>()
     private var cacheOwner: AuthSessionManager.Scope? = null
     private val choiceJson = Json { ignoreUnknownKeys = true }
     private val dao get() = database.metadataTransitionDao()
 
-    fun clear() { _progress.value = null }
+    fun clear() { _progress.value = null; historyVerifier.clear() }
     private fun requireCurrent(owner: AuthSessionManager.Scope) {
         if (!auth.isCurrent(owner)) throw CancellationException("Review owner changed")
     }
@@ -115,12 +118,14 @@ internal class LocalIsrcReviewCoordinator(
             searchLocked(owner, query).filter { PlaylistRecordingIdentity.parse(it.id)?.provider == "deezer" }.distinctBy { it.id }
         } }
 
-    suspend fun processedTracks(owner: AuthSessionManager.Scope, query: String = ""): List<IsrcReviewEntry> =
+    suspend fun processedTracks(owner: AuthSessionManager.Scope, query: String = "", onlyDifferent: Boolean = false): List<IsrcReviewEntry> =
         withContext(Dispatchers.IO) { mutex.withLock {
             useOwner(owner)
-            dao.processedTracks(owner.userId, VERSION, query.trim().take(200), 100).map { row ->
+            dao.processedTracks(owner.userId, VERSION, query.trim().take(200), 100, onlyDifferent).map { row ->
                 IsrcReviewEntry(row.track, row.status,
-                    row.choiceJson?.let { runCatching { choiceJson.decodeFromString<IsrcReviewChoice>(it) }.getOrNull() }, row.decidedAt)
+                    row.choiceJson?.let { runCatching { choiceJson.decodeFromString<IsrcReviewChoice>(it) }.getOrNull() }, row.decidedAt,
+                    row.lookupJson?.let { runCatching { choiceJson.decodeFromString<MetadataIsrcCheck>(it).result }.getOrNull() }
+                        ?.takeIf { normalizeIsrc(it.isrc) == normalizeIsrc(row.track.isrc) }, row.lookupStatus)
             }.also { requireCurrent(owner) }
         } }
 
@@ -238,6 +243,9 @@ internal class LocalIsrcReviewCoordinator(
             dao.save(state.copy(status = terminal, attempts = state.attempts + 1,
                 choiceJson = if (applied && choice != null) choiceJson.encodeToString(choice) else state.choiceJson,
                 decidedAt = if (applied && status in setOf("resolved", "left_without_isrc")) System.currentTimeMillis() else state.decidedAt))
+            if (applied && choice != null) dao.save(MetadataTransitionStateEntity(owner.userId, expected.id,
+                IsrcHistoryVerifier.VERSION, if (hasDifferentTitle(expected.title, choice.title)) "different_title" else "same_title",
+                choiceJson = choiceJson.encodeToString(MetadataIsrcCheck(choice.isrc, choice)), decidedAt = System.currentTimeMillis()))
         } }
         if (changed) { requireCurrent(owner); onChanged() }
         return applied

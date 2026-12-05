@@ -7,6 +7,28 @@ import java.sql.DriverManager
 import kotlin.test.*
 
 class IsrcReviewStorageTest {
+    @Test fun lookupContractIsOptionalAndDifferentFilterRunsBeforeDisplayLimit() = runBlocking {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString<com.aura.music.data.network.MetadataResolveRequestDto>("""{"track_id":"local","title":"Song","artist_name":"Artist"}""")
+        assertFalse(old.lookupIsrc)
+        val result = json.decodeFromString<com.aura.music.data.network.MetadataResolveResultDto>("""{"status":"resolved","catalogue_track_id":"deezer:42","future":true}""")
+        assertEquals("deezer:42", result.catalogueTrackId)
+        val file = File.createTempFile("isrc-history-filter-", ".db"); file.delete()
+        val db = createAuraDatabase(file)
+        try {
+            repeat(121) { n ->
+                val track = TrackEntity("$n", null, null, "Song $n", "song", "Artist", canonicalAudioSourceType = "local",
+                    isLiked = false, isDownloadedByAura = false, createdAt = 1, updatedAt = 1, isrc = "GBDUW0000059")
+                db.trackDao().upsertTrack(track)
+                db.metadataTransitionDao().save(MetadataTransitionStateEntity("owner", track.id, 3, "resolved", decidedAt = n.toLong()))
+                db.metadataTransitionDao().save(MetadataTransitionStateEntity("owner", track.id, 4, if (n == 0) "different_title" else "same_title"))
+            }
+            assertEquals(100, db.metadataTransitionDao().processedTracks("owner", 3, "", 100).size)
+            assertEquals("0", db.metadataTransitionDao().processedTracks("owner", 3, "", 100, true).single().track.id)
+            assertTrue(db.metadataTransitionDao().processedTracks("other", 3, "", 100, true).isEmpty())
+        } finally { db.close(); file.delete() }
+    }
+
     @Test fun realV12MigrationPreservesPreviousDecisionsAndNullableChoiceSnapshot() = runBlocking {
         val file = File.createTempFile("isrc-review-v12-", ".db")
         Class.forName("org.sqlite.JDBC")

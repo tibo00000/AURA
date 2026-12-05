@@ -68,12 +68,16 @@ data class MetadataReviewRow(
     @ColumnInfo(name = "review_status") val status: String,
     @ColumnInfo(name = "choice_json") val choiceJson: String?,
     @ColumnInfo(name = "decided_at") val decidedAt: Long?,
+    @ColumnInfo(name = "lookup_json") val lookupJson: String? = null,
+    @ColumnInfo(name = "lookup_status") val lookupStatus: String? = null,
 )
 
 @Dao
 interface MetadataTransitionDao {
-    @Query("SELECT tracks.*, state.status AS review_status,state.choice_json,state.decided_at FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('resolved','left_without_isrc') AND (tracks.title LIKE '%'||:query||'%' OR tracks.display_artist_name LIKE '%'||:query||'%' OR state.choice_json LIKE '%'||:query||'%') ORDER BY state.decided_at DESC,tracks.title,tracks.id LIMIT :limit")
-    suspend fun processedTracks(userId: String, version: Int, query: String, limit: Int): List<MetadataReviewRow>
+    @Query("SELECT tracks.*, state.status AS review_status,state.choice_json,state.decided_at,checked.choice_json AS lookup_json,checked.status AS lookup_status FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id LEFT JOIN metadata_transition_state AS checked ON checked.track_id=tracks.id AND checked.user_id=state.user_id AND checked.version=:lookupVersion WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('resolved','left_without_isrc') AND (:onlyDifferent=0 OR checked.status='different_title') AND (tracks.title LIKE '%'||:query||'%' OR tracks.display_artist_name LIKE '%'||:query||'%' OR state.choice_json LIKE '%'||:query||'%' OR checked.choice_json LIKE '%'||:query||'%') ORDER BY state.decided_at DESC,tracks.title,tracks.id LIMIT :limit")
+    suspend fun processedTracks(userId: String, version: Int, query: String, limit: Int, onlyDifferent: Boolean = false, lookupVersion: Int = 4): List<MetadataReviewRow>
+    @Query("INSERT OR IGNORE INTO metadata_transition_state(user_id,track_id,version,status,attempts) SELECT :userId,tracks.id,:lookupVersion,'pending',0 FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:choiceVersion AND state.status='resolved' AND tracks.isrc IS NOT NULL")
+    suspend fun seedIsrcChecks(userId: String, choiceVersion: Int = 3, lookupVersion: Int = 4)
     @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version AND track_id=:trackId")
     suspend fun state(userId: String, version: Int, trackId: String): MetadataTransitionStateEntity?
     @Query("SELECT tracks.* FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('needs_review','skipped_changed') AND tracks.isrc IS NULL ORDER BY tracks.title,tracks.id LIMIT :limit")

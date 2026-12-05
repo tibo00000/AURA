@@ -41,7 +41,10 @@ class AuraAppContainer(context: Context) {
                     while (authSessionManager.isCurrent(owner)) {
                         enrichmentSettings = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { database.userSettingsDao().getSettings() }
                         isrcEnrichmentCoordinator.pass(owner)
-                        if (isrcEnrichmentCoordinator.progress.value?.phase == "completed") localIsrcReviewCoordinator.pass(owner)
+                        if (isrcEnrichmentCoordinator.progress.value?.phase == "completed") {
+                            localIsrcReviewCoordinator.pass(owner)
+                            localIsrcReviewCoordinator.verifyHistory(owner)
+                        }
                         val localOnly = isrcEnrichmentCoordinator.progress.value?.phase == "running"
                         if (!localOnly) legacy.run(owner, maxTracks = 5)
                         kotlinx.coroutines.delay(if (localOnly) 500 else 60_000)

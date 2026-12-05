@@ -47,6 +47,7 @@ from app.schemas.artist_credits import ArtistCredit
 class MetadataResolveRequest(BaseModel):
     isrc: Isrc = None
     isrc_only: bool = False
+    lookup_isrc: bool = False
     track_id: str = Field(min_length=1, max_length=250)
     title: str = Field(min_length=1, max_length=512)
     artist_name: str = Field(min_length=1, max_length=512)

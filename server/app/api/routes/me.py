@@ -913,7 +913,7 @@ async def resolve_missing_metadata(
     payload: MetadataResolveRequest,
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    from app.services.metadata_transition import resolve_metadata, resolve_target_isrc
+    from app.services.metadata_transition import resolve_metadata, resolve_target_isrc, resolve_isrc_reference
     from app.api.routes.downloads import download_service
     from app.api.routes.sync_files import read_stored_target_isrc
     from app.domain.isrc import merge_isrc
@@ -924,7 +924,7 @@ async def resolve_missing_metadata(
             if merge_isrc(stored, payload.isrc).conflict:
                 return ResponseEnvelope(data=dict(status='needs_review', version=1, reason='isrc_conflict', isrc=stored))
             metadata['isrc'] = stored
-        resolver = resolve_target_isrc if payload.isrc_only else resolve_metadata
+        resolver = resolve_isrc_reference if payload.lookup_isrc else (resolve_target_isrc if payload.isrc_only else resolve_metadata)
         result = await resolver(download_service.deezer_client, payload.track_id, metadata)
         return ResponseEnvelope(data=result)
     except Exception as exc:

@@ -33,6 +33,7 @@ Chaque item suit cette structure :
 | AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Source ff328692 ; 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publié via REL-ISRC-LOCAL |
 | REL-ISRC-LOCAL | backend, android, ops | Publier le rattrapage local et sa revue en OTA 0.10.0 | completed | AND-ISRC-LOCAL | `docs/ops/ota-deployment-guide.md`, `docs/architecture/isrc-track-contract.md` | Backend sain, OTA/code16, signature et SHA public vérifiés ; aucune migration, installation native ou publication Git |
 | FIX-ISRC-REVIEW | backend, android, shared, JVM | Débloquer les durées inconnues et corriger les choix ISRC avec historique | completed | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Local : 624 backend Linux, 331 Android + benchmark 1082/11/4 ms, 39 shared/32 JVM ; choix mémorisé et badge vérifiés, publication non effectuée, version 0.11.0/code17 maintenue |
+| AND-ISRC-CHECK | backend, android, shared | Contrôler les anciennes décisions par recherche ISRC et filtrer les titres différents | completed | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Local : 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM ; registre v4 séparé, candidat non publié, 0.11.0/code17 conservés |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -861,7 +862,94 @@ aucun fichier Tauri touché. Essai sur téléphone restant après publication.
 migration Room additive se fait à l'ouverture du client mis à jour. Aucun SQL
 distant, changement de configuration ou enrichissement global à relancer.
 
+## Contrôle rétrospectif AND-ISRC-CHECK — 6 décembre 2026
+
+Base locale : `fix/isrc-review-recovery`, parent `4fcdd7fc` (correctif recherche,
+historique et correction explicite), issue de main `9e50551b`. Complément demandé
+pour retrouver les titres correspondant aux ISRC déjà choisis, sans nouvelle
+attribution. Version déployée 0.11.0/code17 conservée ; candidat non publié.
+
+- Backend : `lookup_isrc` facultatif, un appel au détail `track/isrc:<code>` via
+  le client existant, titre/crédits/album/durée et `catalogue_track_id` retournés.
+  Contradictions de cible privée et de code fournisseur explicites, aucune écriture.
+  Le mode `isrc_only` historique reste sans réseau lorsque le code est connu.
+- Android/shared : registre de contrôle version 4 séparé des décisions version 3,
+  sans nouveau schéma (Room 13 du correctif précédent inchangé). Résultat et absence
+  mémorisés ; réutilisation par code, cinq recherches maximum par minute, trois
+  échecs transitoires par piste maximum. Contradictions propres à une cible et
+  indisponibilités ne polluent pas les résultats réutilisés pour une autre piste.
+- Affichage : « Votre choix » lorsque le snapshot existe, « Retrouvé par ISRC »
+  pour une ancienne décision reconstruite, badge « Titre différent », filtre
+  appliqué avant la limite de 100. Accès permanent par Paramètres → Vérifier les
+  ISRC → Déjà traités. Confirmation manuelle disponible pour corriger ; titre,
+  pochette, album, favoris et ressource audio restent conservés.
+- Exécution IO, mutex du contrôleur et protections de session/révision ; aucun
+  travail réseau par ligne ou recomposition. Boucle automatique après 30 s,
+  ouverture explicite de l’historique partageant le même budget réseau. Un choix
+  récent alimente le contrôle local sans requête supplémentaire.
+
+Vérifications (rapports ignorés `reports/local/isrc-history-lookup/`) :
+
+| Vérification | Résultat |
+|---|---|
+| Backend ciblé Windows | 31 réussis, sans ignoré |
+| Backend complet Linux, image locale existante et réseau désactivé | 634 réussis, sans ignoré, 115.02 s ; avertissement de dépréciation Starlette existant |
+| Ciblage shared + Android | 2 shared et 33 Android réussis ; benchmark dédié 1202/13/5 ms |
+| Suites complètes shared/JVM/Android | 40 / 32 / 340 réussis, zéro échec/erreur/ignoré ; Gradle 3 min 8 s |
+| Benchmark dédié obligatoire après la suite fonctionnelle | 1 réussi ; index 50k 1217 ms < 3000 ; recherches 14/8 ms < 250, moteur/test/seuils identiques à main |
+| Rendu Android natif 360 dp | Source du résultat, comparaison des titres, filtre et badge contrôlés visuellement (`ui-isrc-lookup.png`) |
+
+Couverture nouvelle : lookup exact sans recherche textuelle, ancien contrat sans
+nouvel appel, absence/incomplétude/conflit catalogue, contrôle de cible propriétaire
+sans écriture ; migration héritée et filtre au-delà de 100 résultats ; séparation
+choix/observation, réutilisation persistée d’un code et des absences, budget partagé
+entre ouvertures, arrêt après trois échecs, ancien serveur sans capacité de lookup,
+édition concurrente et changement de compte, aucun réseau pour un vrai choix mémorisé.
+
+Historique de validation conservé : accès initial au cache Gradle bloqué par le
+sandbox avant lancement, puis wrapper autorisé ; premier run ciblé en échec de
+compilation (deux smart casts de propriétés nullable publiques d’un autre module),
+corrigé par variables locales. Deuxième run : 32/33 Android, un échec révélant la
+réutilisation d’une indisponibilité ; restriction du cache aux observations
+exploitables/absences et troisième run concluant. Le bytecode du deuxième run
+contenait encore l’ancien prédicat, la correction source ayant été enregistrée
+pendant sa compilation. Deux relances correctives au total, aucune assertion ni
+seuil affaibli. Les résultats du deuxième run et les XML finaux sont conservés.
+
+Commandes requises (JDK x64 local, wrapper et `--max-workers=1`) :
+
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest --tests com.aura.music.IsrcReviewStorageTest :androidApp:testDebugUnitTest --tests com.aura.music.data.metadata.IsrcHistoryVerifierTest --tests com.aura.music.data.metadata.LocalIsrcReviewTest --tests com.aura.music.ui.screens.IsrcReviewScreenTest --max-workers=1
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+
+Backend ciblé : Python local existant, `TESTING=1`, `PYTHONPATH=<checkout>/server`,
+`-m pytest -q server/tests/test_isrc_history_lookup.py server/tests/test_isrc_enrichment.py server/tests/test_isrc_review_recovery.py -p no:cacheprovider`.
+Suite complète : image locale `aura-api:release-0.7.0-20261201`, Linux amd64,
+`--network none`, sources montées en lecture seule et rapports montés séparément,
+`python -m pytest -q tests -p no:cacheprovider --junitxml=/reports/python-full-linux.xml`.
+
+Limites : une édition actuelle du catalogue n’est pas une preuve de l’édition
+cliquée à l’époque ; un titre différent est à vérifier, pas une erreur certifiée.
+Les décisions déjà présentes dans le registre local sont contrôlées après mise à
+jour/connexion ; aucune liste personnelle de divergences n’est prétendue vérifiée
+depuis les tests synthétiques. Pas de nouvel historique de décisions cloud.
+Sans résultat vérifiable, la revue manuelle existante reste accessible.
+
+Actions externes requises : publier le backend et une mise à jour Android après
+autorisation ; migration Room 12→13 automatique à l’ouverture du nouveau client,
+aucune migration distante/configuration supplémentaire. Aucun push, merge,
+packaging, installation ou déploiement effectué. Parité Tauri #6 indépendante,
+non commencée ; contrat et suivi local complétés, aucun code Tauri modifié.
+Configuration `local.properties` restaurée à l’identique après les tests (contrôle
+SHA-256). Checkout Tauri conservé à `80820aac`, diff suivi inchangé
+`b71c74faa6adcdeefd5246a4d489df2db883b3cccf6d51af77f2f11b76ae643b`.
+Vérification finale concluante et contrôle de cohérence documentaire réalisés ;
+commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
+
 ## Journal des changements
+
+- 2026-12-06T00:41:19+01:00 | code, api, docs | AND-ISRC-CHECK | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Contrôle rétrospectif par ISRC séparé des choix, filtre des titres différents et résultats mémorisés ; 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM concluants ; candidat local sans publication.
 
 - 2026-12-06T00:05:19+01:00 | code, api, schema, docs | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Réparation locale du null duration_ms reproduit sur Bang PNL, reprise/correction des choix et snapshot avec badge Titre différent ; Room 12→13 additive, vérifications concluantes, aucune publication.
 

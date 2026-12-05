@@ -598,9 +598,9 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Storage
                 ) {
                     Button(onClick = onIsrcReview, modifier = Modifier.fillMaxWidth()) {
-                        Text("Identifier les morceaux sans ISRC")
+                        Text("Vérifier les ISRC")
                     }
-                    Text("Vérifiez les correspondances restantes. Vos choix sont mémorisés.",
+                    Text("Identifiez les morceaux restants et retrouvez vos choix déjà traités.",
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),

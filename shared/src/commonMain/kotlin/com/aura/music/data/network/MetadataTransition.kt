@@ -13,6 +13,7 @@ data class MetadataResolveRequestDto(
     val artists: List<ArtistCreditDto> = emptyList(),
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("isrc_only") val isrcOnly: Boolean = false,
+    @SerialName("lookup_isrc") val lookupIsrc: Boolean = false,
 )
 
 @Serializable
@@ -28,4 +29,5 @@ data class MetadataResolveResultDto(
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
     val reason: String? = null,
+    @SerialName("catalogue_track_id") val catalogueTrackId: String? = null,
 )

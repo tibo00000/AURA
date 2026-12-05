@@ -98,3 +98,13 @@ snapshot du choix futur et l'indicateur « Titre différent ». L'ancien choix e
 n'est pas connu lorsque seul le code a été enregistré. Tauri devra reprendre ces
 garanties selon ses infrastructures ; aucun schéma Room ne lui est imposé.
 Développement et publication Tauri restent indépendants, non commencés.
+
+## Contrôle rétrospectif des ISRC — candidat local
+
+Le contrat facultatif `lookup_isrc` et le résultat `catalogue_track_id` permettent
+un contrôle en lecture seule des codes déjà attribués. Distinguer « Votre choix »
+(snapshot véritable) de « Retrouvé par ISRC » (édition actuelle du catalogue).
+Le badge et le filtre « Titres différents » servent à la revue, sans correction
+automatique ; mémoriser les résultats et borner les requêtes. Les anciens clients
+et le mode `isrc_only` historique restent compatibles. Aucun registre Room imposé
+à Tauri. Complément de #5/#6, Tauri toujours `not_started`, non bloquant et préservé.

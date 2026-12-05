@@ -1,5 +1,25 @@
 # ISRC sur Track
 
+## Vérification rétrospective des choix — candidat local
+
+Une recherche explicite par ISRC permet de vérifier les anciennes décisions sans
+réécrire le Track ni la décision originale. Le résultat est présenté comme
+« Retrouvé par ISRC » : le catalogue peut exposer plusieurs éditions d'un même
+enregistrement, il ne restitue pas nécessairement l'édition choisie à l'époque.
+Le badge « Titre différent » ignore seulement la casse et les espaces.
+
+Le registre local version 4 conserve ces vérifications séparément des décisions
+version 3, avec résultat, date et tentatives. Au plus cinq codes distincts sont
+interrogés par minute, sur IO et sous la politique réseau existante. La boucle
+automatique attend 30 secondes après le démarrage ; ouvrir l'historique peut
+déclencher un lot borné, avec le même budget. Les codes identiques réutilisent
+un résultat catalogue exploitable ou son absence persistée ; les contradictions
+propres à une cible ne sont pas propagées aux autres. Trois échecs transitoires
+maximum par piste, résultat absent/contradictoire
+terminal. Un choix nouveau fournit directement la comparaison sans réseau.
+Un changement de compte ou d'ISRC pendant la requête invalide son résultat.
+Les vérifications ne modifient jamais titre, audio, favoris ou ISRC.
+
 Statut : L1–L5 et correctif L4.1 livrés en 0.9.0 ; rattrapage des pistes locales et revue publiés pour backend/Android en 0.10.0 le 4 décembre 2026. Tauri indépendant et non commencé. Résultats : BUILD.md.
 
 ## Identité et format

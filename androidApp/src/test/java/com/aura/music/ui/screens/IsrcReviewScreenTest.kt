@@ -162,6 +162,24 @@ class IsrcReviewScreenTest {
         compose.runOnIdle { assertEquals(0, saved); assertEquals(1, skipped) }
     }
 
+    @Test fun legacyLookupIsClearlyLabelledAndDifferentTitleFilterIsAccessible() {
+        val lookup = IsrcReviewChoice("deezer:42", "Harder, Better, Faster, Stronger", "Daft Punk", "Discovery", 180000, "GBDUW0000059")
+        val entry = IsrcReviewEntry(track.copy(isrc = lookup.isrc), "resolved", null, null, lookup, "different_title")
+        var filtered by mutableStateOf(false)
+        compose.setContent { AuraTheme {
+            IsrcHistoryContent(listOf(entry), "", false, null, null,
+                onQuery = {}, onSelect = {}, onNavigateBack = {}, onlyDifferent = filtered, onDifferent = { filtered = it },
+                verification = "Vérification des anciens ISRC : 1/1 · 1 titres différents")
+        } }
+        compose.onNodeWithText("Retrouvé par ISRC").assertExists()
+        compose.onNodeWithText("Harder, Better, Faster, Stronger — Daft Punk").assertExists()
+        compose.onNodeWithText("Titre différent").assertExists()
+        compose.onNodeWithText("Votre choix").assertDoesNotExist()
+        compose.onNodeWithText("Titres différents").performClick()
+        compose.runOnIdle { assertTrue(filtered) }
+        capture("isrc-lookup")
+    }
+
     private fun capture(name: String) {
         compose.mainClock.advanceTimeBy(500)
         val root = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }

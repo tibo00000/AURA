@@ -38,6 +38,8 @@ internal fun IsrcReviewScreen(coordinator: LocalIsrcReviewCoordinator, owner: Au
     var notice by remember(owner) { mutableStateOf<String?>(null) }
     var historyMode by rememberSaveable(owner?.userId, owner?.epoch) { mutableStateOf(false) }
     var historyQuery by rememberSaveable(owner?.userId, owner?.epoch) { mutableStateOf("") }
+    var onlyDifferent by rememberSaveable(owner?.userId, owner?.epoch) { mutableStateOf(false) }
+    val historyProgress by coordinator.historyProgress.collectAsState()
     var history by remember(owner) { mutableStateOf<List<IsrcReviewEntry>>(emptyList()) }
     var selected by remember(owner) { mutableStateOf<IsrcReviewEntry?>(null) }
     var deferred by remember(owner) { mutableStateOf(emptySet<String>()) }
@@ -45,16 +47,23 @@ internal fun IsrcReviewScreen(coordinator: LocalIsrcReviewCoordinator, owner: Au
     var searchTicket by remember(owner) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val track = if (historyMode) selected?.track else tracks.firstOrNull { it.id !in deferred }
-    LaunchedEffect(owner, revision, progress?.analysed, historyMode, historyQuery) {
+    LaunchedEffect(owner, revision, progress?.analysed, historyMode, historyQuery, onlyDifferent, historyProgress) {
         if (owner == null) { listLoading = false; return@LaunchedEffect }
         listLoading = true
         try {
-            if (historyMode) history = coordinator.processedTracks(owner, historyQuery)
+            if (historyMode) history = coordinator.processedTracks(owner, historyQuery, onlyDifferent)
             else tracks = coordinator.reviewTracks(owner)
         }
         catch (c: CancellationException) { throw c }
         catch (_: Exception) { error = "Liste indisponible. Réessayez." }
         finally { listLoading = false }
+    }
+    LaunchedEffect(owner, historyMode) {
+        if (owner != null && historyMode) {
+            try { coordinator.verifyHistory(owner) }
+            catch (c: CancellationException) { throw c }
+            catch (_: Exception) { error = "Vérification indisponible. Elle reprendra automatiquement." }
+        }
     }
     var query by rememberSaveable(owner?.userId, owner?.epoch, track?.id) {
         mutableStateOf(track?.let { "${it.title} ${it.displayArtistName}" }.orEmpty())
@@ -110,7 +119,12 @@ internal fun IsrcReviewScreen(coordinator: LocalIsrcReviewCoordinator, owner: Au
     }
     if (historyMode && selected == null) {
         IsrcHistoryContent(history, historyQuery, listLoading, error, notice, tabs,
-            onQuery = { historyQuery = it }, onSelect = { selected = it; error = null; notice = null }, onNavigateBack = onNavigateBack)
+            onQuery = { historyQuery = it }, onSelect = { selected = it; error = null; notice = null }, onNavigateBack = onNavigateBack,
+            onlyDifferent = onlyDifferent, onDifferent = { onlyDifferent = it },
+            verification = historyProgress?.takeIf { it.owner == owner }?.let {
+                "Vérification des anciens ISRC : ${it.checked}/${it.total} · ${it.different} ${if (it.different == 1) "titre différent" else "titres différents"}" +
+                    if (it.unavailable > 0) " · ${it.unavailable} sans résultat vérifiable" else ""
+            })
         return
     }
     IsrcReviewContent(track, candidates, listLoading || searchLoading, saving, query,
@@ -122,7 +136,7 @@ internal fun IsrcReviewScreen(coordinator: LocalIsrcReviewCoordinator, owner: Au
         onRefresh = { cancelSearch(); deferred = emptySet(); revision++ },
         onNavigateBack = { if (historyMode) { cancelSearch(); selected = null } else onNavigateBack() },
         onSkip = { cancelSearch(); if (historyMode) selected = null else track?.let { deferred = deferred + it.id }; error = null; notice = null },
-        header = tabs, choice = selected?.choice,
+        header = tabs, choice = selected?.choice, lookup = selected?.lookup,
         previousChoiceUnknown = selected?.let { it.status == "resolved" && it.choice == null } == true,
         emptyText = if (track == null && deferred.isNotEmpty()) "Les morceaux passés restent à identifier. Actualisez la liste pour les reprendre." else null)
 }
@@ -135,6 +149,7 @@ internal fun IsrcReviewContent(
     onLeave: () -> Unit, onRefresh: () -> Unit, onNavigateBack: () -> Unit,
     onSkip: () -> Unit = {}, header: @Composable () -> Unit = {},
     choice: IsrcReviewChoice? = null, previousChoiceUnknown: Boolean = false, emptyText: String? = null,
+    lookup: IsrcReviewChoice? = null,
 ) {
     var pending by remember(track?.id) { mutableStateOf<TrackSummary?>(null) }
     pending?.let { candidate ->
@@ -171,6 +186,7 @@ internal fun IsrcReviewContent(
                     Text("${track.displayAlbumTitle ?: "Album inconnu"} · ${duration(track.durationMs)}", color = TextSecondary)
                     track.isrc?.let { Text("ISRC actuel : $it", style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
                     if (choice != null) RecordedChoice(track, choice)
+                    else if (lookup != null) RecordedChoice(track, lookup, retrieved = true)
                     else if (previousChoiceUnknown) Text("Choix d'origine non mémorisé : seul l'ISRC a été conservé.",
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
@@ -219,9 +235,9 @@ internal fun DifferentTitleIndicator() {
 }
 
 @Composable
-private fun RecordedChoice(track: TrackEntity, choice: IsrcReviewChoice) {
+private fun RecordedChoice(track: TrackEntity, choice: IsrcReviewChoice, retrieved: Boolean = false) {
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(if (choice.automatic) "Correspondance automatique" else "Votre choix", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+        Text(if (retrieved) "Retrouvé par ISRC" else if (choice.automatic) "Correspondance automatique" else "Votre choix", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
         Text("${choice.title} — ${choice.artist}", color = TextPrimary)
         choice.album?.let { Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall) }
         if (hasDifferentTitle(track.title, choice.title)) DifferentTitleIndicator()
@@ -232,6 +248,7 @@ private fun RecordedChoice(track: TrackEntity, choice: IsrcReviewChoice) {
 internal fun IsrcHistoryContent(
     entries: List<IsrcReviewEntry>, query: String, loading: Boolean, error: String?, notice: String?,
     header: @Composable () -> Unit = {}, onQuery: (String) -> Unit, onSelect: (IsrcReviewEntry) -> Unit, onNavigateBack: () -> Unit,
+    onlyDifferent: Boolean = false, onDifferent: (Boolean) -> Unit = {}, verification: String? = null,
 ) {
     RouteScaffold(title = "Identifier les morceaux", onNavigateBack = onNavigateBack) {
         LazyColumn(Modifier.fillMaxSize().testTag("isrc_history_list"), contentPadding = PaddingValues(20.dp),
@@ -239,6 +256,10 @@ internal fun IsrcHistoryContent(
             item(key = "tabs") { header() }
             item(key = "search") {
                 Text("Retrouvez un morceau et corrigez son identification. Les choix récents apparaissent en premier.", color = TextSecondary)
+                Text("Les anciens choix sont retrouvés par ISRC. Le catalogue peut présenter une autre édition : un titre différent est un point à vérifier.",
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                verification?.let { Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall) }
+                FilterChip(selected = onlyDifferent, onClick = { onDifferent(!onlyDifferent) }, label = { Text("Titres différents") })
                 OutlinedTextField(query, onValueChange = onQuery, label = { Text("Rechercher un morceau traité") }, modifier = Modifier.fillMaxWidth())
             }
             if (loading) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -251,7 +272,9 @@ internal fun IsrcHistoryContent(
                     Text(entry.track.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(entry.track.displayArtistName, color = TextSecondary)
                     if (entry.choice != null) RecordedChoice(entry.track, entry.choice)
+                    else if (entry.lookup != null) RecordedChoice(entry.track, entry.lookup, retrieved = true)
                     else Text(if (entry.status == "left_without_isrc") "Votre choix : laisser sans ISRC"
+                        else if (entry.lookupStatus in setOf("unidentified", "needs_review", "unavailable")) "ISRC sans résultat vérifiable. Vérification manuelle possible."
                         else "Choix d'origine non mémorisé : seul l'ISRC a été conservé.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     entry.track.isrc?.let { Text("ISRC : $it", style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
                     TextButton(onClick = { onSelect(entry) }) { Text("Revoir l'identification") }

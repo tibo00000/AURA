@@ -10,6 +10,28 @@ from app.domain.musical_identity import compare_musical_identity, MusicalCompari
 VERSION = 1
 
 
+async def resolve_isrc_reference(client, track_id, metadata):
+    """Explicit read-only audit; a catalogue edition is not the original user choice."""
+    code = target_isrc(metadata)
+    if not code:
+        return dict(status='unidentified', version=VERSION, reason='missing_isrc')
+    try:
+        candidate = await client.get_track('isrc:' + code)
+    except DeezerNotFound:
+        return dict(status='unidentified', version=VERSION, reason='isrc_not_found')
+    if deezer_recording_fields(candidate).get('isrc') != code:
+        return dict(status='needs_review', version=VERSION, reason='isrc_conflict', isrc=code)
+    credits = deezer_artist_credits(candidate)
+    title = candidate.get('title')
+    provider_id = candidate.get('id')
+    if not credits or not isinstance(title, str) or not title.strip() or not str(provider_id).isdigit():
+        return dict(status='unidentified', version=VERSION, reason='incomplete_catalogue')
+    album = candidate.get('album') or {}
+    return dict(status='resolved', version=VERSION, isrc=code, title=title, artists=credits,
+        catalogue_track_id=build_aura_id('track', 'deezer', str(provider_id)),
+        album_title=album.get('title'), duration_ms=(candidate.get('duration') or 0) * 1000)
+
+
 async def resolve_target_isrc(client, track_id, metadata):
     """Bounded ISRC backfill: known value or exact catalogue reference, never a text guess."""
     known = target_isrc(metadata)
