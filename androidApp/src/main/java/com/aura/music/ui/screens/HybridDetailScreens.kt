@@ -113,7 +113,7 @@ private fun TrackSummary.toTrackListRow(artistId: String? = null, albumId: Strin
     artistName = displayArtistName,
     albumTitle = displayAlbumTitle,
     contentUri = null,
-    durationMs = durationMs.toLong(),
+    durationMs = durationMs?.toLong() ?: 0L,
     coverUri = coverUri,
     isLiked = isLiked,
     createdAt = 0L,
@@ -1222,8 +1222,8 @@ fun InteractiveOnlineTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val durationStr = if (track.durationMs > 0) {
-                FastTimeFormatter.formatDuration(track.durationMs.toLong())
+            val durationStr = if ((track.durationMs ?: 0) > 0) {
+                FastTimeFormatter.formatDuration((track.durationMs?.toLong() ?: 0L))
             } else null
             val subtext = listOfNotNull(track.displayArtistName, durationStr).joinToString(" • ")
             Text(

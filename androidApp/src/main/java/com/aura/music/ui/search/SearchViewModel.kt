@@ -423,7 +423,7 @@ class SearchViewModel(
                         title = track.title,
                         artistName = track.displayArtistName,
                         albumTitle = track.displayAlbumTitle,
-                        durationMs = track.durationMs.toLong(),
+                        durationMs = (track.durationMs?.toLong() ?: 0L),
                         coverUri = track.coverUri,
                     )
                 }

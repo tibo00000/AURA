@@ -19,6 +19,7 @@ import io.ktor.http.contentType
 import io.ktor.http.appendPathSegments
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 
 /**
  * Concrete implementation of [AuraApiService] using Ktor HTTP Client.
@@ -355,7 +356,8 @@ class KtorAuraApiService(
     ): AuraResponse<SyncedFileResponseData> = client.put("$cleanBaseUrl/me/sync/files/$trackId/metadata") {
         header("Authorization", token)
         contentType(ContentType.Application.Json)
-        setBody(request)
+        // A legacy server ignores replace_isrc. Omit default null metadata so it cannot clear covers/albums.
+        if (request.replaceIsrc) setBody(Json.encodeToJsonElement(request)) else setBody(request)
     }.body()
 
     override suspend fun batchUpdateSyncFilesMetadata(

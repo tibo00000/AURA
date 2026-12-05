@@ -11,6 +11,8 @@ import androidx.test.runner.lifecycle.Stage
 import com.aura.music.core.AuthSessionManager
 import com.aura.music.data.local.TrackEntity
 import com.aura.music.data.metadata.IsrcEnrichmentProgress
+import com.aura.music.data.metadata.IsrcReviewChoice
+import com.aura.music.data.metadata.IsrcReviewEntry
 import com.aura.music.data.network.TrackSummary
 import com.aura.music.ui.components.LibraryEnrichmentBanner
 import com.aura.music.ui.theme.AuraTheme
@@ -19,6 +21,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +52,8 @@ class IsrcReviewScreenTest {
         list.performScrollToNode(hasText("Choisir cet enregistrement"))
         compose.onNodeWithText("ISRC : GBDUW0000059").assertExists()
         compose.onNodeWithText("Choisir cet enregistrement").performClick()
+        compose.runOnIdle { assertNull(chosen) }
+        compose.onNodeWithText("Confirmer").performClick()
         compose.runOnIdle { assertEquals(row, chosen); assertEquals(0, leave) }
         list.performScrollToNode(hasText("Titre et artiste"))
         compose.onNodeWithText("Titre et artiste").performTextReplacement("Daft Punk Alive")
@@ -118,14 +123,53 @@ class IsrcReviewScreenTest {
         capture("banner")
     }
 
+    @Test fun historyShowsTheRecordedChoiceAndMarksDifferentTitlesWithoutInventingLegacyChoices() {
+        val selected = IsrcReviewChoice("deezer:42", "Get Lucky", "Daft Punk", "Random Access Memories", 180000, "GBDUW0000059")
+        val entry = IsrcReviewEntry(track.copy(isrc = selected.isrc), "resolved", selected, 100)
+        val legacy = IsrcReviewEntry(track.copy(id = "legacy", title = "BOKeTE", displayArtistName = "Bad Bunny", isrc = "FR9W12600001"), "resolved", null, null)
+        var clicked: IsrcReviewEntry? = null
+        compose.setContent { AuraTheme {
+            IsrcHistoryContent(listOf(entry, legacy), "", false, null, null,
+                onQuery = {}, onSelect = { clicked = it }, onNavigateBack = {})
+        } }
+        compose.onNodeWithText("Get Lucky — Daft Punk").assertExists()
+        compose.onNodeWithText("Titre différent").assertExists()
+        capture("history")
+        compose.onAllNodesWithText("Revoir l'identification")[0].performClick()
+        compose.runOnIdle { assertEquals(entry, clicked) }
+        compose.onNodeWithTag("isrc_history_list").performScrollToNode(hasText("Choix d'origine non mémorisé : seul l'ISRC a été conservé."))
+        compose.onNodeWithText("Choix d'origine non mémorisé : seul l'ISRC a été conservé.").assertIsDisplayed()
+    }
+
+    @Test fun differentTitleIsVisibleInProposalAndConfirmationAndCancelDoesNotWrite() {
+        val different = row.copy(title = "Get Lucky", durationMs = null)
+        var saved = 0; var skipped = 0
+        compose.setContent { AuraTheme {
+            IsrcReviewContent(track, listOf(different), false, false, "Daft Punk", null, null, 1, false,
+                onQuery = {}, onSearch = {}, onConfirm = { saved++ }, onLeave = { fail("Not a rejection") },
+                onRefresh = {}, onNavigateBack = {}, onSkip = { skipped++ })
+        } }
+        list.performScrollToNode(hasText("Titre différent"))
+        compose.onNodeWithText("Durée inconnue", substring = true).assertExists()
+        list.performScrollToNode(hasText("Choisir cet enregistrement"))
+        compose.onNodeWithText("Choisir cet enregistrement").performClick()
+        compose.onNodeWithText("Choix : Get Lucky — Daft Punk").assertExists()
+        compose.runOnIdle { assertEquals(0, saved) }
+        capture("confirmation")
+        compose.onNodeWithText("Annuler").performClick()
+        list.performScrollToNode(hasText("Passer ce morceau pour le moment"))
+        compose.onNodeWithText("Passer ce morceau pour le moment").performClick()
+        compose.runOnIdle { assertEquals(0, saved); assertEquals(1, skipped) }
+    }
+
     private fun capture(name: String) {
         compose.mainClock.advanceTimeBy(500)
         val root = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
             .first { File(it, "settings.gradle.kts").exists() }
-        val output = File(root, "reports/local/isrc-local/ui-$name.png").apply { parentFile!!.mkdirs() }
+        val output = File(root, "reports/local/isrc-review-recovery/ui-$name.png").apply { parentFile!!.mkdirs() }
         compose.runOnIdle {
             val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
-            val view = activity.window.decorView
+            val view = (ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window ?: activity.window).decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

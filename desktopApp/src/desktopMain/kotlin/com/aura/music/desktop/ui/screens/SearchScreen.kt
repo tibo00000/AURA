@@ -1932,7 +1932,7 @@ private fun DesktopOnlineTrackRow(
             Spacer(modifier = Modifier.width(32.dp))
 
             Text(
-                text = formatDuration(track.durationMs.toLong()),
+                text = formatDuration((track.durationMs?.toLong() ?: 0L)),
                 color = if (isHovered) PureWhite else PureWhite.copy(alpha = 0.5f),
                 fontSize = 12.sp,
                 modifier = Modifier.width(48.dp),

@@ -73,7 +73,8 @@ class AuraAppContainer(context: Context) {
                 enrichmentSettings = database.userSettingsDao().getSettings()
                 enrichmentNetworkAllowed()
             },
-            onChanged = localLibraryRepository::invalidateSearchIndex)
+            onChanged = localLibraryRepository::invalidateSearchIndex,
+            refreshedCloudInventory = { cloudFileRepository.getOrFetchCloudFiles(forceRefresh = true).getOrThrow() })
     }
     private val mediaStoreAudioDataSource by lazy { MediaStoreAudioDataSource(appContext) }
 

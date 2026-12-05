@@ -249,3 +249,31 @@ La résolution `isrc_only` peut retourner les champs de détail catalogue déjà
 prévus par le contrat facultatif ; aucun appel supplémentaire n'est nécessaire
 pour les obtenir. Les anciens clients restent compatibles. La parité #6 suit
 ce parcours indépendamment ; aucun travail Tauri n'est modifié.
+
+## Reprise et correction des choix d'identification
+
+Une durée catalogue absente/null est inconnue, jamais une preuve de rapprochement.
+Le contrat Kotlin l'accepte ; les vues/lecteurs utilisant une durée obligatoire
+emploient 0. La projection de recherche backend emploie aussi 0 pour les clients
+anciens. Le morceau sans durée reste affichable et sélectionnable manuellement,
+sans permettre son attribution automatique par comparaison de durée.
+
+L'écran peut passer temporairement un morceau en erreur sans enregistrer un refus,
+et consulter les éléments déjà traités du registre local version logique 3.
+Les nouveaux choix enregistrent la proposition sélectionnée (ID, titre, artiste,
+album, durée, ISRC confirmé, origine automatique/manuelle) et leur date, en même
+transaction que le code et l'état. Les anciens états restent valides ; leur choix
+exact n'a pas été mémorisé et ne peut pas être reconstitué comme un choix historique
+à partir du seul ISRC, partagé par plusieurs éditions.
+L'historique affiche cette limite, les futurs choix et l'indicateur « Titre différent »
+si la proposition ne porte pas le titre de la cible. Les propositions et la
+confirmation montrent le même indicateur.
+
+Seule une nouvelle décision utilisateur explicite depuis cet historique peut
+remplacer un ISRC attribué par ce rattrapage. La copie cloud personnelle compare
+ancien ISRC attendu et révision avant remplacement ; aucune modification des
+métadonnées personnelles, de l'audio, du cache global ou des autres utilisateurs.
+La confirmation distante précède la mise en cache locale et son choix historique.
+Un ancien serveur refuse de fait ce remplacement via la conservation du code ;
+le client conserve alors sa valeur locale et signale l'échec. Les flux ordinaires
+et automatiques continuent de préserver tout ISRC connu.

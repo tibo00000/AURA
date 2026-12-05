@@ -87,7 +87,7 @@ class DesktopDownloadManager(
                             normalizedTitle = track.title.lowercase().trim(),
                             displayArtistName = track.displayArtistName,
                             displayAlbumTitle = track.displayAlbumTitle,
-                            durationMs = track.durationMs.toLong(),
+                            durationMs = (track.durationMs?.toLong() ?: 0L),
                             coverUri = track.coverUri,
                             canonicalAudioSourceType = "cloud_only",
                             isLiked = false,

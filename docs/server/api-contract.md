@@ -974,6 +974,22 @@ ne modifient pas les tags physiques et sont ignorables par les anciens clients.
 
 ## Résolution ISRC ciblée — L5
 
+Les durées de `TrackSummary` sont facultatives : les clients acceptent omission
+et null comme inconnus. La projection `/search` renvoie 0 si le fournisseur n'a
+pas de durée, pour les clients hérités qui exigeaient un entier. Les données
+catalogue ne sont pas modifiées et 0 n'autorise aucun rapprochement strict.
+
+Pour une correction explicite d'un choix utilisateur, l'endpoint de métadonnées
+personnelles existant accepte `replace_isrc=true`, `expected_isrc` et
+`expected_updated_at`, avec un nouvel `isrc` valide. Ce mode écrit seulement le
+code personnel sous verrou, vérifie le code/révision attendus (409 en cas de
+concurrence), et accepte une répétition déjà appliquée sans nouvelle écriture.
+Sans ce mode, valeur connue/null/conflit gardent leur conservation antérieure.
+Aucun SQL, privilège ou endpoint supplémentaire.
+Le client encode ce mode sans champs de métadonnées null par défaut : un serveur
+ancien ignorant le nouveau drapeau conserve ainsi aussi le titre, l'album et la
+pochette. Les demandes ordinaires de métadonnées gardent leur contrat explicite-null.
+
 POST /me/metadata/resolve accepte isrc_only: boolean facultatif, false par défaut.
 L’authentification existante reste requise. Avec true : code cible déjà connu
 renvoyé sans appel catalogue ; sinon référence Deezer exacte, détail via le

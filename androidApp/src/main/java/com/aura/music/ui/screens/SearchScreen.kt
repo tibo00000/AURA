@@ -457,13 +457,13 @@ fun SearchScreen(
                                 onPlayTrack = { track ->
                                     focusManager.clearFocus()
                                     val target = TrackListRow(track.id, null, null, track.title, track.displayArtistName,
-                                        track.displayAlbumTitle, null, track.durationMs.toLong(), track.coverUri, track.isLiked, isrc = track.isrc)
+                                        track.displayAlbumTitle, null, (track.durationMs?.toLong() ?: 0L), track.coverUri, track.isLiked, isrc = track.isrc)
                                     onPlayTrackInList(target, listOf(target), "search_online_tracks")
                                 },
                                 onAddToQueue = { track ->
                                     playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(
                                         com.aura.music.domain.player.QueuedTrack(track.id, track.title, track.displayArtistName,
-                                            track.displayAlbumTitle, durationMs = track.durationMs.toLong(), coverUri = track.coverUri,
+                                            track.displayAlbumTitle, durationMs = (track.durationMs?.toLong() ?: 0L), coverUri = track.coverUri,
                                             source = com.aura.music.domain.player.TrackSource.PRIORITY, isrc = track.isrc)))
                                 },
                                 onDownloadTrack = { track ->
@@ -554,7 +554,7 @@ fun SearchScreen(
                                         artistName = track.displayArtistName,
                                         albumTitle = track.displayAlbumTitle,
                                         contentUri = null,
-                                        durationMs = track.durationMs.toLong(),
+                                        durationMs = (track.durationMs?.toLong() ?: 0L),
                                         coverUri = track.coverUri,
                                         isLiked = track.isLiked
                                     )

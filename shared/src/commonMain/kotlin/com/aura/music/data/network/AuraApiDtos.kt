@@ -92,7 +92,7 @@ data class TrackSummary(
     @SerialName("display_album_title")
     val displayAlbumTitle: String?,
     @SerialName("duration_ms")
-    val durationMs: Int,
+    val durationMs: Int? = null,
     @SerialName("cover_uri")
     val coverUri: String?,
     @SerialName("artist_id")
@@ -680,6 +680,8 @@ data class SyncedFileMetadataUpdateRequest(
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
     @SerialName("metadata_transition_version") val metadataTransitionVersion: Int? = null,
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("replace_isrc") val replaceIsrc: Boolean = false,
+    @SerialName("expected_isrc") @Serializable(with = IsrcSerializer::class) val expectedIsrc: String? = null,
 )
 
 @Serializable

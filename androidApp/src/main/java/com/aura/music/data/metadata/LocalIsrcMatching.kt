@@ -27,7 +27,7 @@ internal object LocalIsrcMatching {
     fun uniqueCandidate(target: TrackEntity, rows: List<TrackSummary>): TrackSummary? {
         // A capped response does not establish uniqueness, even if only one returned row matches.
         if (rows.size >= 25) return null
-        return rows.filter { matches(target, it.title, it.displayArtistName, it.displayAlbumTitle, it.durationMs.toLong()) }
+        return rows.filter { matches(target, it.title, it.displayArtistName, it.displayAlbumTitle, it.durationMs?.toLong()) }
             .distinctBy { it.id }.singleOrNull()
     }
 

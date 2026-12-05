@@ -69,8 +69,11 @@ class LocalIsrcReviewTest {
                 "updateSyncFileMetadata" -> {
                     updates++
                     val request = args!![2] as SyncedFileMetadataUpdateRequest
-                    assertTrue(request.fillMissingOnly); assertEquals(code, request.isrc)
-                    assertNull(db.trackDao().let { runBlocking { it.getRawTrackById(args[1] as String)!!.isrc } })
+                    assertEquals(code, request.isrc)
+                    val live = runBlocking { db.trackDao().getRawTrackById(args[1] as String)!!.isrc }
+                    if (request.replaceIsrc) {
+                        assertFalse(request.fillMissingOnly); assertEquals(live, request.expectedIsrc)
+                    } else { assertTrue(request.fillMissingOnly); assertNull(live) }
                     AuraResponse(data = clouds.single { it.trackId == args[1] }.copy(isrc = request.isrc))
                 }
                 else -> error("Unexpected network: ${method.name}")
@@ -216,6 +219,58 @@ class LocalIsrcReviewTest {
         assertEquals(code, db.trackDao().getRawTrackById("local-A")!!.isrc)
         assertNull(db.trackDao().getRawTrackById("local-B")!!.isrc)
         assertEquals(2, searches); assertEquals(1, details)
+    }
+
+    @Test fun choiceSnapshotSurvivesRecreationAndRecordsWhatWasActuallySelected() = runBlocking {
+        add(track()); rows = listOf(candidate().copy(title = "Another title", displayArtistName = "Another artist"))
+        val job = coordinator(); job.pass(owner())
+        assertEquals("needs_review", status())
+        job.confirm(owner(), track(), rows.single())
+        val entry = coordinator().processedTracks(owner()).single()
+        assertEquals("Another title", entry.choice!!.title)
+        assertEquals("Another artist", entry.choice!!.artist)
+        assertEquals(code, entry.choice!!.isrc); assertFalse(entry.choice!!.automatic)
+        assertTrue(entry.decidedAt != null); assertEquals("Song (Live)", entry.track.title)
+        assertTrue(hasDifferentTitle(entry.track.title, entry.choice!!.title))
+        assertFalse(hasDifferentTitle(" Song   (Live) ", "song (live)"))
+        assertTrue(hasDifferentTitle("Song", "Song (Live)"))
+    }
+
+    @Test fun explicitCorrectionUsesExpectedCodeAndCloudAckAndKeepsAllOtherTargetFields() = runBlocking {
+        val original = track().copy(isrc = "FR9W12600001")
+        add(original)
+        db.metadataTransitionDao().save(MetadataTransitionStateEntity("A", original.id, 3, "resolved"))
+        clouds = listOf(SyncedFileResponseData(original.id, isrc = original.isrc, updatedAt = "r1"))
+        val job = coordinator()
+        assertNull(job.processedTracks(owner()).single().choice) // Legacy choices cannot be invented.
+        job.confirm(owner(), original, candidate())
+        val stored = db.trackDao().getRawTrackById(original.id)!!
+        assertEquals(code, stored.isrc)
+        assertEquals(original, stored.copy(isrc = original.isrc, updatedAt = original.updatedAt))
+        assertEquals(1, updates); assertEquals(1, changes)
+        assertEquals("resolved", status()); assertEquals(code, job.processedTracks(owner()).single().choice!!.isrc)
+        // A stale local row cannot replace the decision again.
+        assertTrue(runCatching { job.confirm(owner(), original, candidate()) }.isFailure)
+        assertEquals(code, db.trackDao().getRawTrackById(original.id)!!.isrc)
+    }
+
+    @Test fun corruptSnapshotsAndNegativeDecisionsDoNotBlockHistoryOrARevisedChoice() = runBlocking {
+        add(track()); rows = emptyList()
+        val job = coordinator(); job.pass(owner()); job.leaveWithoutIsrc(owner(), track())
+        val state = db.metadataTransitionDao().state("A",3,"local-A")!!
+        db.metadataTransitionDao().save(state.copy(choiceJson = "broken-json"))
+        assertNull(job.processedTracks(owner()).single().choice)
+        job.confirm(owner(), track(), candidate())
+        assertEquals(code, job.processedTracks(owner()).single().track.isrc)
+    }
+
+    @Test fun missingCatalogueDurationNeverPermitsAnAutomaticMatch() = runBlocking {
+        add(track()); rows = listOf(candidate().copy(durationMs = null))
+        val job = coordinator(); job.pass(owner())
+        assertEquals("needs_review", status()); assertEquals(0, details)
+        assertNull(db.trackDao().getRawTrackById("local-A")!!.isrc)
+        job.confirm(owner(), track(), rows.single())
+        assertEquals(code, db.trackDao().getRawTrackById("local-A")!!.isrc)
     }
 
     @Test fun workIsBoundedAndSearchDetailCachesAreReusedWithinTheSession() = runBlocking {

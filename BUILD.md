@@ -32,6 +32,7 @@ Chaque item suit cette structure :
 | TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | not_started | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Issue #6 publiée après autorisation explicite, liée à #5 ; checkout Tauri préservé ; non bloquant |
 | AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Source ff328692 ; 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publié via REL-ISRC-LOCAL |
 | REL-ISRC-LOCAL | backend, android, ops | Publier le rattrapage local et sa revue en OTA 0.10.0 | completed | AND-ISRC-LOCAL | `docs/ops/ota-deployment-guide.md`, `docs/architecture/isrc-track-contract.md` | Backend sain, OTA/code16, signature et SHA public vérifiés ; aucune migration, installation native ou publication Git |
+| FIX-ISRC-REVIEW | backend, android, shared, JVM | Débloquer les durées inconnues et corriger les choix ISRC avec historique | completed | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Local : 624 backend Linux, 331 Android + benchmark 1082/11/4 ms, 39 shared/32 JVM ; choix mémorisé et badge vérifiés, publication non effectuée, version 0.11.0/code17 maintenue |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -759,7 +760,110 @@ se traitent dans « Identifier les morceaux ». Aucune installation native
 automatique ; essai subjectif sur téléphone et réserve de capture de l'état
 terminé du harnais conservés. Aucune autre action serveur ou migration requise.
 
+## Réparation locale FIX-ISRC-REVIEW — 6 décembre 2026
+
+Base main 9e50551b (0.11.0/code17 déjà publiée dans l'intervention découverte),
+branche dédiée fix/isrc-review-recovery dans le worktree ISRC préservé. Aucun
+changement préexistant inclus. Main et les autres worktrees ne sont pas modifiés.
+
+### Diagnostic reproduit
+
+Deux recherches publiques en lecture seule : « Bang PNL » retourne 25 pistes,
+dont les indices 10,15,17 ont duration_ms=null ; l'indice 10 (« On t'has ficat
+aquesta nit? », La Ludwig Band) correspond exactement au chemin signalé par
+l'utilisateur. « BOKeTE Bad Bunny » ne contient pas de durée absente dans la
+réponse observée. Le contrat Python autorisait ce null mais TrackSummary Kotlin
+exigeait un Int sans défaut : un résultat annexe empêchait de lire toute la liste.
+Aucune bibliothèque utilisateur n'a été lue ou modifiée pour ce diagnostic.
+
+Le contrat Kotlin accepte maintenant omission/null ; les vues/lecteurs exigeant
+un Long utilisent 0 et les rapprochements stricts rejettent l'inconnu. La
+projection backend renvoie aussi 0 pour les clients anciens. La réponse publique
+reproduite sert de fixture commune Python/Kotlin. Une recherche de contournement
+avancée a donné zéro résultat : aucun contournement non vérifié proposé.
+
+### Reprise, historique et corrections
+
+- Passer temporairement un morceau sans enregistrer un refus durable ; annuler
+  les recherches remplacées et rejeter leurs publications obsolètes.
+- Accès « Déjà traités », recherche locale bornée (100 résultats), lecture/tri/
+  décodage sur IO. Revoir une identification ou une décision de laisser sans code.
+- Dernier choix futur mémorisé par piste : ID, titre, artiste, album, durée,
+  ISRC confirmé, origine automatique/manuelle et date. Le choix reste distinct
+  des métadonnées et de l'audio cibles ; il n'est pas une nouvelle entité Recording.
+- Indicateur « Titre différent » dans les propositions, le choix mémorisé et la
+  confirmation. Confirmation explicite avant tout choix ; informations/audio
+  conservés. Une correction d'ISRC existant compare l'ancien code/révision cloud,
+  puis la ligne locale attendue ; aucune écriture du cache global ou d'un autre
+  propriétaire. Le code et son snapshot sont écrits ensemble après accusé distant.
+- Les upserts ordinaires continuent de préserver les codes connus. La correction
+  locale utilise un UPDATE conditionnel réservé au parcours explicite ; elle ne
+  change ni IDs, favoris, occurrences, appartenance à la bibliothèque ou audio.
+- Room 12→13 additive : choice_json et decided_at nullables dans le registre
+  existant ; version logique de campagne 3 conservée, aucun nouveau backfill.
+  Les anciens choix n'avaient pas de snapshot : afficher le code et « Choix
+  d'origine non mémorisé », sans reconstruire une édition à partir du seul ISRC.
+  Cette limite est annoncée à l'utilisateur. Un snapshot illisible ne bloque pas
+  la liste. Les décisions restent locales par compte ; aucun registre cloud ajouté.
+
+API existante, mode explicite replace_isrc/expected_isrc/expected_updated_at.
+Les champs null par défaut ne sont pas encodés pour cette correction : un ancien
+serveur ignorant le drapeau conserve aussi album/pochette/titre, puis le client
+refuse de remplacer son code faute d'accusé exact. Un test HTTP Ktor réel local
+vérifie ce corps et le maintien du contrat explicit-null des demandes ordinaires.
+
+### Vérifications et limites
+
+| Contrôle | Résultat |
+|---|---|
+| Backend ciblé Windows | 36 réussis, dont correction conditionnelle, données personnelles et ancien serveur |
+| Backend complet Linux, image locale existante/réseau coupé | 624 réussis, aucun échec/ignoré ; 116.59 s ; 12 cas de réparation inclus |
+| Backend réparation Linux ciblée finale | 13 réussis, 11.78 s, y compris le cas d'ancienne API |
+| shared desktopTest complet | 39 réussis ; fixture Bang/null, omission, sérialisation, vraie migration v12 et contrat HTTP inclus |
+| JVM desktopTest complet | 32 réussis, compilation des mappers nullable réussie |
+| Android fonctionnels complets | 331 réussis, aucun échec/ignoré |
+| Benchmark dédié obligatoire 50k | 1082 ms <3000, recherches 11/4 ms <250 ; assertions/moteur/paramètres inchangés |
+| UI native à 360 dp | 7 tests réussis, captures choix/historique/confirmation et badge inspectées |
+
+625 cas backend Linux distincts vérifiés au total : les 624 de la suite complète
+et le cas supplémentaire de compatibilité ancienne API, repris dans les 13 ciblés.
+
+Commandes finales (JDK 21.0.11 x64 et dépendances existants, pas d'installation) :
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+Le finaliseur Android lance obligatoirement la méthode 50k en JVM dédiée.
+Backend : `python -m pytest -q tests` puis réparation ciblée dans l'image locale
+existante, réseau désactivé et source montée en lecture seule, sans volume ni
+credential de production. Rapports XML/journaux/captures :
+`reports/local/isrc-review-recovery/`. Configuration publique de production locale
+restaurée après tests ; aucune valeur n'a été exposée.
+
+Historique : diagnostic shell initial interrompu par une erreur de quoting avant
+toute requête, remplacé par un script. Premier ciblé Python 34/35 : chemin de
+mock incorrect, corrigé ; relance 35/35 puis cas supplémentaire final 36/36.
+Premier ciblé Kotlin : 3 shared réussis, 15/24 Android (9 échecs issus du snapshot
+Serializable placé dans le module Android sans plugin de génération). Le DTO a
+été déplacé dans shared déjà configuré ; relance ciblée 4 shared et 24 Android
+réussis, benchmark 1265/11/4 ms ; première suite complète suivante concluante
+en 3 min 50 s. Aucun seuil/assertion affaibli, une seule relance corrective ciblée.
+La première commande a subi une longue attente de daemon et une interruption du
+runtime d'outils, puis repris sans arrêt forcé ; traces JVM conservées, durée
+murale affichée 3 h 58 min 36 s non exploitable comme mesure de performance.
+Son benchmark dédié avait réussi à1178/12/4 ms ; aucun autre build arrêté.
+
+Version 0.11.0/code17 maintenue, aucun APK construit ni installé, aucun push,
+merge, déploiement ou migration distante. Checkout Tauri HEAD 80820aac et diff
+suivi b71c74fa inchangés. #5/#6 suivent le correctif et sa parité indépendante ;
+aucun fichier Tauri touché. Essai sur téléphone restant après publication.
+
+**Actions requises :** après autorisation, publier backend puis Android/OTA ; la
+migration Room additive se fait à l'ouverture du client mis à jour. Aucun SQL
+distant, changement de configuration ou enrichissement global à relancer.
+
 ## Journal des changements
+
+- 2026-12-06T00:05:19+01:00 | code, api, schema, docs | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Réparation locale du null duration_ms reproduit sur Bang PNL, reprise/correction des choix et snapshot avec badge Titre différent ; Room 12→13 additive, vérifications concluantes, aucune publication.
 
 - 2026-12-05T01:04:30+01:00 | release, code, schema, api, docs | WEEK-MIX-LIB-001 completed, [RELEASE v0.11.0] | `docs/architecture/weekly-discovery.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/discovery-library-release.md` | Backend et OTA/code17 publiés après validation : 612 Linux, 325 Android + benchmark, 34 Shared et 32 JVM réussis, lint sans erreur. Empreinte publique 780be0389f6e5b331f87904bdc0973f2d3c3cd87a367ed7f7eb1708002a3ef99 identique au candidat signé ; santé 200, privé anonyme 401. Visibilité seule modifiée pour 30 propositions existantes, ISRC/crédits/audio conservés ; aucun SQL distant, push ou installation native. Mise à jour OTA et écoute quotidienne laissées à l'utilisateur.
 

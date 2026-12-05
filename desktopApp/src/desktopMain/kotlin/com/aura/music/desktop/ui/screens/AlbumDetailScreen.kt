@@ -111,7 +111,7 @@ fun AlbumDetailScreen(
                     artistName = tt.displayArtistName,
                     albumTitle = tt.displayAlbumTitle ?: albumTitle,
                     contentUri = null,
-                    durationMs = tt.durationMs.toLong(),
+                    durationMs = (tt.durationMs?.toLong() ?: 0L),
                     coverUri = tt.coverUri ?: coverUri,
                     isLiked = tt.isLiked,
                     createdAt = 0L,

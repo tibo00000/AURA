@@ -334,7 +334,7 @@ class DesktopPlaybackOrchestrator(
                 artistName = t.displayArtistName,
                 albumTitle = t.displayAlbumTitle,
                 contentUri = localRepresentatives[t.id]?.contentUri,
-                durationMs = t.durationMs.toLong(),
+                durationMs = (t.durationMs?.toLong() ?: 0L),
                 coverUri = t.coverUri,
                 source = TrackSource.CONTEXT
             )

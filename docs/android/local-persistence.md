@@ -446,3 +446,20 @@ confirmés côté cloud sont ensuite mis en cache avec leur état ; les refus lo
 n'engendrent aucune opération de synchronisation. Les accès DAO/réseau restent
 sur IO et les comparaisons sont pures, sans index de bibliothèque sur UI.
 Voir les critères et limites dans le [contrat ISRC](../architecture/isrc-track-contract.md).
+
+## Reprise de la revue ISRC et choix mémorisés
+
+Le correctif local conserve la version logique 3 et ses décisions déjà prises.
+Room 12→13 ajoute seulement le snapshot JSON facultatif de la proposition et sa
+date dans le registre existant. Le snapshot est typé/sérialisé dans shared ;
+ancienne ligne ou JSON non lisible = choix détaillé indisponible, jamais un choix
+reconstitué. La liste par compte est bornée à 100 résultats, filtrée et décodée sur IO.
+Le titre choisi est comparé au titre cible pour le badge « Titre différent ».
+
+Passer un morceau est temporaire pour la session, distinct du choix durable de
+le laisser sans ISRC. Les réponses d'une recherche remplacée/annulée ne sont pas
+publiées. Une correction explicite vérifie à nouveau l'inventaire cloud, l'ancien
+code et sa révision ; après accusé distant, une transaction immédiate compare la
+ligne locale attendue, remplace seulement son code et enregistre le choix. Les
+upserts ordinaires gardent leur conservation des codes connus. Métadonnées,
+audio, appartenance à la bibliothèque, favoris et occurrences restent inchangés.

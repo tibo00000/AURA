@@ -91,7 +91,7 @@ def _to_track_summary(track) -> TrackSummaryResponse:
         title=track.display_title,
         display_artist_name=artist_name or "Unknown Artist",
         display_album_title=track.album.display_title if track.album else None,
-        duration_ms=track.duration_ms,
+        duration_ms=track.duration_ms or 0,
         cover_uri=(track.album.metadata.get("cover_medium") or track.album.metadata.get("cover")) if track.album else None,
         artist_id=artist_id,
         album_id=album_id,

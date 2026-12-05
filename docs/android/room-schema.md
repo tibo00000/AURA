@@ -408,6 +408,15 @@ Rules:
 - aucune table de niveau de scroll
 
 ## Regles de retention
+
+### Historique des choix ISRC (Room 13)
+
+Migration additive 12→13 : `metadata_transition_state.choice_json TEXT NULL` et
+`decided_at INTEGER NULL`. Aucune table ni identité musicale nouvelle. Les états,
+ISRC, favoris, occurrences et choix existants sont conservés sans réinterprétation.
+Un ancien choix sans snapshot reste présenté comme non mémorisé. Le snapshot
+facultatif est décodé de façon tolérante ; un JSON endommagé n'empêche pas la liste.
+
 - toutes les donnees metier durables sont conservees localement
 - `recent_searches` est limitee a 10 entrees
 - `download_jobs` termines sont purgeables localement apres archivage cloud

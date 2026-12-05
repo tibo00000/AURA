@@ -320,6 +320,9 @@ interface AlbumDao {
 
 @Dao
 abstract class TrackDao {
+    /** Only after an explicit correction has been acknowledged by the personal cloud copy. */
+    @Query("UPDATE tracks SET isrc=:value,updated_at=:updatedAt WHERE id=:trackId AND isrc IS :expected")
+    abstract suspend fun replaceConfirmedIsrc(trackId: String, expected: String?, value: String, updatedAt: Long): Int
     /** Storage primitive; callers use upsertTracks/upsertTrack for ISRC conservation. */
     @Upsert
     protected abstract suspend fun writeTracks(items: List<TrackEntity>)

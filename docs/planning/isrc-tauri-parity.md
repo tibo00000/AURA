@@ -85,3 +85,16 @@ une nouvelle API cloud. Tauri devra définir son équivalent pour les cibles
 en ligne selon ses infrastructures ; aucun scanner local n'est exigé.
 Ce complément est publié pour backend/Android en 0.10.0/code16. Ticket #6 indépendant,
 non commencé et non bloquant ; aucun fichier Rust/TypeScript modifié.
+
+## Correctif de revue et historique — candidat local
+
+Le backend de recherche projette une durée inconnue à 0 pour les clients anciens ;
+les clients doivent aussi accepter omission/null sans perdre tous les résultats.
+Une durée inconnue ne permet pas un rapprochement automatique strict.
+Le contrat de correction personnelle ajoute un remplacement explicite gardé par
+ancien ISRC/révision ; les écritures ordinaires conservent les codes connus.
+Android prévoit le passage temporaire, la revue des éléments déjà traités, le
+snapshot du choix futur et l'indicateur « Titre différent ». L'ancien choix exact
+n'est pas connu lorsque seul le code a été enregistré. Tauri devra reprendre ces
+garanties selon ses infrastructures ; aucun schéma Room ne lui est imposé.
+Développement et publication Tauri restent indépendants, non commencés.

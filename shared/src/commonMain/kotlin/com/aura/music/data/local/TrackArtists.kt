@@ -3,6 +3,7 @@ package com.aura.music.data.local
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Entity
+import androidx.room3.Embedded
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.Insert
@@ -58,10 +59,21 @@ data class MetadataTransitionStateEntity(
     val version: Int,
     val status: String,
     val attempts: Int = 0,
+    @ColumnInfo(name = "choice_json") val choiceJson: String? = null,
+    @ColumnInfo(name = "decided_at") val decidedAt: Long? = null,
+)
+
+data class MetadataReviewRow(
+    @Embedded val track: TrackEntity,
+    @ColumnInfo(name = "review_status") val status: String,
+    @ColumnInfo(name = "choice_json") val choiceJson: String?,
+    @ColumnInfo(name = "decided_at") val decidedAt: Long?,
 )
 
 @Dao
 interface MetadataTransitionDao {
+    @Query("SELECT tracks.*, state.status AS review_status,state.choice_json,state.decided_at FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('resolved','left_without_isrc') AND (tracks.title LIKE '%'||:query||'%' OR tracks.display_artist_name LIKE '%'||:query||'%' OR state.choice_json LIKE '%'||:query||'%') ORDER BY state.decided_at DESC,tracks.title,tracks.id LIMIT :limit")
+    suspend fun processedTracks(userId: String, version: Int, query: String, limit: Int): List<MetadataReviewRow>
     @Query("SELECT * FROM metadata_transition_state WHERE user_id=:userId AND version=:version AND track_id=:trackId")
     suspend fun state(userId: String, version: Int, trackId: String): MetadataTransitionStateEntity?
     @Query("SELECT tracks.* FROM tracks INNER JOIN metadata_transition_state AS state ON state.track_id=tracks.id WHERE state.user_id=:userId AND state.version=:version AND state.status IN ('needs_review','skipped_changed') AND tracks.isrc IS NULL ORDER BY tracks.title,tracks.id LIMIT :limit")

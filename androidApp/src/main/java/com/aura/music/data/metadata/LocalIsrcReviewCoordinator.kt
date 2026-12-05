@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** One snapshot, bounded catalogue work, durable decisions. Never edits the audio resource. */
 internal class LocalIsrcReviewCoordinator(
@@ -21,6 +23,7 @@ internal class LocalIsrcReviewCoordinator(
     private val cloudInventory: suspend () -> List<SyncedFileResponseData>,
     private val networkAllowed: suspend () -> Boolean,
     private val onChanged: () -> Unit,
+    private val refreshedCloudInventory: suspend () -> List<SyncedFileResponseData> = cloudInventory,
 ) {
     companion object { const val VERSION = 3; const val BATCH_SIZE = 5 }
     private class ReviewRequired(message: String) : IllegalStateException(message)
@@ -30,6 +33,7 @@ internal class LocalIsrcReviewCoordinator(
     private val searches = linkedMapOf<String, List<TrackSummary>>()
     private val details = linkedMapOf<String, MetadataResolveResultDto>()
     private var cacheOwner: AuthSessionManager.Scope? = null
+    private val choiceJson = Json { ignoreUnknownKeys = true }
     private val dao get() = database.metadataTransitionDao()
 
     fun clear() { _progress.value = null }
@@ -84,7 +88,7 @@ internal class LocalIsrcReviewCoordinator(
                     save(owner, state, expected, null, "needs_review")
                 } else {
                     if (clouds == null) clouds = cloudInventory().also { requireCurrent(owner) }
-                    applyCode(owner, state, expected, detail, clouds!!)
+                    applyCode(owner, state, expected, detail, clouds!!, candidate!!, automatic = true)
                 }
             } catch (c: CancellationException) { throw c }
             catch (_: ReviewRequired) { save(owner, state, expected, null, "needs_review") }
@@ -109,6 +113,15 @@ internal class LocalIsrcReviewCoordinator(
         withContext(Dispatchers.IO) { mutex.withLock {
             useOwner(owner)
             searchLocked(owner, query).filter { PlaylistRecordingIdentity.parse(it.id)?.provider == "deezer" }.distinctBy { it.id }
+        } }
+
+    suspend fun processedTracks(owner: AuthSessionManager.Scope, query: String = ""): List<IsrcReviewEntry> =
+        withContext(Dispatchers.IO) { mutex.withLock {
+            useOwner(owner)
+            dao.processedTracks(owner.userId, VERSION, query.trim().take(200), 100).map { row ->
+                IsrcReviewEntry(row.track, row.status,
+                    row.choiceJson?.let { runCatching { choiceJson.decodeFromString<IsrcReviewChoice>(it) }.getOrNull() }, row.decidedAt)
+            }.also { requireCurrent(owner) }
         } }
 
     private suspend fun searchLocked(owner: AuthSessionManager.Scope, query: String): List<TrackSummary> {
@@ -155,60 +168,76 @@ internal class LocalIsrcReviewCoordinator(
             useOwner(owner)
             val state = dao.state(owner.userId, VERSION, expected.id)
                 ?: error("Ce morceau ne fait pas partie de cette vérification.")
-            check(state.status in setOf("needs_review", "skipped_changed")) { "Ce morceau a déjà été traité." }
+            check(state.status in setOf("needs_review", "skipped_changed", "resolved", "left_without_isrc")) { "Ce morceau ne peut pas être corrigé." }
             val detail = detailLocked(owner, candidate)
             check(detail.status == "resolved" && normalizeIsrc(detail.isrc) != null) { "Ce résultat ne fournit pas d'ISRC. Choisissez un autre résultat ou laissez le morceau sans ISRC." }
-            val clouds = cloudInventory().also { requireCurrent(owner) }
-            applyCode(owner, state, expected, detail, clouds)
+            val clouds = (if (normalizeIsrc(expected.isrc) != null) refreshedCloudInventory() else cloudInventory())
+                .also { requireCurrent(owner) }
+            applyCode(owner, state, expected, detail, clouds, candidate,
+                allowReplacement = state.status == "resolved")
             publish(owner, if (dao.pendingBatch(owner.userId, VERSION, 1).isEmpty()) "completed" else "throttled")
         } }
 
     suspend fun leaveWithoutIsrc(owner: AuthSessionManager.Scope, expected: TrackEntity) = withContext(Dispatchers.IO) { mutex.withLock {
         useOwner(owner)
         val state = dao.state(owner.userId, VERSION, expected.id) ?: error("Morceau absent de la vérification.")
-        check(state.status in setOf("needs_review", "skipped_changed")) { "Ce morceau a déjà été traité." }
+        check(state.status in setOf("needs_review", "skipped_changed", "left_without_isrc")) { "Choisissez un nouvel enregistrement pour corriger un ISRC existant." }
         check(save(owner, state, expected, null, "left_without_isrc")) { "Le morceau a changé. Rechargez la liste." }
         publish(owner, if (dao.pendingBatch(owner.userId, VERSION, 1).isEmpty()) "completed" else "throttled")
     } }
 
     private suspend fun applyCode(owner: AuthSessionManager.Scope, state: MetadataTransitionStateEntity,
-        expected: TrackEntity, detail: MetadataResolveResultDto, clouds: List<SyncedFileResponseData>) {
+        expected: TrackEntity, detail: MetadataResolveResultDto, clouds: List<SyncedFileResponseData>,
+        candidate: TrackSummary, automatic: Boolean = false, allowReplacement: Boolean = false) {
         val code = normalizeIsrc(detail.isrc) ?: error("ISRC absent.")
+        val previous = normalizeIsrc(expected.isrc)
         requireCurrent(owner)
         check(database.trackDao().getRawTrackById(expected.id) == expected) { "Le morceau a changé. Rechargez la liste." }
-        check(normalizeIsrc(expected.isrc) == null) { "Un ISRC est déjà présent." }
+        check(previous == null || allowReplacement) { "Un ISRC est déjà présent." }
         // An audio link never supplies the target ID. Exact target only, remote acknowledgement first.
         val targetClouds = clouds.filter { it.trackId == expected.id }
         check(targetClouds.size <= 1) { "Plusieurs références cloud contradictoires. Vérification nécessaire." }
         val cloud = targetClouds.singleOrNull()
         if (cloud != null) {
-            if (cloud.targetIsrc() != null && cloud.targetIsrc() != code) throw ReviewRequired("Un autre ISRC est présent dans le cloud. Vérification nécessaire.")
-            if (cloud.targetIsrc() == null) {
+            val cloudCode = cloud.targetIsrc()
+            val replacing = allowReplacement && previous != null && cloudCode == previous && cloudCode != code
+            if (cloudCode != null && cloudCode != code && !replacing) throw ReviewRequired("Un autre ISRC est présent dans le cloud. Rechargez la liste avant de corriger.")
+            if (cloudCode == null || replacing) {
                 check(networkAllowed()) { "Connexion en pause." }
                 val response = api.updateSyncFileMetadata(auth.validSession(scope = owner).bearer, expected.id,
                     SyncedFileMetadataUpdateRequest(trackId = expected.id, isrc = code,
-                        fillMissingOnly = true, expectedUpdatedAt = cloud.updatedAt))
+                        fillMissingOnly = !replacing, expectedUpdatedAt = cloud.updatedAt,
+                        replaceIsrc = replacing, expectedIsrc = if (replacing) previous else null))
                 requireCurrent(owner)
                 check(response.error == null && response.meta?.partialFailure != true &&
                     response.data?.isrcConflict != true && response.data?.targetIsrc() == code) { "L'ISRC n'a pas été confirmé dans le cloud. Réessayez." }
             }
         }
-        check(save(owner, state, expected, code, "resolved")) { "Le morceau a changé. Rechargez la liste." }
+        val choice = IsrcReviewChoice(candidate.id, candidate.title, candidate.displayArtistName,
+            candidate.displayAlbumTitle, candidate.durationMs, code, automatic)
+        check(save(owner, state, expected, code, "resolved", choice, allowReplacement)) { "Le morceau a changé. Rechargez la liste." }
     }
 
     private suspend fun save(owner: AuthSessionManager.Scope, state: MetadataTransitionStateEntity,
-        expected: TrackEntity, code: String?, status: String): Boolean {
+        expected: TrackEntity, code: String?, status: String, choice: IsrcReviewChoice? = null,
+        allowReplacement: Boolean = false): Boolean {
         var changed = false
         var applied = false
         database.useWriterConnection { writer -> writer.immediateTransaction {
             requireCurrent(owner)
             val live = database.trackDao().getRawTrackById(expected.id) ?: return@immediateTransaction
             applied = live == expected
-            if (applied && code != null && normalizeIsrc(live.isrc) == null) {
-                database.trackDao().upsertTrack(live.copy(isrc = code, updatedAt = System.currentTimeMillis()))
+            if (applied && code != null && (normalizeIsrc(live.isrc) == null || allowReplacement) && code != live.isrc) {
+                if (allowReplacement) check(database.trackDao().replaceConfirmedIsrc(live.id, live.isrc, code, System.currentTimeMillis()) == 1) {
+                    "Le morceau a changé. Rechargez la liste."
+                } else database.trackDao().upsertTrack(live.copy(isrc = code, updatedAt = System.currentTimeMillis()))
                 changed = true
             }
-            dao.save(state.copy(status = if (applied) status else "skipped_changed", attempts = state.attempts + 1))
+            // A stale correction keeps its former decision/snapshot and never becomes a new automatic job.
+            val terminal = if (applied) status else if (state.status in setOf("resolved", "left_without_isrc")) state.status else "skipped_changed"
+            dao.save(state.copy(status = terminal, attempts = state.attempts + 1,
+                choiceJson = if (applied && choice != null) choiceJson.encodeToString(choice) else state.choiceJson,
+                decidedAt = if (applied && status in setOf("resolved", "left_without_isrc")) System.currentTimeMillis() else state.decidedAt))
         } }
         if (changed) { requireCurrent(owner); onChanged() }
         return applied

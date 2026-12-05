@@ -39,7 +39,7 @@ actual fun createAuraDatabase(context: Any?): AuraDatabase {
         AuraDatabase.MIGRATION_7_8,
         AuraDatabase.MIGRATION_8_9,
         AuraDatabase.MIGRATION_9_10,
-        AuraDatabase.MIGRATION_10_11, AuraDatabase.MIGRATION_11_12,
+        AuraDatabase.MIGRATION_10_11, AuraDatabase.MIGRATION_11_12, AuraDatabase.MIGRATION_12_13,
     )
     .build()
 }

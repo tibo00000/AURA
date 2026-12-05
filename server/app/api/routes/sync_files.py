@@ -290,6 +290,36 @@ def apply_metadata_update(user_id, track_id, payload):
     with STORAGE_LOCK:
         target_file,metadata_file=_paths(user_id,track_id)
         existing=_read_metadata(metadata_file)
+        if 'replace_isrc' in payload and not isinstance(payload['replace_isrc'],bool):
+            raise HTTPException(422,'Invalid ISRC replacement flag')
+        if payload.get('replace_isrc') is True:
+            from app.domain.isrc import normalize_isrc
+            previous=normalize_isrc(payload.get('expected_isrc'))
+            desired=normalize_isrc(payload.get('isrc'))
+            if not previous or not desired:
+                raise HTTPException(422,'Valid expected and replacement ISRC required')
+            if payload.get('fill_missing_only') or any(payload.get(k) is not None for k in
+                    ('title','artist_name','album_title','duration_ms','artist_id','album_id','cover_uri','artists')):
+                raise HTTPException(422,'ISRC correction cannot change other metadata')
+            if payload.get('track_id',track_id)!=track_id:
+                raise HTTPException(422,'Target reference mismatch')
+            if not existing or not target_file.is_file():
+                raise HTTPException(404,'Cloud file unavailable')
+            if target_isrc(existing)==desired:
+                return existing  # Repeated acknowledgement after a lost response.
+            if target_isrc(existing)!=previous or existing.get('updated_at')!=payload.get('expected_updated_at'):
+                raise HTTPException(409,'ISRC or metadata changed concurrently')
+            updated=deepcopy(existing)
+            recording=updated.get('recording_metadata')
+            recording=deepcopy(recording) if isinstance(recording,dict) else {}
+            recording['isrc']=desired
+            updated['recording_metadata']=recording
+            updated['isrc']=desired
+            mark_source(updated,'recording_metadata.isrc','manual')
+            updated['updated_at']=datetime.now(timezone.utc).isoformat()
+            staged=stage_json(metadata_file,updated)
+            os.replace(staged,metadata_file)
+            return updated
         if payload.get('fill_missing_only'):
             if not existing or not target_file.is_file():raise HTTPException(404,"Cloud file unavailable")
             if existing.get('updated_at') != payload.get('expected_updated_at'):
