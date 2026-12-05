@@ -733,6 +733,7 @@ fun AuraApp() {
             ) {
                 PlayerScreen(
                     playerViewModel = playerViewModel,
+                    discoveryRepository = repository,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenArtist = { artistId ->
                         navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true }

@@ -651,6 +651,7 @@ data class SyncedFileResponseData(
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
     @SerialName("isrc_conflict") val isrcConflict: Boolean? = null,
+    @SerialName("library_visible") val libraryVisible: Boolean? = true,
 )
 
 @Serializable

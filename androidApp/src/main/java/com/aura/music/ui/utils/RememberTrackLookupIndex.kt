@@ -16,7 +16,7 @@ fun rememberTrackLookupIndex(
 ): TrackLookupIndex {
     val container = (LocalContext.current.applicationContext as AuraApplication).container
     val observedOwner by container.authSessionManager.sessionScope.collectAsState()
-    val actualOwner = container.authSessionManager.sessionScope.value
+    val actualOwner = runCatching { container.authSessionManager.captureScope() }.getOrNull()
     val owner = observedOwner.takeIf { it == actualOwner } ?: actualOwner
     val observedFiles by container.cloudFileRepository.cachedCloudFiles.collectAsState()
     val observedIds by container.cloudFileRepository.syncedTrackIds.collectAsState()
@@ -24,7 +24,7 @@ fun rememberTrackLookupIndex(
     // Observe live invalidations, but always read the authoritative account-scoped snapshot.
     val authoritative = if (wantsCloud) container.cloudFileRepository.currentCachedCloudFiles() else emptyList()
     val currentFiles = if (observedFiles === authoritative) observedFiles else authoritative
-    val authoritativeIds = if (wantsCloud) container.cloudFileRepository.syncedTrackIds.value else emptySet()
+    val authoritativeIds = if (wantsCloud) container.cloudFileRepository.getCachedCloudTrackIds() else emptySet()
     val currentIds = if (observedIds === authoritativeIds) observedIds else authoritativeIds
     return rememberAsyncIndex(TrackLookupIndex.EMPTY, allLibraryTracks, currentFiles, currentIds, owner) {
         val built = TrackLookupIndex.buildAsync(allLibraryTracks, currentFiles, currentIds)

@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| WEEK-MIX-LIB-001 | backend, android, shared | Séparer découverte et bibliothèque avec ajout explicite et conservation ISRC | completed | WEEK-MIX-001, AND-ISRC-L5 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-library-release.md` | Base main 3fb63101 ; backend et OTA 0.11.0/code17 publiés ; 612 Linux, 325 Android + benchmark, 34 Shared, 32 JVM réussis ; lint sans erreur, SHA public vérifié ; aucun SQL distant |
 | INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
 | SRV-ISRC-L2 | backend | Exposer et conserver ISRC dans les flux et RPC existants | completed | INF-ISRC-L1 | `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Refs #5/#6 ; 564 Python Linux, 562 Windows +2 couverts Linux ; PG17.11/97 assertions, 31 fixtures et 11 scénarios ; migration locale non appliquée |
 | AND-ISRC-L3 | android, shared | Capturer et synchroniser ISRC sans confondre cible et audio lié | completed | INF-ISRC-L1, SRV-ISRC-L2 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Refs #5/#6 ; 272 fonctionnels + benchmark dédié 1068 ms réussis ; 24 shared/21 JVM à jour ; validation débloquée, Tauri non modifié |
@@ -418,6 +419,21 @@ Resultat attendu :
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
 
+### 🚀 [RELEASE v0.11.0] - 2026-12-05 (versionCode: 17)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les titres des mix restent hors de ta bibliothèque jusqu’à ce que tu les ajoutes.
+- Dans le lecteur du mix, le pouce vers le haut ajoute le titre à ta bibliothèque ; le pouce vers le bas l’écarte des prochaines recommandations.
+- Un titre peut revenir dans un mix tant qu’il n’est pas ajouté ou refusé.
+- Les titres déjà préparés restent immédiatement disponibles à l’écoute, sans nouveau téléchargement.
+
+Backend et OTA publiés sur demande explicite ; signature historique et empreinte
+du retéléchargement public vérifiées. Version minimale 2 conservée, Room 11→12
+additive, aucun SQL distant ni installation native automatique. Les métadonnées
+et les octets audio des 30 propositions existantes contrôlées restent identiques.
+Preuves et reprise : `docs/ops/discovery-library-release.md`.
+
 ### 🚀 [RELEASE v0.10.0] - 2026-12-04 (versionCode: 16)
 
 **Nouveautés pour l’utilisateur :**
@@ -744,6 +760,10 @@ automatique ; essai subjectif sur téléphone et réserve de capture de l'état
 terminé du harnais conservés. Aucune autre action serveur ou migration requise.
 
 ## Journal des changements
+
+- 2026-12-05T01:04:30+01:00 | release, code, schema, api, docs | WEEK-MIX-LIB-001 completed, [RELEASE v0.11.0] | `docs/architecture/weekly-discovery.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/discovery-library-release.md` | Backend et OTA/code17 publiés après validation : 612 Linux, 325 Android + benchmark, 34 Shared et 32 JVM réussis, lint sans erreur. Empreinte publique 780be0389f6e5b331f87904bdc0973f2d3c3cd87a367ed7f7eb1708002a3ef99 identique au candidat signé ; santé 200, privé anonyme 401. Visibilité seule modifiée pour 30 propositions existantes, ISRC/crédits/audio conservés ; aucun SQL distant, push ou installation native. Mise à jour OTA et écoute quotidienne laissées à l'utilisateur.
+
+- 2026-12-05T00:14:02+01:00 | code, schema, api, docs | WEEK-MIX-LIB-001 in_progress | Séparation personnelle bibliothèque/disponibilité avec Room 11→12 additive, ajout explicite et pouces dans le lecteur ; retours de titres autorisés hors bibliothèque sauf refus explicite par ID/ISRC cible. Base main 3fb63101 préservant la 0.10.0 ISRC ; aucun SQL distant ni changement de politique musicale. 611 tests Linux, 325 Android et benchmark 50k réussis ; validation partagée/JVM et publication en préparation.
 
 - 2026-12-04T23:36:31+01:00 | decision, docs | REL-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md` (contrat inchangé), BUILD.md | Sur demande explicite, main intègre par avance rapide les huit commits ISRC jusqu'à efbf5ece ; arbre identique à la 0.10.0 vérifiée, push origin/main autorisé, checkout Tauri préservé et aucune nouvelle action serveur nécessaire.
 

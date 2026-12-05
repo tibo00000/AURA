@@ -92,6 +92,8 @@ class LocalLibraryRepository(
         val owner = auth.captureScope()
         val lease = auth.validSession(scope = owner)
         val response = if (register || refresh) {
+            // Apply the server's discovery visibility before building library exclusions.
+            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
             val all = database.trackDao().getAllTracks()
             check(all.size <= 50000) { "Bibliothèque trop grande pour ce premier mix expérimental." }
             val liked = database.trackDao().getLikedTracks()
@@ -123,14 +125,36 @@ class LocalLibraryRepository(
         response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
     }
 
+    suspend fun addWeeklyTrackToLibrary(trackId: String) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = apiService.addWeeklyTrackToLibrary(lease.bearer, com.aura.music.data.network.WeeklyLibraryAddition(trackId))
+        check(weeklyMixSession.isCurrent(owner))
+        check(response.error == null && response.data?.libraryVisible != false && response.data != null)
+        cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+    }
+
+    suspend fun weeklyFeedback(trackId: String, vote: Int? = null) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = if (vote == null) apiService.weeklyFeedback(lease.bearer, trackId)
+            else apiService.setWeeklyFeedback(lease.bearer, com.aura.music.data.network.WeeklyFeedbackRequest(trackId, vote))
+        check(weeklyMixSession.isCurrent(owner))
+        val result = response.data?.takeIf { response.error == null } ?: error("Avis indisponible")
+        if (vote == 1) cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+        result
+    }
+
     suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean): List<TrackListRow> = withContext(Dispatchers.IO) {
         val owner = weeklyMixSession.captureScope()
         val current = loadWeeklyMix()
         check(current.status == "ready" && current.week == mix.week && current.tracks.map { it.id } == mix.tracks.map { it.id }) { "Le mix est en préparation." }
         cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
         check(weeklyMixSession.isCurrent(owner))
-        val rows = current.tracks.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
-        check(rows.size == 30)
+        val rows = current.tracks.filter { it.feedback != -1 }.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
+        check(rows.isNotEmpty())
         val queue = if (withFavorites) com.aura.music.domain.identity.distinctMusicalRepresentatives(rows + database.trackDao().getLikedTracks(), { it.id }, { it.isrc }).shuffled() else rows
         check(weeklyMixSession.isCurrent(owner))
         queue

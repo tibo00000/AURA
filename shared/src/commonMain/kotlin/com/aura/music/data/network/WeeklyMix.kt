@@ -40,4 +40,14 @@ data class WeeklyMixTrack(
     @SerialName("duration_ms") val durationMs: Long? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("library_visible") val libraryVisible: Boolean? = false,
+    val feedback: Int = 0,
 )
+
+@Serializable
+data class WeeklyLibraryAddition(@SerialName("track_id") val trackId: String)
+
+@Serializable
+data class WeeklyFeedbackRequest(@SerialName("track_id") val trackId: String, val value: Int)
+@Serializable
+data class WeeklyFeedbackData(val eligible: Boolean = false, val value: Int = 0)

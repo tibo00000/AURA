@@ -238,6 +238,11 @@ def _link_cached_track_to_user(
                         return False
             user_meta = merge_metadata(existing or metadata, metadata, source='native_cache:' + track_id, preserve_isrc=replace_audio)
             user_meta = merge_metadata(user_meta, override_metadata or {}, source='acquisition_hint:' + track_id, preserve_isrc=replace_audio)
+            discovery_only = (override_metadata or {}).get('_discovery_only') is True
+            if not discovery_only and not (replace_audio and existing):
+                user_meta.update(library_visible=True, library_added_explicitly=True)
+            elif not existing:
+                user_meta['library_visible'] = False
             now = datetime.now(timezone.utc).isoformat()
             user_meta.update(track_id=track_id, synced=True, cache_origin='native_v1', cache_sha256=digest,
                              size_bytes=cached_audio.stat().st_size,
@@ -279,7 +284,7 @@ def _link_cached_track_to_user(
 
 def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, artist_name=None,
         album_title=None, duration_ms=None, artist_id=None, album_id=None, cover_uri=None, *, artists=None,
-        recording_metadata=None, metadata_provenance=None, attempt=None):
+        recording_metadata=None, metadata_provenance=None, attempt=None, discovery_only=False):
     """Publish only an authorized attempt's private native output, never an arbitrary file."""
     if (attempt is None or attempt.job.user_id != user_id or attempt.job.track_id != track_id
             or attempt.cancelled.is_set() or attempt.workspace is None
@@ -303,6 +308,7 @@ def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, arti
     cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata,
                                     preserve_isrc=attempt.job.operation_type == "manual_reassign")
     return _link_cached_track_to_user(user_id, track_id, cached, metadata,
+                                     override_metadata={'_discovery_only': True} if discovery_only else None,
                                      replace_audio=attempt.job.operation_type == 'manual_reassign')
 
 
@@ -966,6 +972,10 @@ class DownloadService:
                     if reserved_job_id is not None:
                         continue
                     if await blocking(legacy_audio, DOWNLOADS_DIR, existing.id):
+                        if (source_hint or {}).get('_discovery_only') is not True:
+                            from app.services.discovery_library import library_visible, promote
+                            if not await blocking(library_visible, user_id, track_id):
+                                await blocking(promote, user_id, track_id)
                         return existing
                     return await self._restart_locked(existing, source_hint=source_hint)
         now = datetime.now(timezone.utc)
@@ -1344,7 +1354,8 @@ class DownloadService:
                             unchanged = unchanged and hashlib.file_digest(stream, 'sha256').hexdigest() == old_digest
                     return 'failed' if unchanged else 'partial'
                 try:
-                    ok = _auto_register_in_sync_files(current.user_id, current.track_id, audio, **metadata, attempt=attempt)
+                    extra = {'discovery_only': True} if (source_hint or {}).get('_discovery_only') is True else {}
+                    ok = _auto_register_in_sync_files(current.user_id, current.track_id, audio, **metadata, attempt=attempt, **extra)
                     if ok:
                         os.replace(audio, target)
                     if ok and shared:

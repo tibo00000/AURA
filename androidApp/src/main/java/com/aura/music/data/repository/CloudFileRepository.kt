@@ -312,7 +312,7 @@ class CloudFileRepository(
                 val serverCloudIds = items.map { it.trackId }.toSet()
 
                 // 1. Purge any orphan cloud-only tracks from Room that are no longer on the Cloud server
-                val allTracks = database.trackDao().getAllTracks()
+                val allTracks = database.trackDao().getAllStoredTracks()
                 val activeJobTrackIds = try {
                     database.downloadJobDao().getActiveJobs().map { it.trackId }.toSet()
                 } catch (e: Exception) {
@@ -395,6 +395,7 @@ class CloudFileRepository(
                         tracksToUpsert.add(
                             com.aura.music.data.local.TrackEntity(
                                 id = item.trackId,
+                                libraryVisible = item.libraryVisible != false,
                                 isrc = item.targetIsrc(),
                                 primaryArtistId = artistId,
                                 albumId = albumId,
@@ -418,7 +419,9 @@ class CloudFileRepository(
                         existingById[existingTrack.id] = existingTrack
                         val code = mergeIsrc(existingTrack.isrc, item.targetIsrc())
                         if (code.conflict) Log.w(TAG, "Conflicting ISRC kept for target ${item.trackId}")
-                        var trackToUpdate = existingTrack.copy(createdAt = libraryAddedAt, isrc = code.value)
+                        var trackToUpdate = existingTrack.copy(createdAt = libraryAddedAt, isrc = code.value,
+                            libraryVisible = item.libraryVisible != false || existingTrack.isLiked || existingTrack.isDownloadedByAura ||
+                                existingTrack.canonicalAudioSourceType == "local" || existingTrack.id in playlistTrackIds)
 
                         val isPlaceholderTitle = existingTrack.hasDownloadPlaceholder() ||
                             existingTrack.title.isBlank() ||
@@ -598,7 +601,7 @@ class CloudFileRepository(
                                         )
                                     }
                                 }
-                                database.trackDao().upsertTracks(safeTracks)
+                                database.trackDao().upsertTracks(safeTracks, allowLibraryPromotion = true)
                                 Log.d(TAG, "Batch-reconciled ${safeTracks.size} Cloud TrackEntity rows in single transaction")
                             }
                             creditsPlan.apply(database) { isScopeStillValid(expectedScope) }
@@ -856,7 +859,7 @@ class CloudFileRepository(
                             database.useWriterConnection { transactor ->
                                 transactor.immediateTransaction {
                                     val updatedTrack = rawTrack.copy(coverUri = resolved)
-                                    database.trackDao().upsertTrack(updatedTrack)
+                                    database.trackDao().upsertTrack(updatedTrack, allowLibraryPromotion = true)
                                 }
                             }
                         }
@@ -1260,6 +1263,7 @@ class CloudFileRepository(
                     Log.d(TAG, "Dynamically reconstructed and saved TrackEntity for deleted/missing track $trackId")
                 } else {
                     val updatedTrack = rawTrack.copy(
+                        libraryVisible = true,
                         isrc = mergeIsrc(rawTrack.isrc, targetIsrc).value,
                         canonicalAudioSourceType = "downloaded",
                         isDownloadedByAura = true,

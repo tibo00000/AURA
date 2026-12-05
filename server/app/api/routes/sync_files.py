@@ -154,6 +154,7 @@ async def upload_sync_file(
             else:
                 known = merge_metadata({}, metadata, source='personal_upload')
                 metadata.update(known)
+            metadata.update(library_visible=True, library_added_explicitly=True)
             staged_metadata = stage_json(metadata_file, metadata)
             replace_pair(staged, target_file, staged_metadata, metadata_file, _base_dir())
     try:

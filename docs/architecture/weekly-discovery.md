@@ -5,7 +5,7 @@ reprise serveur raccordés. Le client Desktop garde ses fonctions existantes ;
 l'interface de découverte Desktop est différée pour cet essai quotidien Android.
 La publication et les preuves de validation sont consignées dans BUILD.md.
 
-30 pistes nouvelles pour le compte, renouvellement le lundi à partir de 06:00
+30 pistes hors bibliothèque pour le compte, renouvellement le lundi à partir de 06:00
 Europe/Paris et commande manuelle. Le profil provient de la bibliothèque, des
 favoris et de l'historique AURA ; Deezer fournit seulement les candidats.
 
@@ -24,16 +24,17 @@ retourné par l'API ; l'accueil montre seulement l'état. Un renouvellement cons
 l'historique des références déjà proposées. Le mélange avec les favoris utilise la
 file de lecture existante et ne modifie aucun favori.
 
-Nouvelle signifie absent des références de bibliothèque/historique/favoris connus,
-et des précédents mix. Avec des ISRC valides, le même code exclut la nouveauté et
+La sélection exclut les références de bibliothèque et les favoris connus,
+ainsi que les refus explicites. Une proposition précédente ou une écoute seule
+peut revenir. Avec des ISRC valides, le même code exclut la sélection et
 des codes différents restent distincts même avec les mêmes libellés. Sans code,
 le repli titre/principal historique reste conservateur. Un libellé sans code ne
 relie jamais deux codes valides différents. Voir la
 [politique musicale](musical-comparison-policy.md).
 Les collaborations structurées des fiches retenues sont conservées dans le cloud.
 Une absence de candidats fiables bloque la préparation plutôt que de recycler des
-titres connus. « Nouveau » signifie inconnu du compte, sans garantie de sortie récente.
-Aucune migration distante ni changement de schéma Room pour cette tranche.
+titres de bibliothèque. La sélection privilégie les titres jamais proposés, sans
+garantie de sortie récente. Aucune migration distante ; Room 12 ajoute la visibilité.
 
 ## Sélection et budget
 
@@ -52,7 +53,7 @@ d'ambiance à partir de BPM insuffisamment renseignés.
 
 Le profil courant est figé pendant la préparation pour ne pas exclure nos propres
 acquisitions ; le prochain profil est actualisé à chaque retour sur l'accueil.
-L'inventaire serveur bibliothèque/favoris/historique est relu à chaque passage.
+L'inventaire serveur bibliothèque/favoris et les refus sont relus à chaque passage.
 Une référence devenue connue est retirée avant publication. Les lectures serveur
 restent scoppées au compte issu du JWT vérifié ; les grands inventaires non confirmés
 bloquent la génération. Une demande manuelle pendant une préparation est coalescée.
@@ -72,8 +73,8 @@ uniquement, arrêt de l'ancien worker avant activation du nouveau.
 L'ordonnanceur vérifie les comptes enregistrés toutes les vingt secondes. Lundi à
 06:00 Europe/Paris, même app fermée, il prépare le prochain mix avec le dernier profil
 et l'inventaire serveur courant. Aucun compte n'est inscrit avant le premier accueil
-authentifié. La préparation ajoute progressivement les fichiers à la bibliothèque
-cloud ; le contenu du mix demeure masqué jusqu'aux trente paires valides distinctes.
+authentifié. La préparation ajoute des ressources de découverte au stockage
+cloud, masquées de la bibliothèque jusqu’à un ajout explicite ; le contenu du mix demeure masqué jusqu'aux trente paires valides distinctes.
 Si une paire disparaît, le mix est verrouillé et propose un renouvellement.
 
 L'ouverture et les actions de lecture ne créent pas d'intention d'acquisition.
@@ -98,3 +99,53 @@ qu'à distinguer les autres codes au même libellé pendant ce passage.
 Le mélange automatique mix/favoris conserve le premier représentant de chaque
 code valide et se replie sur l'ID en l'absence de code ; les favoris eux-mêmes,
 les playlists et les files manuelles ne sont pas dédupliqués par ISRC.
+
+## Bibliothèque et découverte séparées
+
+Les fichiers préparés pour le mix restent disponibles sur le VPS, avec leurs IDs,
+ISRC cible et crédits inchangés. Ils portent dans leur JSON personnel
+`library_visible=false` tant que le compte ne les a pas ajoutés. Ce champ ne figure
+jamais dans le cache partagé et ne signifie pas une indisponibilité audio.
+La liste cloud transporte cet état ; Room 12 ajoute `tracks.library_visible`
+(default true pour les données antérieures), sans migration PostgreSQL. Les listes,
+artistes, albums, compteurs et recherche de bibliothèque excluent les seules pistes
+masquées ; l'accès par ID, les ressources audio et les files restent disponibles.
+
+La feuille du mix propose « Ajouter à la bibliothèque ». La commande authentifiée
+`POST /me/weekly-mix/library` avec `track_id` ne crée ni job ni copie audio : elle
+rend visible une référence proposée au compte, de manière idempotente. Android
+réconcilie ensuite la réponse serveur. Les favoris, playlists et copies locales
+explicites restent visibles. Le téléchargement cloud explicitement demandé depuis
+la recherche promeut aussi une copie préparée par découverte, en réutilisant le cache.
+
+Le premier passage serveur reprend les références de découverte déjà enregistrées,
+uniquement sur leurs métadonnées personnelles natives, sans retirer les favoris,
+les références de playlists, les ajouts explicites ni les corrections manuelles.
+Aucun octet audio, ID, ISRC, crédit ou lien existant n'est supprimé ou réécrit.
+Les clients antérieurs ignorent le champ ; la correction d'affichage demande la
+mise à jour du client. L'ISRC garde la politique de comparaison publiée en 0.10.0.
+
+## Retours utilisateur et récurrence
+
+Un titre déjà proposé ou écouté peut revenir s'il reste hors de la bibliothèque.
+`seen` conserve la preuve de proposition et sert seulement de préférence souple
+pour favoriser d'autres candidats ; `seen_isrc` n'est plus une exclusion permanente.
+L'historique d'écoute seul n'interdit plus les recommandations. Les ressources
+masquées ne sont pas traitées comme des ajouts de bibliothèque dans les exclusions.
+Les règles ISRC de contradiction et de déduplication au sein d'un mix sont conservées.
+
+Les pouces sont affichés autour des boutons précédent/suivant dans le lecteur
+pour les titres proposés par AURA. Pouce haut : ajout à la bibliothèque, sans
+favori automatique. Pouce bas : rejet durable des recommandations par ID exact
+et ISRC cible connu ; accès manuel et téléchargement toujours permis. Un second
+appui sur le pouce bas retire ce refus. Pouce haut remplace aussi un refus antérieur.
+Les boutons shuffle/répétition restent accessibles dans la rangée secondaire.
+Après un refus confirmé, le lecteur passe au titre suivant ; la précédente
+occurrence est retirée de la file une fois la transition confirmée. Un clic tardif
+ne doit pas faire passer un autre titre. Les nouvelles lectures du mix ignorent
+les titres rejetés, sans prétendre que le lot initial de trente a été retéléchargé.
+
+GET `/me/weekly-mix/feedback?track_id=...` expose `eligible` et `value` (-1/0/1).
+POST au même chemin reçoit `track_id` et `value` ; 0 retire un vote, sans retirer
+un ajout de bibliothèque déjà confirmé. Stockage privé dans le registre du compte,
+conservé lors des renouvellements. Aucune table distante ou empreinte audio ajoutée.

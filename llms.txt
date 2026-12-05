@@ -123,3 +123,4 @@ Verification Tools
 - `docs/architecture/weekly-discovery.md`: mix hebdomadaire Android, nouveautés, admission durable et lecture.
 - `docs/architecture/metadata-conservation.md`: fusion contrôlée des crédits, champs additionnels et provenance cloud.
 - `docs/ops/weekly-discovery-release.md`: preuves de validation, publication backend/OTA 0.8.0 et reprise.
+- `docs/ops/discovery-library-release.md`: séparation découverte/bibliothèque, avis utilisateur, conservation ISRC et publication 0.11.0.

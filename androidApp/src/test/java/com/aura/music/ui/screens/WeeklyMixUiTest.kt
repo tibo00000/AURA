@@ -36,6 +36,41 @@ class WeeklyMixUiTest {
     private val ready = WeeklyMixData(status = "ready", readyCount = 30,
         tracks = (1..30).map { WeeklyMixTrack("track-$it", "Découverte $it", "Artiste · Invité") })
 
+    @Test fun thumbsConfirmLibraryAdditionOrRejectionAndAllowUndoOfRejection() {
+        var value by mutableIntStateOf(0)
+        val votes = mutableListOf<Int>()
+        compose.setContent { AuraTheme {
+            androidx.compose.foundation.layout.Row {
+                DiscoveryThumb(false, value, false) { votes.add(it); value = it }
+                DiscoveryThumb(true, value, false) { votes.add(it); value = it }
+            }
+        } }
+        compose.onNodeWithContentDescription("Ne plus recommander ce titre").performClick()
+        compose.onNodeWithContentDescription("Autoriser à nouveau dans les recommandations").performClick()
+        compose.onNodeWithContentDescription("J’aime, ajouter à la bibliothèque").performClick()
+        compose.onNodeWithContentDescription("Ajouté à la bibliothèque").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(listOf(-1, 0, 1), votes) }
+    }
+
+    @Test fun libraryAdditionIsExplicitAndIndependentFromPlayback() {
+        var value by mutableStateOf(ready)
+        var additions = 0
+        var playback = 0
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(value, true, null, false, true, {}, {}, {}, {}, { playback++ },
+                onAddToLibrary = { id ->
+                    additions++
+                    value = value.copy(tracks = value.tracks.map { if (it.id == id) it.copy(libraryVisible = true) else it })
+                })
+            SideEffect { ShadowDialog.getLatestDialog()?.window?.setLayout(822, 1_782) }
+        } }
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle { assertEquals(0, additions); assertEquals(0, playback) }
+        compose.onAllNodesWithText("Ajouter à la bibliothèque").onFirst().performClick()
+        compose.onNodeWithText("Dans ta bibliothèque").assertExists()
+        compose.runOnIdle { assertEquals(1, additions); assertEquals(0, playback) }
+    }
+
     private fun capture(name: String) {
         val root = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
             .first { File(it, "settings.gradle.kts").exists() }
@@ -81,7 +116,7 @@ class WeeklyMixUiTest {
         compose.runOnIdle { assertEquals(1, renewals); assertTrue(playback.isEmpty()) }
         compose.onNodeWithText("Ouvrir mon mix").performClick()
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Écouter les 30 titres").performClick()
+        compose.onNodeWithText("Écouter le mix").performClick()
         compose.onNodeWithText("Mélanger avec mes favoris").performClick()
         capture("list")
         compose.runOnIdle { assertEquals(listOf(false, true), playback) }

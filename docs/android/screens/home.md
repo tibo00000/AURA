@@ -54,3 +54,12 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - vide si aucune bibliotheque n'est disponible
 - reprise seule si aucune recommandation n'est prete
 - erreur online non bloquante pour les suggestions enrichies
+
+## Bibliothèque et pouces des mix
+
+Les titres préparés par découverte sont masqués des listes de bibliothèque jusqu’à
+un ajout explicite. La feuille du mix propose « Ajouter à la bibliothèque ». Dans
+le lecteur des titres recommandés, les pouces encadrent précédent/suivant : haut
+ajoute sans favori automatique ; bas exclut des prochains mix et passe au suivant.
+Un refus peut être annulé. Les copies et ISRC sur le VPS sont conservés ; les titres
+non ajoutés/non refusés peuvent être proposés à nouveau.

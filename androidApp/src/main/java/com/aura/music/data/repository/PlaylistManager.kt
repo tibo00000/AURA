@@ -173,6 +173,7 @@ class PlaylistManager(
                         )
                     )
                     ensureTrackExists?.invoke(trackId, title, artistName, albumTitle, durationMs, coverUri, contextType, isrc)
+                    database.trackDao().addToLibrary(trackId)
                     database.playlistDao().insertPlaylistItem(
                         PlaylistItemEntity(
                             id = itemId,

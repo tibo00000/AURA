@@ -92,9 +92,10 @@ data class TrackEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     val isrc: String? = null,
+    @ColumnInfo(name = "library_visible", defaultValue = "1") val libraryVisible: Boolean = true,
 )
 
-data class TrackIsrcRow(val id: String, val isrc: String?)
+data class TrackIsrcRow(val id: String, val isrc: String?, @ColumnInfo(name = "library_visible") val libraryVisible: Boolean)
 data class TrackIsrcConflict(val trackId: String, val existing: String, val incoming: String)
 
 @Entity(

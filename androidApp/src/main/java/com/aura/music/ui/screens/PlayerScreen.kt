@@ -50,6 +50,7 @@ import com.aura.music.ui.utils.FastTimeFormatter
 import com.aura.music.ui.theme.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
@@ -61,6 +62,7 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
+    discoveryRepository: com.aura.music.data.repository.LocalLibraryRepository? = null,
     onChangeAudioVersion: ((trackId: String, title: String, artist: String, album: String?, coverUri: String?) -> Unit)? = null,
 ) {
     val uiState by playerViewModel.staticUiState.collectAsState()
@@ -75,6 +77,20 @@ fun PlayerScreen(
     var duplicatePromptEvent by remember { mutableStateOf<PlaylistUiEvent.ShowDuplicatePrompt?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    val discovery = rememberDiscoveryFeedback(discoveryRepository, track?.trackId,
+        uiState.contextType?.startsWith("weekly_mix") == true) {
+        val rejected = track
+        if (rejected != null && playerViewModel.staticUiState.value.currentTrack?.internalId == rejected.internalId) {
+            playerViewModel.onEvent(PlayerEvent.Next)
+            coroutineScope.launch {
+                val moved = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    playerViewModel.staticUiState.first { it.currentTrack?.internalId != rejected.internalId }
+                }
+                if (moved != null) playerViewModel.onEvent(PlayerEvent.RemoveFromMainQueue(rejected.internalId))
+            }
+        }
+    }
 
     LaunchedEffect(playerViewModel) {
         playerViewModel.playlistEvents.collect { event ->
@@ -621,6 +637,8 @@ fun PlayerScreen(
                         }
                     }
 
+                    discovery.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall) }
                     // Transport Controls
                     Row(
                         modifier = Modifier
@@ -629,12 +647,15 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (discovery.data.eligible) DiscoveryThumb(false, discovery.data.value, discovery.busy, discovery.vote)
+                        else {
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.ToggleShuffle) }) {
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = "Lecture aléatoire",
                                 tint = if (uiState.shuffleEnabled) BlazeOrange else TextSecondary,
                             )
+                        }
                         }
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.Previous) }) {
                             Icon(
@@ -666,12 +687,15 @@ fun PlayerScreen(
                                 tint = TextPrimary
                             )
                         }
+                        if (discovery.data.eligible) DiscoveryThumb(true, discovery.data.value, discovery.busy, discovery.vote)
+                        else {
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.CycleRepeatMode) }) {
                             Icon(
                                 imageVector = if (uiState.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "Mode répétition",
                                 tint = if (uiState.repeatMode == RepeatMode.Off) TextSecondary else BlazeOrange,
                             )
+                        }
                         }
                     }
 
@@ -689,6 +713,22 @@ fun PlayerScreen(
                             size = 36.dp,
                             iconSize = 28.dp
                         )
+                        if (discovery.data.eligible) {
+                        IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.ToggleShuffle) }) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "Lecture aléatoire",
+                                tint = if (uiState.shuffleEnabled) BlazeOrange else TextSecondary,
+                            )
+                        }
+                        IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.CycleRepeatMode) }) {
+                            Icon(
+                                imageVector = if (uiState.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Mode répétition",
+                                tint = if (uiState.repeatMode == RepeatMode.Off) TextSecondary else BlazeOrange,
+                            )
+                        }
+                        }
                         // Ajouter à une playlist
                         IconButton(
                             onClick = { showSelectPlaylistDialog = true }

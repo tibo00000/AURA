@@ -31,7 +31,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id)
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY COUNT(DISTINCT tracks.id) DESC, artists.name ASC
@@ -50,7 +50,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id)
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY lower(artists.name) ASC
@@ -68,7 +68,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id)
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY lower(artists.name) ASC
@@ -86,7 +86,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id)
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         WHERE lower(artists.name) LIKE '%' || lower(:query) || '%'
         GROUP BY artists.id
@@ -161,7 +161,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.updated_at DESC, albums.title ASC
         LIMIT :limit
@@ -180,7 +180,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.title ASC
         """,
@@ -198,7 +198,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.title ASC
         """,
@@ -216,7 +216,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE lower(albums.title) LIKE '%' || lower(:query) || '%'
            OR lower(artists.name) LIKE '%' || lower(:query) || '%'
         GROUP BY albums.id
@@ -237,7 +237,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE albums.primary_artist_id = :artistId
         GROUP BY albums.id
         ORDER BY albums.updated_at DESC, albums.title ASC
@@ -258,7 +258,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        LEFT JOIN tracks ON tracks.album_id = albums.id
+        LEFT JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE albums.id = :albumId
         GROUP BY albums.id
         LIMIT 1
@@ -276,7 +276,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        LEFT JOIN tracks ON tracks.album_id = albums.id
+        LEFT JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE lower(albums.title) = lower(:title) AND lower(artists.name) = lower(:artistName)
         GROUP BY albums.id
         LIMIT 1
@@ -324,20 +324,25 @@ abstract class TrackDao {
     @Upsert
     protected abstract suspend fun writeTracks(items: List<TrackEntity>)
 
-    @Query("SELECT id, isrc FROM tracks WHERE id IN (:ids)")
+    @Query("SELECT id, isrc, library_visible FROM tracks WHERE id IN (:ids)")
     protected abstract suspend fun getStoredIsrc(ids: List<String>): List<TrackIsrcRow>
 
     /** One bounded local read per batch, no network and no read per track. */
     @Transaction
-    open suspend fun upsertTracks(items: List<TrackEntity>): List<TrackIsrcConflict> {
+    open suspend fun upsertTracks(items: List<TrackEntity>, allowLibraryPromotion: Boolean = false): List<TrackIsrcConflict> {
         val conflicts = mutableListOf<TrackIsrcConflict>()
         for (batch in items.chunked(500)) {
-            val known = getStoredIsrc(batch.map { it.id }).associate { it.id to it.isrc }.toMutableMap()
+            val stored = getStoredIsrc(batch.map { it.id })
+            val known = stored.associate { it.id to it.isrc }.toMutableMap()
+            val visibility = stored.associate { it.id to it.libraryVisible }.toMutableMap()
             val merged = batch.map { item ->
                 val result = mergeIsrc(known[item.id], item.isrc)
                 if (result.conflict) conflicts += TrackIsrcConflict(item.id, result.value!!, normalizeIsrc(item.isrc)!!)
                 known[item.id] = result.value
-                item.copy(isrc = result.value)
+                val visible = if (allowLibraryPromotion || item.id !in visibility) item.libraryVisible
+                    else visibility.getValue(item.id)
+                visibility[item.id] = visible
+                item.copy(isrc = result.value, libraryVisible = visible)
             }
             writeTracks(merged)
         }
@@ -345,7 +350,8 @@ abstract class TrackDao {
     }
 
     @Transaction
-    open suspend fun upsertTrack(item: TrackEntity): List<TrackIsrcConflict> = upsertTracks(listOf(item))
+    open suspend fun upsertTrack(item: TrackEntity, allowLibraryPromotion: Boolean = false): List<TrackIsrcConflict> =
+        upsertTracks(listOf(item), allowLibraryPromotion)
 
     @Upsert
     abstract suspend fun upsertTrackMediaLinks(items: List<TrackMediaLinkEntity>)
@@ -378,7 +384,10 @@ abstract class TrackDao {
     @Query("SELECT media_store_id FROM track_media_links WHERE media_store_id = :mediaStoreId LIMIT 1")
     abstract suspend fun isMediaStoreIdTaken(mediaStoreId: Long): Long?
 
-    @Query("SELECT COUNT(*) FROM tracks")
+    @Query("UPDATE tracks SET library_visible = 1 WHERE id = :trackId")
+    abstract suspend fun addToLibrary(trackId: String)
+
+    @Query("SELECT COUNT(*) FROM tracks WHERE library_visible = 1")
     abstract suspend fun getTrackCount(): Int
 
     @Query("SELECT id FROM tracks WHERE canonical_audio_source_type = 'local'")
@@ -417,6 +426,7 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
+        WHERE tracks.library_visible = 1
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """,
@@ -491,9 +501,10 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE (lower(tracks.title) LIKE '%' || lower(:query) || '%'
+        WHERE tracks.library_visible = 1 AND ((lower(tracks.title) LIKE '%' || lower(:query) || '%'
            OR lower(tracks.display_artist_name) LIKE '%' || lower(:query) || '%'
-           OR lower(COALESCE(tracks.display_album_title, '')) LIKE '%' || lower(:query) || '%')
+           OR lower(COALESCE(tracks.display_album_title, '')) LIKE '%' || lower(:query) || '%'))
+
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """,
@@ -518,11 +529,13 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local'
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
     abstract suspend fun getAllTracks(): List<TrackListRow>
+
 
     @Query(
         """
@@ -542,7 +555,32 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE tracks.album_id = :albumId
+        WHERE (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
+        ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
+        """,
+    )
+    abstract suspend fun getAllStoredTracks(): List<TrackListRow>
+
+    @Query(
+        """
+        SELECT
+            tracks.id AS id,
+            tracks.primary_artist_id AS artist_id,
+            tracks.album_id AS album_id,
+            tracks.title AS title,
+            tracks.isrc AS isrc,
+            tracks.display_artist_name AS artist_name,
+            tracks.display_album_title AS album_title,
+            track_media_links.content_uri AS content_uri,
+            tracks.duration_ms AS duration_ms,
+            tracks.cover_uri AS cover_uri,
+            tracks.is_liked AS is_liked,
+            tracks.created_at AS created_at,
+            tracks.updated_at AS updated_at
+        FROM tracks
+        LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
+        WHERE tracks.library_visible = 1 AND tracks.album_id = :albumId
         ORDER BY lower(tracks.title) ASC
         """
     )
@@ -566,7 +604,7 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE lower(tracks.display_album_title) = lower(:albumTitle)
+        WHERE tracks.library_visible = 1 AND lower(tracks.display_album_title) = lower(:albumTitle)
           AND lower(tracks.display_artist_name) = lower(:artistName)
         ORDER BY lower(tracks.title) ASC
         """
@@ -591,7 +629,7 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=:artistId UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=:artistId)
+        WHERE tracks.library_visible = 1 AND tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=:artistId UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=:artistId)
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """
@@ -616,7 +654,8 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local'
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
@@ -697,7 +736,8 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != ''
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != '')
+
         ORDER BY tracks.updated_at DESC
         """
     )
@@ -721,7 +761,8 @@ abstract class TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != ''
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != '')
+
         ORDER BY tracks.updated_at DESC
         LIMIT :limit
         """
@@ -866,8 +907,8 @@ interface PlaylistDao {
         SELECT tracks.cover_uri
         FROM playlist_items
         JOIN tracks ON tracks.id = playlist_items.track_id
-        WHERE playlist_items.playlist_id = :playlistId 
-          AND tracks.cover_uri IS NOT NULL 
+        WHERE playlist_items.playlist_id = :playlistId
+          AND tracks.cover_uri IS NOT NULL
           AND tracks.cover_uri != ''
         ORDER BY playlist_items.position ASC
         LIMIT 4
@@ -1047,7 +1088,7 @@ interface TrackLikeDao {
      * Gouverne par : docs/android/room-schema.md — regle : tracks.is_liked doit refleter
      * l'existence ou non d'une ligne dans track_likes.
      */
-    @Query("UPDATE tracks SET is_liked = :liked, updated_at = :updatedAt WHERE id = :trackId")
+    @Query("UPDATE tracks SET is_liked = :liked, library_visible = CASE WHEN :liked THEN 1 ELSE library_visible END, updated_at = :updatedAt WHERE id = :trackId")
     suspend fun setTrackIsLiked(trackId: String, liked: Boolean, updatedAt: Long)
 
     @Query("SELECT COUNT(*) > 0 FROM track_likes WHERE track_id = :trackId")
@@ -1160,7 +1201,7 @@ interface DownloadJobDao {
     suspend fun getActiveJobs(): List<DownloadJobEntity>
 
     @Query("""
-        SELECT 
+        SELECT
             download_jobs.id AS jobId,
             download_jobs.track_id AS trackId,
             COALESCE(tracks.title, 'Piste inconnue') AS title,
@@ -1174,12 +1215,12 @@ interface DownloadJobDao {
             download_jobs.updated_at AS updatedAt
         FROM download_jobs
         LEFT JOIN tracks ON tracks.id = download_jobs.track_id
-        ORDER BY 
-            CASE 
-                WHEN download_jobs.status = 'running' THEN 0 
+        ORDER BY
+            CASE
+                WHEN download_jobs.status = 'running' THEN 0
                 WHEN download_jobs.status = 'requires_resolution' THEN 1
-                WHEN download_jobs.status = 'queued' THEN 2 
-                ELSE 3 
+                WHEN download_jobs.status = 'queued' THEN 2
+                ELSE 3
             END ASC,
             download_jobs.created_at ASC
     """)

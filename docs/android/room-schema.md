@@ -427,3 +427,13 @@ Des bases Room 9 peuvent contenir des pistes dont `primary_artist_id` ou `album_
 
 
 Validation SYNC-PARENTS-001 : le test natif reproduit l'erreur 787 dans `ArtistCreditsPlan.apply` avant correction. Après correction, il vérifie le snapshot, les occurrences répétées, les fichiers locaux, les favoris, les éditions, l'outbox et l'idempotence ; un changement de session annule toute création partielle de parent. Simulation uniquement sur copie privée VPS : 70 violations → 0 par création de 24 fiches artiste et 42 fiches album ; empreintes des titres, liens audio, favoris, playlists/occurrences, outbox, états de transition et snapshot de lecture inchangées, anciennes fiches artiste/album inchangées. 234 tests Android, 12 partagés Desktop et lint sans erreur validés. La base réelle du téléphone n'a pas été modifiée par le diagnostic ; la réparation s'exécutera via l'APK candidat au prochain snapshot ou rattrapage. Room reste en version 10 ; aucune migration distante ni redéploiement backend requis.
+
+## Visibilité de découverte — Room 12
+
+Migration additive 11→12 : `tracks.library_visible INTEGER NOT NULL DEFAULT 1`.
+Les ISRC, index non unique et références ajoutés en Room 11 sont conservés. Une
+piste masquée reste consultable par ID pour la lecture et les ressources ; les
+projections de bibliothèque, artistes/albums et compteurs excluent cette piste.
+La réconciliation cloud transporte `library_visible` sans changer les identités.
+Favori et ajout à une playlist rendent la piste visible dans la transaction locale
+existante avec Outbox. Aucun SQL Supabase nouveau.

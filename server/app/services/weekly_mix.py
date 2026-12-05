@@ -18,6 +18,7 @@ from app.core.aura_id_codec import build_aura_id, get_track_id_aliases, get_stre
 from app.schemas.artist_credits import deezer_artist_credits
 from app.services.download_lifecycle import blocking
 from app.services.storage_safety import STORAGE_LOCK, stage_json
+from app.services.discovery_library import library_visible, promote, migrate_visibility, personal_metadata
 
 log = logging.getLogger(__name__)
 
@@ -109,9 +110,42 @@ class WeeklyMix:
             ready = all([await blocking(self.playable, data['owner'], t['id']) for t in tracks])
         exposed = [project_isrc({key: t.get(key) for key in ('id','title','artist_name','album_title','duration_ms','cover_uri','isrc')})
                    for t in tracks] if ready else []
+        for track in exposed:
+            track['library_visible'] = await blocking(library_visible, data['owner'], track['id'])
+            track['feedback'] = data.get('feedback', {}).get(track['id'], {}).get('value', 0)
         return dict(status='ready' if ready else ('preparing' if data['status']=='ready' else data['status']),
                     ready_count=sum(t.get('available', False) for t in tracks), total=30,
                     week=data['week'], message=data.get('message'), tracks=exposed)
+
+    async def add_to_library(self, owner, identifier):
+        from fastapi import HTTPException
+        async with self.locks.setdefault(owner, asyncio.Lock()):
+            data = await blocking(self.read, owner)
+            proposed = set((data or {}).get('seen', [])) | {t['id'] for t in (data or {}).get('tracks', [])}
+            if identifier not in proposed:
+                raise HTTPException(404, 'Titre absent de tes découvertes.')
+            return await blocking(promote, owner, identifier)
+
+    async def feedback(self, owner, identifier, value=None):
+        from fastapi import HTTPException
+        async with self.locks.setdefault(owner, asyncio.Lock()):
+            data = await blocking(self.read, owner)
+            proposed = set((data or {}).get('seen', [])) | {t['id'] for t in (data or {}).get('tracks', [])}
+            if identifier not in proposed:
+                if value is None: return dict(eligible=False, value=0)
+                raise HTTPException(404, 'Titre absent de tes découvertes.')
+            votes = data.setdefault('feedback', {})
+            if value is not None:
+                # The personal target can have been corrected since mix selection.
+                # Never recover a frozen unknown code from the old mix or its audio source.
+                metadata = await blocking(personal_metadata, owner, identifier)
+                code = target_isrc(metadata[2]) if metadata else None
+                if value == 1:
+                    await blocking(promote, owner, identifier)
+                if value == 0: votes.pop(identifier, None)
+                else: votes[identifier] = dict(value=value, isrc=normalize_isrc(code))
+                await blocking(self.save, data)
+            return dict(eligible=True, value=votes.get(identifier, {}).get('value', 0))
 
     @staticmethod
     def playable(owner, identifier):
@@ -130,24 +164,26 @@ class WeeklyMix:
 
     def exclusions(self, data):
         owner = data['owner']
-        ids = set(data['profile']['known_ids']) | set(data['seen'])
+        ids = set(data['profile']['known_ids'])
         titles = MusicalPresenceIndex()
         for title in data['profile']['known_titles']:
             titles.add(None, title_key(title))
         for track in data['profile'].get('known_tracks', []):
             ids.add(track['id'])
             titles.add(track.get('isrc'), title_key(track.get('title')))
-        for code in data.get('seen_isrc', []):
-            titles.add(code, None)
+        for identifier, vote in data.get('feedback', {}).items():
+            if vote.get('value') == -1:
+                ids.add(identifier)
+                titles.add(vote.get('isrc'), None)
         current = {t['id'] for t in data.get('tracks', [])}
         if data.get('admission'):
             current.add(data['admission']['id'])
         for item in _list_playable_sync_files(owner):
-            if item['track_id'] in current:
+            if item['track_id'] in current or item.get('library_visible') is False:
                 continue
             ids.add(item['track_id'])
             titles.add(target_isrc(item), title_key(item.get('title')))
-        for table in ('history_items', 'likes'):
+        for table in ('likes',):
             offset = 0
             while True:
                 rows = self.downloads.supabase.table(table).select('track_id').eq('user_id', owner).range(offset, offset+999).execute().data
@@ -217,6 +253,9 @@ class WeeklyMix:
                 seen.add(identifier)
                 per_artist[artist] = per_artist.get(artist, 0)+1
                 result.append(dict(id=identifier, deezer_id=str(track['id'])))
+        # A previous proposal is a soft preference, never a permanent exclusion.
+        previously_proposed = set(data.get('seen', []))
+        result.sort(key=lambda t: t['id'] in previously_proposed)
         return result[:75]
 
     async def step(self, owner):
@@ -224,6 +263,7 @@ class WeeklyMix:
             data = await blocking(self.read, owner)
             if not data:
                 return
+            await blocking(migrate_visibility, data, self.downloads, self.save)
             if data['week'] != week_key():
                 data.update(week=week_key(), status='pending', tracks=[], candidates=[], attempts=0,
                             requested_at=datetime.now().timestamp(), message=None, next_attempt_at=0, admission=None,
@@ -257,6 +297,7 @@ class WeeklyMix:
                         except NotFound:
                             continue
                         if job.status in ('queued','running'):
+                            track['source_hint'] = {**track['source_hint'], '_discovery_only': True}
                             await self.downloads.resume_background_job(owner, job.id, track['source_hint'])
                         elif job.status in ('failed','cancelled','requires_resolution','superseded','succeeded'):
                             continue
@@ -290,7 +331,10 @@ class WeeklyMix:
                     from app.services.recording_candidates import ExistingCopyNeedsConfirmation
                     from app.services.exceptions import RequiresResolutionException
                     try:
-                        source = await blocking(authorizer.authorize, dict(user_id=owner, track_id=candidate['id'], metadata=hint))
+                        if await blocking(self.playable, owner, candidate['id']):
+                            source = {'_discovery_only': True}  # Reuse an existing personal cache pair, no new audio resolution.
+                        else:
+                            source = await blocking(authorizer.authorize, dict(user_id=owner, track_id=candidate['id'], metadata=hint))
                     except (ExistingCopyNeedsConfirmation, RequiresResolutionException):
                         continue
                     if not source:
@@ -328,6 +372,7 @@ class WeeklyMix:
             track['available'] = True
             track['job_id'] = None
         else:
+            track['source_hint'] = {**track['source_hint'], '_discovery_only': True}
             job = await self.downloads.create_job(data['owner'], track['id'], source_hint=track['source_hint'])
             track['job_id'] = job.id
         data['tracks'].append(track)

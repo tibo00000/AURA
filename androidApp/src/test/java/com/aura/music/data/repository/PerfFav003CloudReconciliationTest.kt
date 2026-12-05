@@ -116,6 +116,22 @@ class PerfFav003CloudReconciliationTest {
             nowSeconds = { 1000L }
         )
 
+    @Test fun discoveryInventoryStaysPlayableWithoutPollutingLibraryAndPreservesExplicitLikes() = runBlocking {
+        val auth = newAuthManager("A")
+        val item = SyncedFileResponseData(trackId = "trk_mix_fixture", title = "Song", artistName = "Artist",
+            isrc = "FR9W12600001", libraryVisible = false)
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(listOf(item)))) }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertTrue(db.trackDao().getAllTracks().isEmpty())
+        assertTrue(repo.isCloudTrackSynced(item.trackId))
+        assertEquals("FR9W12600001", db.trackDao().getTrackById(item.trackId)!!.isrc)
+        db.trackLikeDao().insertLike(TrackLikeEntity(item.trackId, 1))
+        db.trackLikeDao().setTrackIsLiked(item.trackId, true, 1)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(listOf(item.trackId), db.trackDao().getAllTracks().map { it.id })
+        assertEquals("FR9W12600001", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+    }
+
     private fun newCloudRepo(
         auth: AuthSessionManager,
         onChanged: () -> Unit = {},

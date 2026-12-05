@@ -69,9 +69,22 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
             finally { busy = false }
         }
     }
+    fun addToLibrary(trackId: String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                repository.addWeeklyTrackToLibrary(trackId)
+                data = repository.loadWeeklyMix()
+                error = null
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = "L’ajout n’a pas pu être confirmé. Réessaie dans un instant." }
+            finally { busy = false }
+        }
+    }
     WeeklyMixContent(data, owner != null, error, busy, opened,
         onOpen = { opened = true }, onDismiss = { opened = false }, onRenew = ::renew,
-        onRetry = { refreshTick++ }, onPlay = ::play)
+        onRetry = { refreshTick++ }, onPlay = ::play, onAddToLibrary = ::addToLibrary)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,10 +93,11 @@ internal fun WeeklyMixContent(
     data: WeeklyMixData?, connected: Boolean, error: String?, busy: Boolean, opened: Boolean,
     onOpen: () -> Unit, onDismiss: () -> Unit, onRenew: () -> Unit, onRetry: () -> Unit,
     onPlay: (Boolean) -> Unit,
+    onAddToLibrary: (String) -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Ta découverte de la semaine", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Text("30 nouveaux titres · Renouvelé le lundi", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text("30 titres pour toi · Renouvelé le lundi", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
         Surface(color = ElevatedGraphite, contentColor = TextPrimary, shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth().clickable(enabled = mixReady(data) && !busy, onClick = onOpen)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -114,13 +128,20 @@ internal fun WeeklyMixContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Text("Découverte de la semaine", style = MaterialTheme.typography.headlineSmall)
-                    Button(onClick = { onPlay(false) }, enabled = !busy) { Text("Écouter les 30 titres") }
+                    Button(onClick = { onPlay(false) }, enabled = !busy) { Text("Écouter le mix") }
                     OutlinedButton(onClick = { onPlay(true) }, enabled = !busy) { Text("Mélanger avec mes favoris") }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 items(data!!.tracks, key = { it.id }) { track ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(track.title ?: "Titre inconnu", style = MaterialTheme.typography.bodyLarge)
                         Text(track.artistName ?: "Artiste inconnu", style = MaterialTheme.typography.bodySmall)
+                        if (track.feedback == -1) Text("Écarté des recommandations", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        if (track.libraryVisible == true) {
+                            Text("Dans ta bibliothèque", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        } else {
+                            TextButton(onClick = { onAddToLibrary(track.id) }, enabled = !busy) { Text("Ajouter à la bibliothèque") }
+                        }
                     }
                 }
             }

@@ -987,3 +987,14 @@ contrôler un rapprochement local ; ce mode ne les écrit pas sur la cible.
 Un code déjà connu reste renvoyé sans requête ni garantie de détail complet.
 Les requêtes et clients hérités gardent leur fonctionnement.
 Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.
+
+## Bibliothèque de découverte et avis
+
+Les fichiers cloud peuvent exposer `library_visible=false` : ressources lisibles,
+à exclure des vues de bibliothèque. Champ additif, true par défaut pour les anciens
+fichiers/contrats. POST `/me/weekly-mix/library` reçoit `track_id`, exige une référence
+proposée au compte authentifié et confirme son ajout sans job ni copie audio.
+GET `/me/weekly-mix/feedback?track_id=...` et POST avec `track_id`, `value` (-1/0/1)
+gèrent les pouces : haut ajoute à la bibliothèque, bas exclut des recommandations,
+0 annule le vote. Le refus n’interdit pas une acquisition manuelle ultérieure.
+Voir `docs/architecture/weekly-discovery.md` ; provenance, crédits et ISRC préservés.
