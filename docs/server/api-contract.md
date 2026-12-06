@@ -1,6 +1,6 @@
 # API Contract
 
-## Recherche de contrôle par ISRC — candidat local
+## Recherche de contrôle par ISRC — publiée en 0.12.0
 
 `POST /me/metadata/resolve` accepte `lookup_isrc: false` par défaut. À `true`,
 le code cible connu (stockage privé prioritaire, contradiction refusée) est

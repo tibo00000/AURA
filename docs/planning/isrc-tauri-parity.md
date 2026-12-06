@@ -108,3 +108,12 @@ Le badge et le filtre « Titres différents » servent à la revue, sans correct
 automatique ; mémoriser les résultats et borner les requêtes. Les anciens clients
 et le mode `isrc_only` historique restent compatibles. Aucun registre Room imposé
 à Tauri. Complément de #5/#6, Tauri toujours `not_started`, non bloquant et préservé.
+
+## Publication backend et Android 0.12.0
+
+Publiés après autorisation le 6 décembre 2026, signature et SHA publics vérifiés.
+Le contrat lookup_isrc et la correction personnelle sont disponibles côté backend ;
+les snapshots de choix/contrôles restent locaux au client Android. Reprendre les
+garanties fonctionnelles et distinguer le vrai choix du résultat catalogue actuel.
+Suivi #5/#6 ; Tauri reste not_started, indépendant et non bloquant. Aucun code ni
+travail local Rust/TypeScript modifié ou intégré dans cette publication.

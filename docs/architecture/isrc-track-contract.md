@@ -1,6 +1,6 @@
 # ISRC sur Track
 
-## Vérification rétrospective des choix — candidat local
+## Vérification rétrospective des choix — publiée en 0.12.0
 
 Une recherche explicite par ISRC permet de vérifier les anciennes décisions sans
 réécrire le Track ni la décision originale. Le résultat est présenté comme

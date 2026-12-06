@@ -34,6 +34,7 @@ Chaque item suit cette structure :
 | REL-ISRC-LOCAL | backend, android, ops | Publier le rattrapage local et sa revue en OTA 0.10.0 | completed | AND-ISRC-LOCAL | `docs/ops/ota-deployment-guide.md`, `docs/architecture/isrc-track-contract.md` | Backend sain, OTA/code16, signature et SHA public vérifiés ; aucune migration, installation native ou publication Git |
 | FIX-ISRC-REVIEW | backend, android, shared, JVM | Débloquer les durées inconnues et corriger les choix ISRC avec historique | completed | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Local : 624 backend Linux, 331 Android + benchmark 1082/11/4 ms, 39 shared/32 JVM ; choix mémorisé et badge vérifiés, publication non effectuée, version 0.11.0/code17 maintenue |
 | AND-ISRC-CHECK | backend, android, shared | Contrôler les anciennes décisions par recherche ISRC et filtrer les titres différents | completed | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Local : 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM ; registre v4 séparé, candidat non publié, 0.11.0/code17 conservés |
+| REL-ISRC-REVIEW | backend, android, ops | Publier recherche rétablie, historique/correction et contrôle rétrospectif des ISRC | completed | FIX-ISRC-REVIEW, AND-ISRC-CHECK | `docs/ops/isrc-review-release.md`, `docs/ops/ota-deployment-guide.md` | Backend sain, OTA 0.12.0/code18 publiée ; signature et SHA public contrôlés, lint sans erreur ; aucune migration distante ni installation native |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -420,6 +421,22 @@ Resultat attendu :
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.12.0] - 2026-12-06 (versionCode: 18)
+
+**Nouveautés pour l’utilisateur :**
+
+- La recherche ne se bloque plus lorsqu’un résultat n’a pas de durée.
+- Retrouve tes choix d’identification et corrige un ISRC déjà attribué.
+- Les anciens ISRC sont vérifiés progressivement ; un filtre signale les titres différents.
+- Passe un morceau temporairement et reprends sa vérification plus tard.
+
+Backend et OTA publiés après autorisation explicite. Signature historique,
+configuration de production et SHA-256 local/distant/public vérifiés ; seuil
+minimal 2 inchangé. Room 12→13 additive automatique, aucune migration distante
+ni installation native. Vérifications : 634 backend, 340 Android + benchmark
+50k dédié 1217 ms, 40 shared, 32 JVM ; compilation/signature/lint réussis.
+Preuves et reprise : `docs/ops/isrc-review-release.md`.
 
 ### 🚀 [RELEASE v0.11.0] - 2026-12-05 (versionCode: 17)
 
@@ -948,6 +965,9 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-06T01:09:17+01:00 | release, code, docs | REL-ISRC-REVIEW completed, [RELEASE v0.12.0] | `docs/ops/isrc-review-release.md`, `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Publication backend et OTA/code18 autorisée puis vérifiée : santé 200, privé anonyme 401, Bang PNL sans durée null, lookup ISRC réel en lecture seule ; signature historique et SHA public 0dde4d04866382f38e938e38401156055397cc0f05694e599912e5af85d8c367 identiques au candidat. Lint sans erreur (69 avertissements) ; Room 12→13 automatique, aucun SQL distant, push ou installation native.
+
 
 - 2026-12-06T00:41:19+01:00 | code, api, docs | AND-ISRC-CHECK | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Contrôle rétrospectif par ISRC séparé des choix, filtre des titres différents et résultats mémorisés ; 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM concluants ; candidat local sans publication.
 
