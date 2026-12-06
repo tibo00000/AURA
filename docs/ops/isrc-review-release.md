@@ -88,3 +88,16 @@ L'écoute quotidienne et l'installation OTA restent à effectuer par l'utilisate
 Accès au contrôle après mise à jour : Paramètres → Vérifier les ISRC → Déjà traités
 → Titres différents. Vérification progressive, cinq recherches maximum par minute,
 sous la politique réseau choisie ; les résultats sont mémorisés.
+
+## Autorisation Git après publication
+
+Le 6 décembre 2026, l’utilisateur autorise explicitement l’intégration locale et
+le push sur main après le refus initial de la revue automatique. Livraison de
+référence : `ddfb4520`, précédée de `4fcdd7fc` et `fd89984c` ; main locale
+`9e50551b` et distante `3fb63101` au contrôle préalable, sans divergence.
+Le push reprend aussi `9e50551b`, livraison 0.11.0 déjà publiée et incluse dans
+la base validée. Les vérifications du candidat et de la publication ci-dessus
+restent applicables : cette synchronisation Git n’ajoute que cette trace
+documentaire. Aucun nouveau build, changement de version ou déploiement requis.
+Le checkout Tauri est préservé ; aucune réécriture d’historique ni suppression de
+branche n’est autorisée ou nécessaire.

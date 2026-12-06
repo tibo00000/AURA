@@ -966,6 +966,8 @@ commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
 
+- 2026-12-06T01:25:32+01:00 | decision, docs, git | REL-ISRC-REVIEW | `docs/ops/isrc-review-release.md` | Autorisation explicite d’intégration de la livraison ddfb4520 dans main et de push ; contrôles worktrees propres, main locale 9e50551b et distante 3fb63101 ancêtres du candidat, Tauri inchangé ; code et versions déjà vérifiés, seule trace documentaire ajoutée.
+
 - 2026-12-06T01:09:17+01:00 | release, code, docs | REL-ISRC-REVIEW completed, [RELEASE v0.12.0] | `docs/ops/isrc-review-release.md`, `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Publication backend et OTA/code18 autorisée puis vérifiée : santé 200, privé anonyme 401, Bang PNL sans durée null, lookup ISRC réel en lecture seule ; signature historique et SHA public 0dde4d04866382f38e938e38401156055397cc0f05694e599912e5af85d8c367 identiques au candidat. Lint sans erreur (69 avertissements) ; Room 12→13 automatique, aucun SQL distant, push ou installation native.
 
 
