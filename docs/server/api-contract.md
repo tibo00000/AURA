@@ -1025,3 +1025,11 @@ GET `/me/weekly-mix/feedback?track_id=...` et POST avec `track_id`, `value` (-1/
 gèrent les pouces : haut ajoute à la bibliothèque, bas exclut des recommandations,
 0 annule le vote. Le refus n’interdit pas une acquisition manuelle ultérieure.
 Voir `docs/architecture/weekly-discovery.md` ; provenance, crédits et ISRC préservés.
+
+GET `/me/weekly-mix/procedure` (JWT obligatoire) renvoie `available`, `week`,
+`status`, `events` et `selected` du compte courant. Chaque événement comporte
+`phase`, `title`, `items` ; une référence expose seulement `id`, `title`, `artist`,
+`reason`, et la sélection finale expose `available`. Aucun appel fournisseur ou
+téléchargement n'est déclenché. Les traces anciennes absentes sont signalées ;
+aucune reconstitution. Budgets : 160 événements, 250 références par événement,
+chaînes de trace limitées à 250 caractères. Pas de secrets, URL audio ou source_hint.

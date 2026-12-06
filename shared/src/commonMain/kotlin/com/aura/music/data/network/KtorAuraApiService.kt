@@ -31,6 +31,9 @@ class KtorAuraApiService(
 
     private val cleanBaseUrl = baseUrl.removeSuffix("/")
 
+    override suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> =
+        client.get("$cleanBaseUrl/me/weekly-mix/procedure") { header("Authorization", token) }.body()
+
     override suspend fun addWeeklyTrackToLibrary(token: String, request: WeeklyLibraryAddition): AuraResponse<SyncedFileResponseData> =
         client.post("$cleanBaseUrl/me/weekly-mix/library") {
             header("Authorization", token)

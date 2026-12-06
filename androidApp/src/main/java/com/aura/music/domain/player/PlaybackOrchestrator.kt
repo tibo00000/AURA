@@ -550,6 +550,7 @@ class PlaybackOrchestrator(
     }
 
     private fun playResolved(event: PlayerEvent.PlayTrack) {
+        if (event.contextType == "weekly_mix_favorites" && queueManager.state.value.shuffleEnabled) queueManager.toggleShuffle()
         queueManager.setContext(
             type = event.contextType,
             id = event.contextId,
@@ -789,7 +790,9 @@ class PlaybackOrchestrator(
                     contentUri = trackRow.contentUri,
                     durationMs = trackRow.durationMs,
                     coverUri = trackRow.coverUri,
-                    source = com.aura.music.domain.player.TrackSource.CONTEXT
+                    source = com.aura.music.domain.player.TrackSource.CONTEXT,
+                    isDiscovery = snapshot.contextType == "weekly_mix" ||
+                        snapshot.contextType == "weekly_mix_favorites" && !trackRow.isLiked,
                 )
                 
                 val contextType = snapshot.contextType ?: "single_track"

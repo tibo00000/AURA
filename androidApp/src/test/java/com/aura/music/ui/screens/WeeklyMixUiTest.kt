@@ -13,8 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import com.aura.music.data.network.WeeklyMixData
-import com.aura.music.data.network.WeeklyMixTrack
+import com.aura.music.data.network.*
 import com.aura.music.ui.theme.AuraTheme
 import java.io.File
 import org.junit.Assert.*
@@ -35,6 +34,29 @@ class WeeklyMixUiTest {
     @get:Rule val compose = createComposeRule()
     private val ready = WeeklyMixData(status = "ready", readyCount = 30,
         tracks = (1..30).map { WeeklyMixTrack("track-$it", "Découverte $it", "Artiste · Invité") })
+
+    @Test fun procedureShowsRealStagesExpandsRadiosAndRefreshesWithoutPlayback() {
+        var refreshes = 0
+        val procedure = WeeklyProcedureData(true, "2026-11-30", "ready", events = listOf(
+            WeeklyProcedureEvent("seeds", "Graines Deezer retenues", listOf(WeeklyProcedureItem("1", "Damso"))),
+            WeeklyProcedureEvent("radio", "Radio artiste Damso", listOf(WeeklyProcedureItem("10", "Titre de la radio", "Invité"), WeeklyProcedureItem("11", "Autre titre")))
+        ), selected = listOf(WeeklyProcedureItem("track-1", "Titre retenu", "Damso", available = true)))
+        compose.setContent { AuraTheme { WeeklyProcedureContent(procedure, false, null, { refreshes++ }, {}) } }
+        compose.onNodeWithText("Damso").assertExists()
+        compose.onNodeWithText("Titre de la radio").assertDoesNotExist()
+        compose.onNodeWithText("Radio artiste Damso (2) +").performClick()
+        compose.onNodeWithText("Titre de la radio").assertExists()
+        compose.onNodeWithText("Titre retenu").performScrollTo().assertExists()
+        capture("procedure")
+        compose.onNodeWithText("Actualiser").performClick()
+        compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
+    @Test fun discoverySparklesHaveAnAccessibleLabel() {
+        compose.setContent { AuraTheme { DiscoveryIndicator() } }
+        compose.onNodeWithContentDescription("Découverte AURA").assertExists()
+        capture("sparkles")
+    }
 
     @Test fun thumbsConfirmLibraryAdditionOrRejectionAndAllowUndoOfRejection() {
         var value by mutableIntStateOf(0)

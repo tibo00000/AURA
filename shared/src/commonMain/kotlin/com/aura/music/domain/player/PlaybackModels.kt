@@ -51,6 +51,8 @@ data class QueuedTrack(
     val isrc: String? = null,
     /** In-memory provenance/version; null for confirmed user/playlist choices. Never persisted as an authorization. */
     val automaticAudioSourceRevision: String? = null,
+    /** Origin in the active discovery session, never a library flag or playback authorization. */
+    val isDiscovery: Boolean = false,
 ) {
     val isAutomaticAudioSource: Boolean get() = automaticAudioSourceRevision != null
 }

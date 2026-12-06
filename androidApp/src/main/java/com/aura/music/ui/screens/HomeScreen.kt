@@ -75,6 +75,7 @@ fun HomeScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenCloudSync: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onPlayDiscovery: ((TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit)? = null,
 ) {
     val hasAudioPermission = remember(repository, refreshToken) {
         repository.hasAudioPermission()
@@ -147,7 +148,7 @@ fun HomeScreen(
                 HomeHeader(hasAudioPermission = hasAudioPermission, onRequestAudioPermission = onRequestAudioPermission)
             }
             item(key = "weekly-discovery") {
-                WeeklyMixSection(repository = repository, onPlay = onPlayTrackInList)
+                WeeklyMixSection(repository = repository, onPlay = onPlayTrackInList, onPlayDiscovery = onPlayDiscovery)
             }
             
             item {

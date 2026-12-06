@@ -51,3 +51,12 @@ data class WeeklyLibraryAddition(@SerialName("track_id") val trackId: String)
 data class WeeklyFeedbackRequest(@SerialName("track_id") val trackId: String, val value: Int)
 @Serializable
 data class WeeklyFeedbackData(val eligible: Boolean = false, val value: Int = 0)
+
+@Serializable
+data class WeeklyProcedureData(val available: Boolean = false, val week: String = "", val status: String = "",
+    val events: List<WeeklyProcedureEvent> = emptyList(), val selected: List<WeeklyProcedureItem> = emptyList())
+@Serializable
+data class WeeklyProcedureEvent(val phase: String = "", val title: String = "", val items: List<WeeklyProcedureItem> = emptyList())
+@Serializable
+data class WeeklyProcedureItem(val id: String? = null, val title: String? = null, val artist: String? = null,
+    val reason: String? = null, val available: Boolean? = null)

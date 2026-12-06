@@ -155,9 +155,23 @@ class LocalLibraryRepository(
         check(weeklyMixSession.isCurrent(owner))
         val rows = current.tracks.filter { it.feedback != -1 }.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
         check(rows.isNotEmpty())
-        val queue = if (withFavorites) com.aura.music.domain.identity.distinctMusicalRepresentatives(rows + database.trackDao().getLikedTracks(), { it.id }, { it.isrc }).shuffled() else rows
+        val queue = if (withFavorites) {
+            val favorites = database.trackDao().getLikedTracks()
+            val favoriteIds = favorites.mapTo(hashSetOf()) { it.id }
+            val distinct = com.aura.music.domain.identity.distinctMusicalRepresentatives(favorites + rows, { it.id }, { it.isrc })
+            com.aura.music.domain.player.discoverySequence(distinct.filter { it.id !in favoriteIds }, distinct.filter { it.id in favoriteIds })
+                .ifEmpty { favorites.shuffled() }
+        } else rows
         check(weeklyMixSession.isCurrent(owner))
         queue
+    }
+
+    suspend fun weeklyProcedure() = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = apiService.weeklyProcedure(lease.bearer)
+        check(weeklyMixSession.isCurrent(owner))
+        response.data?.takeIf { response.error == null } ?: error("Préparation indisponible")
     }
     private val syncRepository: SyncRepository get() = syncRepositoryProvider()
     private val searchIndexRef = AtomicReference<LocalSearchIndex?>(null)

@@ -7,6 +7,7 @@ import io.ktor.client.statement.HttpResponse
  * Defines all public catalog, download, resolve, and sync endpoints.
  */
 interface AuraApiService {
+    suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Weekly procedure unsupported")
     suspend fun addWeeklyTrackToLibrary(token: String, request: WeeklyLibraryAddition): AuraResponse<SyncedFileResponseData> = error("Discovery library unsupported")
     suspend fun weeklyFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> = error("Discovery feedback unsupported")
     suspend fun setWeeklyFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> = error("Discovery feedback unsupported")

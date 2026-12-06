@@ -204,9 +204,9 @@ fun AuraApp() {
         playerViewModel.onEvent(PlayerEvent.AddToQueue(track.toQueuedTrack()))
     }
 
-    val onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit = remember(playerViewModel, navController) {
-        { track, allTracks, contextType ->
-            val contextTracks = allTracks.map { row -> (if (row.id == track.id) track else row).toQueuedTrack() }
+    val onPlayDiscovery: (TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit = remember(playerViewModel, navController) {
+        { track, allTracks, contextType, discoveryIds ->
+            val contextTracks = allTracks.map { row -> (if (row.id == track.id) track else row).toQueuedTrack().copy(isDiscovery = row.id in discoveryIds) }
             playerViewModel.onEvent(PlayerEvent.PlayTrack(
                 trackId = track.id, contextType = contextType, contextId = contextType,
                 contextTracks = contextTracks,
@@ -214,6 +214,10 @@ fun AuraApp() {
             ))
             navController.navigate(AuraRoute.Player)
         }
+    }
+
+    val onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit = remember(onPlayDiscovery) {
+        { track, tracks, context -> onPlayDiscovery(track, tracks, context, emptySet()) }
     }
 
     val globalSnackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -367,7 +371,8 @@ fun AuraApp() {
                     onOpenArtist = { artistId -> navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true } },
                     onOpenAlbum = { albumId -> navController.navigate(AuraRoute.album(albumId)) { launchSingleTop = true } },
                     onOpenCloudSync = { navController.navigate(AuraRoute.CloudSync) },
-                    onOpenFavorites = { navController.navigate(AuraRoute.Favorites) }
+                    onOpenFavorites = { navController.navigate(AuraRoute.Favorites) },
+                    onPlayDiscovery = onPlayDiscovery,
                 )
             }
             composable(AuraRoute.Search) {

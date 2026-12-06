@@ -63,3 +63,10 @@ le lecteur des titres recommandés, les pouces encadrent précédent/suivant : h
 ajoute sans favori automatique ; bas exclut des prochains mix et passe au suivant.
 Un refus peut être annulé. Les copies et ISRC sur le VPS sont conservés ; les titres
 non ajoutés/non refusés peuvent être proposés à nouveau.
+
+Le mélange aux favoris suit deux favoris puis une découverte, avec provenance
+de file et doubles étincelles orange dans le lecteur et la file. Les favoris sont
+mélangés par cycles si nécessaire ; le shuffle global est désactivé au lancement.
+« Voir la préparation du mix » ouvre les graines, radios, décisions et titres
+retenus. Disponible aussi pendant la préparation ; « Actualiser » ne renouvelle
+pas le mix et ne crée aucune acquisition. Les anciens mix sans trace le signalent.

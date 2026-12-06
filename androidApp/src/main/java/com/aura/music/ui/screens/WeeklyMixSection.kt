@@ -23,13 +23,15 @@ internal fun mixReady(data: WeeklyMixData?) = data?.status == "ready" && data.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, List<TrackListRow>, String) -> Unit) {
+fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, List<TrackListRow>, String) -> Unit,
+    onPlayDiscovery: ((TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit)? = null) {
     val owner by repository.weeklyMixSession.sessionScope.collectAsState()
     var data by remember(owner) { mutableStateOf<WeeklyMixData?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
     var opened by remember(owner) { mutableStateOf(false) }
     var busy by remember(owner) { mutableStateOf(false) }
     var refreshTick by remember(owner) { mutableIntStateOf(0) }
+    var procedureOpened by remember(owner) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(owner, refreshTick) {
         if (owner == null) return@LaunchedEffect
@@ -63,7 +65,12 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
             try {
                 val queue = repository.weeklyMixQueue(selected, withFavorites)
                 opened = false
-                onPlay(queue.first(), queue, if (withFavorites) "weekly_mix_favorites" else "weekly_mix")
+                val context = if (withFavorites) "weekly_mix_favorites" else "weekly_mix"
+                val discoveries = selected.tracks.filter { it.feedback != -1 }.mapTo(hashSetOf()) { it.id }
+                // Favorites retain their own origin even if they once appeared in a mix.
+                val favoriteIds = if (withFavorites) repository.getLikedTracks().mapTo(hashSetOf()) { it.id } else emptySet()
+                if (onPlayDiscovery != null) onPlayDiscovery(queue.first(), queue, context, discoveries - favoriteIds)
+                else onPlay(queue.first(), queue, context)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "La lecture n’est pas encore disponible. Réessaie après la synchronisation." }
             finally { busy = false }
@@ -84,7 +91,9 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
     }
     WeeklyMixContent(data, owner != null, error, busy, opened,
         onOpen = { opened = true }, onDismiss = { opened = false }, onRenew = ::renew,
-        onRetry = { refreshTick++ }, onPlay = ::play, onAddToLibrary = ::addToLibrary)
+        onRetry = { refreshTick++ }, onPlay = ::play, onAddToLibrary = ::addToLibrary,
+        onProcedure = { procedureOpened = true })
+    if (procedureOpened) WeeklyProcedureScreen(repository, onDismiss = { procedureOpened = false })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,6 +103,7 @@ internal fun WeeklyMixContent(
     onOpen: () -> Unit, onDismiss: () -> Unit, onRenew: () -> Unit, onRetry: () -> Unit,
     onPlay: (Boolean) -> Unit,
     onAddToLibrary: (String) -> Unit = {},
+    onProcedure: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Ta découverte de la semaine", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextPrimary)
@@ -114,6 +124,7 @@ internal fun WeeklyMixContent(
                 data?.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (mixReady(data)) Button(onClick = onOpen, enabled = !busy) { Text("Ouvrir mon mix") }
+                if (connected) TextButton(onClick = onProcedure) { Text("Voir la préparation du mix") }
                 if (connected && (mixReady(data) || data?.status == "failed")) {
                     TextButton(onClick = onRenew, enabled = !busy) { Text("Renouveler maintenant") }
                 } else if (connected && error != null) {
@@ -130,6 +141,8 @@ internal fun WeeklyMixContent(
                     Text("Découverte de la semaine", style = MaterialTheme.typography.headlineSmall)
                     Button(onClick = { onPlay(false) }, enabled = !busy) { Text("Écouter le mix") }
                     OutlinedButton(onClick = { onPlay(true) }, enabled = !busy) { Text("Mélanger avec mes favoris") }
+                    Text("Deux favoris, puis une découverte", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    TextButton(onClick = onProcedure) { Text("Voir la préparation du mix") }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 items(data!!.tracks, key = { it.id }) { track ->

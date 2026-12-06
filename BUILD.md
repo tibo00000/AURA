@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| REL-OTA-PATCH-0121 | android, backend, shared, ops | Cadencer le mix parmi les favoris, signaler les découvertes et consulter la préparation | completed | REL-ISRC-REVIEW, WEEK-MIX-LIB-001 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-procedure-release.md` | Backend et OTA/code19 publiés ; 636 Linux, 342 Android + benchmark, 6 UI rejoués, 42 Shared et 32 JVM réussis ; lint/signature/SHA public vérifiés, ISRC conservé |
 | WEEK-MIX-LIB-001 | backend, android, shared | Séparer découverte et bibliothèque avec ajout explicite et conservation ISRC | completed | WEEK-MIX-001, AND-ISRC-L5 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-library-release.md` | Base main 3fb63101 ; backend et OTA 0.11.0/code17 publiés ; 612 Linux, 325 Android + benchmark, 34 Shared, 32 JVM réussis ; lint sans erreur, SHA public vérifié ; aucun SQL distant |
 | INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
 | SRV-ISRC-L2 | backend | Exposer et conserver ISRC dans les flux et RPC existants | completed | INF-ISRC-L1 | `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Refs #5/#6 ; 564 Python Linux, 562 Windows +2 couverts Linux ; PG17.11/97 assertions, 31 fixtures et 11 scénarios ; migration locale non appliquée |
@@ -421,6 +422,20 @@ Resultat attendu :
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.12.1] - 2026-12-06 (versionCode: 19)
+
+**Nouveautés pour l’utilisateur :**
+
+- Écoute une découverte après deux favoris dans le mode mix + favoris.
+- Deux étincelles orange repèrent les découvertes dans le lecteur et la file.
+- Consulte les artistes choisis, les radios reçues et les titres retenus depuis « Voir la préparation du mix ».
+- Les derniers outils et correctifs d’identification ISRC sont conservés.
+
+Publication explicitement demandée après ajout des trois évolutions du mix.
+Backend et OTA vérifiés ; signature historique et empreinte publique identiques
+au candidat. Room 13 et seuil minimal 2 conservés, aucune migration distante
+ni installation native. Preuves : `docs/ops/discovery-procedure-release.md`.
 
 ### 🚀 [RELEASE v0.12.0] - 2026-12-06 (versionCode: 18)
 
@@ -965,6 +980,8 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-06T02:00:46+01:00 | release, code, api, docs | REL-OTA-PATCH-0121 completed, [RELEASE v0.12.1] | `docs/architecture/weekly-discovery.md`, `docs/android/screens/home.md`, `docs/server/api-contract.md`, `docs/ops/discovery-procedure-release.md` | Cadence deux favoris puis découverte, provenance avec étincelles et procédure privée consultable publiées ; 636 backend Linux, 342 Android + benchmark, 6 UI finaux, 42 Shared et 32 JVM réussis. Lint sans erreur, certificat historique et SHA public aacf6526468f364af21bddffc38b6b9206f148b5bbaad34cf58e1de831a9aa45 vérifiés ; santé 200, procédure anonyme 401. Base main 6396f171 et ISRC conservés ; aucun SQL distant ni installation native.
 
 - 2026-12-06T01:25:32+01:00 | decision, docs, git | REL-ISRC-REVIEW | `docs/ops/isrc-review-release.md` | Autorisation explicite d’intégration de la livraison ddfb4520 dans main et de push ; contrôles worktrees propres, main locale 9e50551b et distante 3fb63101 ancêtres du candidat, Tauri inchangé ; code et versions déjà vérifiés, seule trace documentaire ajoutée.
 

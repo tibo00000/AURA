@@ -79,7 +79,7 @@ fun PlayerScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val discovery = rememberDiscoveryFeedback(discoveryRepository, track?.trackId,
-        uiState.contextType?.startsWith("weekly_mix") == true) {
+        track?.isDiscovery == true) {
         val rejected = track
         if (rejected != null && playerViewModel.staticUiState.value.currentTrack?.internalId == rejected.internalId) {
             playerViewModel.onEvent(PlayerEvent.Next)
@@ -573,6 +573,7 @@ fun PlayerScreen(
                             textAlign = TextAlign.Center,
                             color = TextPrimary
                         )
+                        if (track.isDiscovery) DiscoveryIndicator()
                         Text(
                             text = track.artistName,
                             style = MaterialTheme.typography.titleMedium,
@@ -833,6 +834,7 @@ fun PlayerScreen(
                                     }
 
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (track.isDiscovery) DiscoveryIndicator()
                                         Text(
                                             text = track.title,
                                             style = MaterialTheme.typography.titleMedium,
@@ -1182,14 +1184,12 @@ private fun PriorityQueueItemRow(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = queuedTrack.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (queuedTrack.isDiscovery) DiscoveryIndicator()
+            }
             Text(
                 text = queuedTrack.artistName,
                 style = MaterialTheme.typography.bodySmall,
@@ -1289,14 +1289,12 @@ private fun MainQueueItemRow(
         Spacer(modifier = Modifier.width(12.dp))
         
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = queuedTrack.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (queuedTrack.isDiscovery) DiscoveryIndicator()
+            }
             Text(
                 text = queuedTrack.artistName,
                 style = MaterialTheme.typography.bodySmall,

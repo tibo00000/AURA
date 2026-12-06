@@ -48,6 +48,25 @@ def _exclude_music(index, code, key):
     return relation.matches
 
 
+def trace(data, phase, title, items=()):
+    procedure = data.setdefault('procedure', {'events': []})
+    events = procedure['events']
+    if len(events) < 160:
+        # Explicit projection: no provider auth, audio URLs, jobs or source hints.
+        events.append(dict(phase=str(phase)[:40], title=str(title)[:250], items=[
+            {key: str(item[key])[:250] for key in ('id', 'title', 'artist', 'reason') if item.get(key) is not None}
+            for item in list(items)[:250]]))
+
+
+def procedure_view(data):
+    if not data:
+        return dict(available=False, week='', status='uninitialized', events=[], selected=[])
+    return dict(available=any(e.get('phase') == 'profile' for e in data.get('procedure', {}).get('events', [])), week=data['week'], status=data['status'],
+        events=data.get('procedure', {}).get('events', []),
+        selected=[dict(id=t['id'], title=t.get('title'), artist=t.get('artist_name'),
+            available=bool(t.get('available'))) for t in data.get('tracks', [])])
+
+
 class WeeklyMix:
     def __init__(self, downloads):
         self.downloads = downloads
@@ -99,6 +118,7 @@ class WeeklyMix:
                 data.update(week=week_key(), status='pending', tracks=[], candidates=[], attempts=0,
                             requested_at=datetime.now().timestamp(), message=None, profile=profile, next_attempt_at=0,
                             admission=None)
+                data.pop('procedure', None)
             await blocking(self.save, data)
             return await self.public(data)
 
@@ -205,6 +225,10 @@ class WeeklyMix:
         return client._handle_response(response)
 
     async def candidates(self, data, excluded, titles):
+        data['procedure'] = {'events': []}
+        artist_names = {str(s['deezer_id']): s['name'] for s in data['profile']['artists'] if s.get('deezer_id')}
+        trace(data, 'profile', 'Artistes proposés par le profil AURA',
+            [dict(id=s.get('deezer_id'), title=s['name']) for s in data['profile']['artists'][:20]])
         artists = []
         for seed in data['profile']['artists'][:20]:
             if seed.get('deezer_id'):
@@ -214,6 +238,9 @@ class WeeklyMix:
                     break
                 continue
             found = await self.downloads.deezer_client.search(seed['name'], resource_type='artist', limit=5)
+            artist_names.update({str(a['id']): a.get('name') or str(a['id']) for a in found.get('data', [])[:5]})
+            trace(data, 'artist_search', 'Recherche artiste : '+seed['name'],
+                [dict(id=a.get('id'), title=a.get('name')) for a in found.get('data', [])[:5]])
             exact = {str(a['id']) for a in found.get('data', []) if label(a.get('name')) == label(seed['name'])}
             if len(exact) == 1:
                 identifier = next(iter(exact))
@@ -222,17 +249,24 @@ class WeeklyMix:
             if len(artists) == 5:
                 break
         artists = list(dict.fromkeys(artists))
+        trace(data, 'seeds', 'Graines Deezer retenues', [dict(id=a, title=artist_names.get(a, a)) for a in artists])
         if not artists:
             raise ValueError('Aucune graine artiste fiable dans le profil.')
         radios = []
         for artist in artists:
             related = await self.catalogue(f'/artist/{artist}/related?limit=3')
+            artist_names.update({str(a['id']): a.get('name') or str(a['id']) for a in related.get('data', [])[:3]})
+            trace(data, 'related', 'Artistes similaires à '+artist_names.get(artist, artist),
+                [dict(id=a.get('id'), title=a.get('name')) for a in related.get('data', [])[:3]])
             neighbors = [artist] + [str(a['id']) for a in related.get('data', [])[:3]]
             for neighbor in neighbors:
                 result = await self.catalogue(f'/artist/{neighbor}/radio?limit=10')
+                trace(data, 'radio', 'Radio artiste '+artist_names.get(neighbor, neighbor),
+                    [dict(id=t.get('id'), title=t.get('title'), artist=(t.get('artist') or {}).get('name'))
+                     for t in (result.get('data') or [])[:10]])
                 radios.append(result.get('data') or [])
                 await asyncio.sleep(.35)
-        result, seen, per_artist = [], set(), {}
+        result, seen, per_artist, decisions = [], set(), {}, []
         for position in range(10):
             for radio in radios:
                 if position >= len(radio):
@@ -240,22 +274,33 @@ class WeeklyMix:
                 track = radio[position]
                 identifier = build_aura_id('track', 'deezer', str(track['id']))
                 artist = str((track.get('artist') or {}).get('id'))
+                decision = dict(id=identifier, title=track.get('title'), artist=(track.get('artist') or {}).get('name'))
+                decisions.append(decision)
                 if identifier in excluded or identifier in seen:
+                    decision['reason'] = 'Déjà connu ou doublon de radio'
                     continue
                 key = title_key(track.get('title'))
                 # Radio summaries can omit ISRC. Defer this case to the existing
                 # detail lookup rather than rejecting a different version by title.
                 defer_identity = normalize_isrc(track.get('isrc')) is None and bool(titles.codes_by_key.get(key))
                 if not defer_identity and _exclude_music(titles, track.get('isrc'), key):
+                    decision['reason'] = 'Enregistrement déjà connu'
                     continue
                 if per_artist.get(artist, 0) >= 3:
+                    decision['reason'] = 'Limite de trois titres par artiste'
                     continue
+                decision['reason'] = 'Présélectionné ; contrôle détaillé ensuite'
                 seen.add(identifier)
                 per_artist[artist] = per_artist.get(artist, 0)+1
                 result.append(dict(id=identifier, deezer_id=str(track['id'])))
         # A previous proposal is a soft preference, never a permanent exclusion.
         previously_proposed = set(data.get('seen', []))
         result.sort(key=lambda t: t['id'] in previously_proposed)
+        shortlisted = {candidate['id'] for candidate in result[:75]}
+        for item in decisions:
+            if item.get('reason', '').startswith('Présélectionné') and item['id'] not in shortlisted:
+                item['reason'] = 'Budget de 75 candidats atteint'
+        trace(data, 'preselection', 'Décisions de présélection des radios', decisions)
         return result[:75]
 
     async def step(self, owner):
@@ -268,6 +313,7 @@ class WeeklyMix:
                 data.update(week=week_key(), status='pending', tracks=[], candidates=[], attempts=0,
                             requested_at=datetime.now().timestamp(), message=None, next_attempt_at=0, admission=None,
                             profile=data.get('next_profile', data['profile']))
+                data.pop('procedure', None)
             if data['status'] == 'ready':
                 if (await self.public(data))['status'] != 'ready':
                     data.update(status='failed', message='Certains titres ne sont plus disponibles. Renouvelle le mix.')
@@ -319,8 +365,10 @@ class WeeklyMix:
                     code = normalize_isrc(full.get('isrc'))
                     key = title_key(full.get('title'))
                     if candidate['id'] in excluded or _exclude_music(titles, code, key):
+                        trace(data, 'admission', 'Titre écarté après détail Deezer', [dict(id=candidate['id'], title=full.get('title'), reason='Déjà connu ou refusé')])
                         continue
                     if _exclude_music(selected, code, key):
+                        trace(data, 'admission', 'Titre écarté après détail Deezer', [dict(id=candidate['id'], title=full.get('title'), reason='Doublon musical du mix')])
                         continue
                     from app.services.playlist_acquisition import PlaylistAcquisitionWorker
                     hint = dict(title=full.get('title'), isrc=code, artist=(full.get('artist') or {}).get('name'),
@@ -336,9 +384,12 @@ class WeeklyMix:
                         else:
                             source = await blocking(authorizer.authorize, dict(user_id=owner, track_id=candidate['id'], metadata=hint))
                     except (ExistingCopyNeedsConfirmation, RequiresResolutionException):
+                        trace(data, 'admission', 'Titre non retenu', [dict(id=candidate['id'], title=full.get('title'), reason='Choix de version nécessaire')])
                         continue
                     if not source:
+                        trace(data, 'admission', 'Titre non retenu', [dict(id=candidate['id'], title=full.get('title'), reason='Aucune source autorisée disponible')])
                         continue
+                    trace(data, 'admission', 'Titre retenu', [dict(id=candidate['id'], title=full.get('title'), artist=hint['artist'], reason='Métadonnées vérifiées et source disponible')])
                     data['admission'] = dict(id=candidate['id'], title=hint['title'], artist_name=hint['artist'],
                         album_title=hint['album'], duration_ms=(full.get('duration') or 0)*1000,
                         cover_uri=(full.get('album') or {}).get('cover_big'), isrc=code,

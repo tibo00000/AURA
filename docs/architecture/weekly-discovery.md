@@ -79,8 +79,8 @@ Si une paire disparaît, le mix est verrouillé et propose un renouvellement.
 
 L'ouverture et les actions de lecture ne créent pas d'intention d'acquisition.
 Avant lecture, Android revérifie statut/semaine/IDs, réconcilie le cloud dans Room,
-puis utilise la file existante. Le mode favoris déduplique puis mélange la réunion
-des trente titres et des favoris, sans modifier ceux-ci ni changer la file active
+puis utilise la file existante. Le mode favoris applique la cadence décrite plus bas après déduplication
+musicale, sans modifier les favoris ni changer la file active
 en cours de préparation. La copie hors ligne sur téléphone reste un choix séparé.
 
 Voir [conservation des métadonnées](metadata-conservation.md) : découverte JSON,
@@ -149,3 +149,26 @@ GET `/me/weekly-mix/feedback?track_id=...` expose `eligible` et `value` (-1/0/1)
 POST au même chemin reçoit `track_id` et `value` ; 0 retire un vote, sans retirer
 un ajout de bibliothèque déjà confirmé. Stockage privé dans le registre du compte,
 conservé lors des renouvellements. Aucune table distante ou empreinte audio ajoutée.
+
+## Lecture parmi les favoris et suivi de préparation
+
+Le mode mix + favoris remplace le mélange uniforme par deux favoris puis une
+découverte, jusqu'à épuisement du mix. Les deux ensembles sont mélangés séparément
+et dédupliqués selon la politique ISRC ; le représentant favori prime en cas de
+recouvrement. Les favoris sont réutilisés par cycles si nécessaire ; sans favori,
+seul le mix joue. Le lancement désactive le shuffle global ; les changements
+manuels ultérieurs de shuffle et de file restent possibles. Une provenance de
+file, indépendante de la bibliothèque et des droits audio, identifie chaque
+découverte avec deux étincelles orange dans le lecteur et la file.
+
+GET `/me/weekly-mix/procedure` expose uniquement le compte issu du JWT, sans appel
+fournisseur, acquisition ni modification du mix. Le registre privé de la génération
+conserve les graines proposées/résolues, les artistes similaires utilisés, les
+radios reçues (références, titres, artistes), les décisions de présélection et
+d'admission, puis les titres retenus et leur disponibilité. Les événements sont
+bornés aux budgets existants ; aucune URL audio, configuration, identité de compte
+ou donnée d'authentification n'est exposée. Un renouvellement remplace la trace.
+Les anciens mix signalent explicitement l'absence de trace ; ils ne sont pas
+reconstitués par de nouveaux appels. L'écran « Préparation du mix » est accessible
+depuis l'accueil et la feuille du mix, même pendant la préparation, avec rechargement
+manuel. La consultation n'est pas une commande de renouvellement.
