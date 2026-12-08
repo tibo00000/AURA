@@ -14,6 +14,8 @@ disponible. Favoris : cœur orange sur graphite, sans dégradé rose/violet.
 Playlists : mosaïque des pochettes existantes via `getPlaylistCoverPreviews` ;
 albums/artistes : leur image disponible. Repli neutre si aucune image.
 Chargement des données sur IO et affichage Coil asynchrone.
+Les arrondis ne rognent que les pochettes : aucun masque arrondi sur la colonne
+contenant les titres et sous-titres, afin de préserver les premières lettres.
 
 ## Mix hebdomadaire
 
@@ -30,6 +32,13 @@ directement `WeeklyProcedureScreen`, l’écran complet existant (artistes, radi
 décisions, titres retenus), sans renouvellement ni acquisition supplémentaire.
 Les erreurs restent locales et proposent une reprise adaptée. Les actions
 utilisent des cibles tactiles de 48 dp et suivent la taille de police système.
+
+L’absence de réponse initiale affiche un squelette shimmer reprenant la géométrie
+de la carte, sans texte de chargement, compteur ni commande active. Son libellé
+d’accessibilité est « Chargement du mix ». Seuls les statuts serveur `pending` (en attente) et `preparing`
+(préparation en cours) affichent la progression. Les états inconnu, non initialisé,
+erreur ou prêt incomplet ne sont jamais présentés comme une préparation déduite
+par le client. Les contrôles de lecture conservent leur garde des trente ID uniques.
 
 ## Titres récents
 

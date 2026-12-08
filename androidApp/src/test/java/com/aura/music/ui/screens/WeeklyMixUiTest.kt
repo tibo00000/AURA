@@ -170,4 +170,42 @@ class WeeklyMixUiTest {
         compose.onNodeWithText("Avec mes favoris").performClick()
         compose.runOnIdle { assertEquals(listOf(false, true), plays); assertEquals(0, opened) }
     }
+
+    @Test fun initialLoadingThenReadyNeverPretendsToPrepareAnExistingMix() {
+        var value by mutableStateOf<WeeklyMixData?>(null)
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(value, true, null, false, false, {}, {}, {}, {}, {})
+        } }
+        compose.onNodeWithContentDescription("Chargement du mix").assertExists()
+        compose.onNodeWithText("Chargement…").assertDoesNotExist()
+        compose.onNodeWithText("Préparation en cours").assertDoesNotExist()
+        compose.onNodeWithText("0 / 30").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
+        compose.runOnIdle { value = ready }
+        compose.onNodeWithContentDescription("Chargement du mix").assertDoesNotExist()
+        compose.onNodeWithText("Préparation en cours").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Écouter le mix").assertExists()
+    }
+
+    @Test fun onlyConfirmedPendingOrPreparingStatusesShowPreparation() {
+        var value by mutableStateOf<WeeklyMixData?>(null)
+        var error by mutableStateOf<String?>("Connexion indisponible")
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(value, true, error, false, false, {}, {}, {}, {}, {})
+        } }
+        compose.onNodeWithText("0 / 30").assertDoesNotExist()
+        for (status in listOf("uninitialized", "unknown", "failed", "ready")) {
+            compose.runOnIdle { value = WeeklyMixData(status = status); error = null }
+            compose.onNodeWithText("Préparation en cours").assertDoesNotExist()
+            compose.onNodeWithText("Préparation en attente").assertDoesNotExist()
+            compose.onNodeWithText("0 / 30").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
+        }
+        compose.runOnIdle { value = WeeklyMixData(status = "pending") }
+        compose.onNodeWithText("Préparation en attente").assertExists()
+        compose.onNodeWithText("0 / 30").assertExists()
+        compose.runOnIdle { value = WeeklyMixData(status = "preparing", readyCount = 12) }
+        compose.onNodeWithText("Préparation en cours").assertExists()
+        compose.onNodeWithText("12 / 30").assertExists()
+    }
 }

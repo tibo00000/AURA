@@ -59,3 +59,31 @@ nouvelle génération uniquement pour la capture.
 Aucune pour le test sur ce téléphone. Aucun redéploiement backend, SQL distant,
 changement de configuration ou mise à jour des autres clients nécessaire.
 Une diffusion OTA éventuelle reste une livraison distincte.
+
+## Correctif du 8 décembre — FIX-HOME-STATE-001
+
+Après retour utilisateur, le masque arrondi de la colonne de reprise est retiré ;
+les arrondis des images sont conservés. Les sous-titres ne perdent plus le bas
+de leur première lettre.
+
+Le chargement initial du mix affiche un squelette shimmer sans texte visible,
+compteur ni action ; libellé d’accessibilité « Chargement du mix ». Le modifier
+shimmer partagé anime au dessin avec une seule brosse pour les éléments de la
+carte. La progression n’apparaît que pour `pending` ou `preparing` confirmés par
+le serveur. L’absence de réponse, une erreur, un état inconnu/non initialisé ou
+un état prêt incomplet ne sont jamais transformés en préparation par le client.
+
+Validation : 11 tests UI réussis, puis 2 cas ciblés rejoués après intégration du
+modifier animé ; benchmark obligatoire et assemblages réussis. Couverture des
+transitions chargement → prêt, attente → préparation, erreur/états inconnus,
+et interdiction de lecture des mix incomplets conservée. Contrôle physique sur
+CPH2465 : squelette initial, mix existant ensuite prêt et sous-titres non rognés.
+Captures : `home-state-fixed-loading.png`, `home-state-fixed-ready.png`.
+
+Candidat fixe remplacé après vérification de signature ; SHA-256 identique entre
+sortie Gradle, `C:\Users\thiba\Desktop\AURA-builds\Aura.apk` et APK relu depuis le
+téléphone : `2deb4a3f40c74a00b109402a2e79b71cf7488a583ff682b3fb8766076015c5f1`.
+Version inchangée en 0.12.2/code20. Journaux `scratch/home-visual/state-shimmer.txt`
+et `state-shimmer-final.txt`. Aucun audio, changement serveur, SQL distant ou OTA.
+Paramètres seulement consultés et capturés pour la prochaine revue, sans mutation
+de leurs valeurs ; aucune action externe requise pour le test sur ce téléphone.

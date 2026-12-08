@@ -182,7 +182,7 @@ internal fun ResumeRail(
                         is ResumeItem.Album -> { title = item.album.title; subtitle = item.album.artistName ?: "Album"; open = { onOpenAlbum(item.album.id) } }
                         is ResumeItem.Artist -> { title = item.artist.name; subtitle = "Artiste"; open = { onOpenArtist(item.artist.id) } }
                     }
-                    Column(Modifier.width(cardWidth).clip(RoundedCornerShape(12.dp)).clickable(onClick = open),
+                    Column(Modifier.width(cardWidth).clickable(onClick = open),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (item == ResumeItem.Favorites) Box(Modifier.fillMaxWidth().aspectRatio(1f)
                             .clip(RoundedCornerShape(12.dp)).background(DarkGraphite), contentAlignment = Alignment.Center) {

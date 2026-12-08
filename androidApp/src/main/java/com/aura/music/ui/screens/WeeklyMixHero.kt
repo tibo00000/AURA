@@ -19,10 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aura.music.data.network.WeeklyMixData
+import com.aura.music.ui.components.rememberShimmerBrush
+import com.aura.music.ui.components.shimmer
 import com.aura.music.ui.theme.*
 
 /** Presentation only: acquisition and playback remain owned by WeeklyMixSection. */
@@ -34,7 +37,12 @@ internal fun WeeklyMixHero(
 ) {
     val ready = connected && mixReady(data)
     val failed = data?.status == "failed"
-    val preparing = connected && !ready && !failed
+    val preparing = connected && data?.status in setOf("pending", "preparing")
+    val loading = connected && data == null && error == null
+    if (loading) {
+        WeeklyMixLoadingSkeleton()
+        return
+    }
     val covers = remember(data?.tracks) {
         data?.tracks.orEmpty().mapNotNull { it.coverUri?.takeIf(String::isNotBlank) }.distinct().take(4)
     }
@@ -44,7 +52,7 @@ internal fun WeeklyMixHero(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                Column(Modifier.weight(1f)
                     .clickable(enabled = ready && !busy, onClickLabel = "Ouvrir mon mix", onClick = onOpen)
                     .semantics { if (ready) contentDescription = "Ouvrir mon mix" },
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -53,9 +61,16 @@ internal fun WeeklyMixHero(
                         !connected -> "Ton mix t’attend"
                         ready -> "Ton mix\nde la semaine"
                         failed -> "Ton mix\nest en pause"
-                        else -> "Ton mix\nprend forme"
+                        preparing -> "Ton mix\nprend forme"
+                        else -> "Ton mix\nde la semaine"
                     }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(if (ready) "30 titres · Chaque lundi" else if (!connected) "Connecte-toi pour le découvrir" else "30 titres pour toi",
+                    Text(when {
+                        !connected -> "Connecte-toi pour le découvrir"
+                        ready -> "30 titres · Chaque lundi"
+                        preparing -> "30 titres pour toi"
+                        data?.status == "uninitialized" -> "Aucun mix disponible"
+                        else -> "Mix indisponible"
+                    },
                         style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 // Flexible art width preserves readable copy at larger system font scales.
@@ -99,7 +114,8 @@ internal fun WeeklyMixHero(
             if (preparing) {
                 val count = (data?.readyCount ?: 0).coerceIn(0, 30)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Préparation en cours", style = MaterialTheme.typography.bodySmall)
+                    Text(if (data?.status == "pending") "Préparation en attente" else "Préparation en cours",
+                        style = MaterialTheme.typography.bodySmall)
                     Text("$count / 30", style = MaterialTheme.typography.labelMedium)
                 }
                 LinearProgressIndicator(progress = { count / 30f }, color = BlazeOrange, trackColor = ElevatedGraphite,
@@ -121,6 +137,35 @@ internal fun WeeklyMixHero(
             error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 if (connected) TextButton(onClick = onRetry, enabled = !busy) { Text("Réessayer") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyMixLoadingSkeleton() {
+    val brush = rememberShimmerBrush()
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+        .clearAndSetSemantics { contentDescription = "Chargement du mix" },
+        shape = RoundedCornerShape(16.dp), color = DarkGraphite) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(20.dp).shimmer(brush, RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth(.7f).height(22.dp).shimmer(brush, RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth().height(22.dp).shimmer(brush, RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth(.8f).height(12.dp).shimmer(brush, RoundedCornerShape(4.dp)))
+                }
+                BoxWithConstraints(Modifier.weight(.85f)) {
+                    Box(Modifier.size(maxWidth.coerceAtMost(132.dp)).shimmer(brush, RoundedCornerShape(12.dp)))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.size(52.dp).shimmer(brush, CircleShape))
+                Box(Modifier.weight(1f).height(16.dp).shimmer(brush, RoundedCornerShape(4.dp)))
+                Box(Modifier.size(32.dp).shimmer(brush, CircleShape))
             }
         }
     }
