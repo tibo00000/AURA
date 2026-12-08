@@ -373,6 +373,7 @@ fun AuraApp() {
                     onOpenCloudSync = { navController.navigate(AuraRoute.CloudSync) },
                     onOpenFavorites = { navController.navigate(AuraRoute.Favorites) },
                     onPlayDiscovery = onPlayDiscovery,
+                    onAddToQueue = addOnlineTrackToQueue,
                 )
             }
             composable(AuraRoute.Search) {

@@ -105,34 +105,7 @@ internal fun WeeklyMixContent(
     onAddToLibrary: (String) -> Unit = {},
     onProcedure: () -> Unit = {},
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Ta découverte de la semaine", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Text("30 titres pour toi · Renouvelé le lundi", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-        Surface(color = ElevatedGraphite, contentColor = TextPrimary, shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().clickable(enabled = mixReady(data) && !busy, onClick = onOpen)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(when {
-                    !connected -> "Connecte-toi pour découvrir ton mix"
-                    mixReady(data) -> "Ton mix est prêt à écouter"
-                    data?.status == "failed" -> "Ton mix n’est pas encore disponible"
-                    else -> "Préparation de ton mix…"
-                }, style = MaterialTheme.typography.titleMedium)
-                if (connected && !mixReady(data) && data?.status != "failed") {
-                    LinearProgressIndicator(progress = { (data?.readyCount ?: 0).coerceIn(0,30) / 30f }, modifier = Modifier.fillMaxWidth())
-                    Text("${data?.readyCount ?: 0}/30 titres prêts. Tu peux fermer l’application.")
-                }
-                data?.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (mixReady(data)) Button(onClick = onOpen, enabled = !busy) { Text("Ouvrir mon mix") }
-                if (connected) TextButton(onClick = onProcedure) { Text("Voir la préparation du mix") }
-                if (connected && (mixReady(data) || data?.status == "failed")) {
-                    TextButton(onClick = onRenew, enabled = !busy) { Text("Renouveler maintenant") }
-                } else if (connected && error != null) {
-                    TextButton(onClick = onRetry, enabled = !busy) { Text("Réessayer") }
-                }
-            }
-        }
-    }
+    WeeklyMixHero(data, connected, error, busy, onOpen, onRenew, onRetry, onPlay, onProcedure)
     if (opened && mixReady(data)) {
         ModalBottomSheet(onDismissRequest = onDismiss) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 650.dp), contentPadding = PaddingValues(24.dp),

@@ -4,23 +4,19 @@
 Point d'entree principal de l'application, centre sur la reprise d'ecoute et les acces rapides.
 
 ## Structure generale
-- scroll vertical unique
-- header haut avec salutation ou titre contextuel
-- bloc de reprise d'ecoute
-- rail de playlists recentes
-- rail de mixes et recommandations
-- acces rapide aux downloads
+- scroll vertical unique avec barre AURA
+- rail `Reprendre` (favoris, playlists, albums et artistes)
+- carte du mix hebdomadaire illustrée, sous `Reprendre`
+- lignes `Téléchargés récemment`, pochettes et actions de bibliothèque
+- disposition canonique : `home-layout.md`
 
 ## Header
-- titre de contexte type `Bonsoir` ou `Accueil`
-- sous-texte facultatif rappelant la derniere activite
+- logo et titre AURA ; demande d’autorisation audio uniquement si nécessaire
 
 ## Bloc reprise d'ecoute
-- carte hero large
-- affiche la piste ou la playlist la plus recente
-- bouton `Reprendre`
-- bouton `...`
-- toucher la carte ouvre `Player` si une lecture resumable existe
+- rail `Reprendre`, favoris puis playlists, albums et artistes disponibles
+- pochettes plus grandes sans cadre extérieur ; favoris orange sur graphite
+- toucher une carte ouvre sa destination ; le mini-lecteur existant reprend la lecture
 
 ## Playlists recentes
 - en-tete de section
@@ -32,23 +28,22 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - la section « Ta découverte de la semaine » remplace l'ancienne carte AURA Mix inactive
 - trente titres inconnus du compte, préparés dans le cloud depuis les écoutes et favoris AURA
 - nouvel ensemble le lundi à partir de 06:00 Europe/Paris ; renouvellement manuel depuis la carte prête ou en échec
-- pendant la préparation, seul le compteur est visible ; carte et lecture inaccessibles avant trente titres disponibles
-- « Ouvrir mon mix » présente une feuille avec les titres et deux actions : écouter les trente titres ou les mélanger aux favoris
+- pendant la préparation, compteur et progression sont visibles ; titres et lecture inaccessibles avant trente titres distincts disponibles, mais détail complet de préparation accessible
+- titre et pochette ouvrent une feuille avec les titres ; lecture directe et mélange aux favoris depuis la carte ou la feuille
 - aucune modification des favoris ni copie hors ligne automatique ; la préparation continue app fermée
 - une erreur de connexion reste locale à cette section, sans bloquer la bibliothèque
 - contrat et limites : `docs/architecture/weekly-discovery.md`
 
 ## Acces rapide aux downloads
-- carte ou ligne dediee
-- affiche un compteur de jobs en cours ou en erreur si disponible
-- touche ouvre `Downloads`
+- quatre titres téléchargés récemment au maximum, avec vraie pochette
+- toucher une ligne joue la liste récente ; cœur et menu de bibliothèque
+- ajout à la file et aux playlists, ouverture artiste/album quand leur ID est disponible
 
 ## Boutons et actions
-- `Reprendre`
-- toucher une carte playlist
-- toucher une carte de mix
-- ouvrir `Player`
-- ouvrir `Downloads`
+- cartes de reprise : ouvrir favoris, playlist, album ou artiste
+- mix : ouvrir, écouter, mélanger aux favoris ; menu de préparation/renouvellement
+- préparation : détail complet sans acquisition supplémentaire
+- titres récents : lecture, favoris et menu d’actions
 
 ## Etats
 - vide si aucune bibliotheque n'est disponible

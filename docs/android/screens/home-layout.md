@@ -1,66 +1,46 @@
 # Home Screen Layout
 
-## Objectif
-Définir l'architecture visuelle et le zoning de l'écran d'accueil (`Home`), mis à jour avec les sections demandées (Reprendre, Téléchargements, Découvertes).
+## Ordre et navigation
 
-## Schéma Vertical
+Accueil Android : barre AURA, **Reprendre**, **Ton mix de la semaine**, puis
+**Téléchargés récemment**, dans un défilement vertical unique. Le mini-lecteur et
+la navigation existants restent en dehors de ce défilement.
 
-```mermaid
-flowchart TD
-    A["Header\nTitleLarge (TextPrimary)"] --> B["Section: Reprendre\nHorizontal Rail\nRecent Playlists, Mixes, Albums"]
-    B --> C["Section: Derniers Téléchargements\nTrackRow List or Mini Cards\nBg: ElevateGraphite"]
-    C --> D["Section: Mix Découvertes\nHorizontal Rail\nLarge Hero Cards with DiscoveryGradient"]
-    D --> E["Bottom Navigation Bar\nHome | Search | Library | Settings"]
-```
+## Reprendre
 
-## Coupe Mobile Approximative
+Rail horizontal, cartes sans cadre extérieur, pochettes carrées de 12 dp de rayon.
+Deux cartes sont visibles sur téléphone compact ; leur largeur suit l’espace
+disponible. Favoris : cœur orange sur graphite, sans dégradé rose/violet.
+Playlists : mosaïque des pochettes existantes via `getPlaylistCoverPreviews` ;
+albums/artistes : leur image disponible. Repli neutre si aucune image.
+Chargement des données sur IO et affichage Coil asynchrone.
 
-```text
-+--------------------------------------------------+
-| Accueil                                          |
-|                                                  |
-| Reprendre                                        |
-| +--------------+ +--------------+                |
-| | Chill Nuit   | | The Dark Side|                |
-| | Playlist     | | Album        |                |
-| | [Cover]      | | [Cover]      |                |
-| +--------------+ +--------------+                |
-|                                                  |
-| Derniers téléchargements                         |
-| [Cover] Time - Pink Floyd         (DarkGraphite) |
-| [Cover] Hysteria - Muse                          |
-| [Cover] Get Lucky - Daft Punk                    |
-|                                                  |
-| Mix Découvertes                                  |
-| +----------------------------------------------+ |
-| | (DiscoveryGradient)                          | |
-| | AURA Mix                                     | |
-| | Basé sur vos écoutes de Rock                 | |
-| |                                              | |
-| | [ JOUER LE MIX (TextOnAccent) ]              | |
-| +----------------------------------------------+ |
-|                                                  |
-|                                                  |
-|               [Mini-Player Floating]             |
-|                                                  |
-+--------------------------------------------------+
-| (o) Home   Search   Library   Settings           |
-+--------------------------------------------------+
-```
+## Mix hebdomadaire
 
-## Jetpack Compose Mapping (Tokens)
-- **Typographie** : `Outfit` (Google Font), avec des graisses marquées pour les titres (`FontWeight.Bold`).
-- **Background Général** : `DeepBlack`
-- **Section Headers** : Texte `TitleMedium` (`TextPrimary`).
-- **Reprendre Cards** :
-    - Arrondi : `16dp` ou `20dp`
-    - Fond : `DarkGraphite`
-    - Titre : `TitleMedium` (`TextPrimary`), Sous-titre : `BodyMedium` (`TextSecondary`)
-- **Derniers téléchargements (TrackRow)** :
-    - Dense, fond transparent.
-- **Mix Découvertes (Hero Card)** :
-    - Arrondi : `28dp`
-    - Fond `DiscoveryGradient` (`DeepViolet` à `ElectricCyan`).
-    - Bouton d'action principal.
-- **NavBar** :
-    - Adaptation de la `NavigationBar` existante avec fond `OffBlack` ou `DeepBlack`, icônes non-sélectionnées en `TextSecondary`, icônes sélectionnées en `BlazeOrange`.
+Carte graphite de 16 dp de rayon avec titre à gauche et mosaïque des pochettes
+distinctes du mix prêt à droite. Le titre/la carte ouvre la liste des trente
+titres ; le bouton circulaire orange lance le mix et l’action « Avec mes favoris »
+conserve la cadence deux favoris puis une découverte. Le menu « … » expose
+« Voir la préparation » et « Renouveler le mix ».
+
+Pendant la création : « Ton mix prend forme », visuel AURA, compteur et barre de
+progression bornés à 0..30. Aucun accès aux titres ou à la lecture avant trente
+identifiants distincts prêts. L’action « Voir la préparation du mix » ouvre
+directement `WeeklyProcedureScreen`, l’écran complet existant (artistes, radios,
+décisions, titres retenus), sans renouvellement ni acquisition supplémentaire.
+Les erreurs restent locales et proposent une reprise adaptée. Les actions
+utilisent des cibles tactiles de 48 dp et suivent la taille de police système.
+
+## Titres récents
+
+Quatre lignes au maximum avec leur vraie pochette, titre, artiste, cœur et menu
+de la bibliothèque (file d’attente, playlist, artiste/album disponibles). Toucher
+la ligne lance la liste récente. Pas de bouton play redondant à droite.
+Les favoris et ajouts playlist passent par les mutations existantes du repository,
+avec conservation de l’ISRC et du contrôle des doublons.
+
+## Portée
+
+Présentation Android uniquement ; aucun changement d’API, d’algorithme de mix,
+de stockage, ni de comportement Desktop Tauri/JVM. Version de développement
+inchangée ; installation de test distincte d’une publication OTA.

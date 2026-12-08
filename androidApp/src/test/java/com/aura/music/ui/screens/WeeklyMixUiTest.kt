@@ -112,14 +112,14 @@ class WeeklyMixUiTest {
         compose.setContent { AuraTheme { Box(Modifier.fillMaxSize().background(DeepBlack)) {
             WeeklyMixContent(value, true, null, false, false, { opened = true }, {}, {}, {}, {})
         } } }
-        compose.onNodeWithText("29/30 titres prêts. Tu peux fermer l’application.").assertExists()
-        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        compose.onNodeWithText("29 / 30").assertExists()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
         compose.onNodeWithText("Mélanger avec mes favoris").assertDoesNotExist()
         capture("preparing")
         compose.runOnIdle { value = ready.copy(tracks = ready.tracks.take(29)) }
-        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
         compose.runOnIdle { value = ready.copy(tracks = List(30) { ready.tracks.first() }) }
-        compose.onNodeWithText("Ouvrir mon mix").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
         assertFalse(opened)
     }
 
@@ -132,15 +132,42 @@ class WeeklyMixUiTest {
                 { renewals++ }, {}, { playback.add(it) })
             SideEffect { ShadowDialog.getLatestDialog()?.window?.setLayout(822, 1_782) }
         } } }
-        compose.onNodeWithText("Ouvrir mon mix").assertExists()
+        compose.onNodeWithContentDescription("Ouvrir mon mix").assertExists()
         capture("ready")
-        compose.onNodeWithText("Renouveler maintenant").performClick()
+        compose.onNodeWithContentDescription("Options du mix").performClick()
+        compose.onNodeWithText("Renouveler le mix").performClick()
         compose.runOnIdle { assertEquals(1, renewals); assertTrue(playback.isEmpty()) }
-        compose.onNodeWithText("Ouvrir mon mix").performClick()
+        compose.onNodeWithContentDescription("Ouvrir mon mix").performClick()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Écouter le mix").performClick()
         compose.onNodeWithText("Mélanger avec mes favoris").performClick()
         capture("list")
         compose.runOnIdle { assertEquals(listOf(false, true), playback) }
+    }
+
+    @Test fun preparationDetailsOpenProcedureWithoutOpeningMixOrPlayingOrRenewing() {
+        var procedure = 0
+        var otherActions = 0
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(ready.copy(status = "preparing", readyCount = 18), true, null, false, false,
+                { otherActions++ }, {}, { otherActions++ }, { otherActions++ }, { otherActions++ },
+                onProcedure = { procedure++ })
+        } }
+        compose.onNodeWithText("18 / 30").assertExists()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
+        compose.onNodeWithText("Avec mes favoris").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Voir la préparation du mix").performClick()
+        compose.runOnIdle { assertEquals(1, procedure); assertEquals(0, otherActions) }
+    }
+
+    @Test fun readyCardOffersDirectPlaybackAndFavoritesWithoutOpeningDetails() {
+        val plays = mutableListOf<Boolean>()
+        var opened = 0
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(ready, true, null, false, false, { opened++ }, {}, {}, {}, { plays.add(it) })
+        } }
+        compose.onNodeWithContentDescription("Écouter le mix").performClick()
+        compose.onNodeWithText("Avec mes favoris").performClick()
+        compose.runOnIdle { assertEquals(listOf(false, true), plays); assertEquals(0, opened) }
     }
 }
