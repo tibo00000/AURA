@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -141,7 +141,7 @@ internal fun PlaylistMatchTrackRow(
             if (showAvailability) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 val color = if (hasLocalAudio) SemanticSuccess else TextSecondary
-                Icon(when { hasLocalAudio -> Icons.Rounded.DownloadDone; cloudAvailable -> Icons.Rounded.Cloud
+                Icon(when { hasLocalAudio -> Icons.Rounded.DownloadDone; cloudAvailable -> AuraCloudIcons.Cloud
                     else -> Icons.Rounded.MusicNote }, null, tint = color, modifier = Modifier.size(14.dp))
                 Text(when { hasLocalAudio -> "Sur le téléphone"; cloudAvailable -> "Dans le cloud"
                     else -> "Fichier à vérifier" }, style = MaterialTheme.typography.labelSmall, color = color)

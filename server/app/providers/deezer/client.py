@@ -184,26 +184,35 @@ class DeezerClient:
         album_id: str,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        """
-        Get tracks for album from Deezer.
-        
-        Args:
-            album_id: Deezer album ID
-            limit: Maximum results
-            
-        Returns:
-            List of track objects
-            
-        Raises:
-            DeezerError subclasses
+        """Return the complete ordered tracklist; limit is the page size.
+
+        Pagination stays on the configured provider origin. Never follow an
+        arbitrary URL from a response, and never publish a silently partial album.
         """
         url = f"{self.base_url}/album/{album_id}/tracks"
-        params = {"limit": limit}
+        page_size = min(max(limit, 1), 100)
+        tracks = []
+        previous_page = None
         try:
             async with httpx.AsyncClient() as client:
-                resp = await client.get(url, params=params, timeout=self.timeout)
-                data = self._handle_response(resp)
-                return data.get("data", [])
+                for _ in range(100):
+                    resp = await client.get(url, params={"limit": page_size, "index": len(tracks)}, timeout=self.timeout)
+                    data = self._handle_response(resp)
+                    page = data.get("data")
+                    if not isinstance(page, list) or any(not isinstance(item, dict) for item in page):
+                        raise DeezerProviderUnavailable("Invalid album tracklist")
+                    if previous_page is not None and page == previous_page:
+                        raise DeezerProviderUnavailable("Album pagination did not advance")
+                    tracks.extend(page)
+                    total = data.get("total")
+                    if not data.get("next"):
+                        if isinstance(total, int) and total > len(tracks):
+                            raise DeezerProviderUnavailable("Incomplete album tracklist")
+                        return tracks
+                    if not page:
+                        raise DeezerProviderUnavailable("Empty album page before completion")
+                    previous_page = page
+                raise DeezerProviderUnavailable("Album pagination limit exceeded")
         except httpx.TimeoutException as e:
             raise DeezerTimeout(f"Deezer get album tracks timeout: {e}") from e
         except httpx.NetworkError as e:

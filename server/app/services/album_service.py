@@ -51,6 +51,12 @@ class AlbumService:
 
         try:
             album, tracks = await self.deezer_adapter.get_album(resolved_album_id)
+            try:
+                expected_count = int(album.metadata.get("nb_tracks"))
+            except (TypeError, ValueError):
+                expected_count = None
+            if expected_count is not None and expected_count > len(tracks):
+                raise ProviderUnavailable("Provider returned an incomplete album")
             return album, tracks
         except DeezerNotFound as e:
             logger.info("Album %s not found", album_id)

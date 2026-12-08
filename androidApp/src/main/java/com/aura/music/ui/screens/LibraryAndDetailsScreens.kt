@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import java.io.File
 import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
@@ -70,7 +71,6 @@ import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.ui.draw.scale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -1308,7 +1308,7 @@ fun PlaylistsScreen(
         onNavigateBack = onNavigateBack,
         actions = {
             IconButton(onClick = { showImportDialog = true }) {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = "Importer des playlists", tint = TextSecondary)
+                Icon(AuraCloudIcons.CloudDownload, contentDescription = "Importer des playlists", tint = TextSecondary)
             }
             IconButton(onClick = { showCreateDialog = true }) {
                 Icon(Icons.Rounded.Add, contentDescription = "Créer une playlist", tint = BlazeOrange)
@@ -3195,7 +3195,7 @@ fun PlaylistNameDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CloudDownload,
+                                imageVector = AuraCloudIcons.CloudDownload,
                                 contentDescription = null,
                                 tint = BlazeOrange,
                                 modifier = Modifier.size(20.dp)

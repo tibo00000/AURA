@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Language
@@ -185,7 +184,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(
                     title = "Synchronisation & Cloud",
-                    icon = Icons.Rounded.Cloud
+                    icon = AuraCloudIcons.Cloud
                 ) {
                     Row(
                         modifier = Modifier
@@ -364,7 +363,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp), tint = BlazeOrange)
+                                    Icon(AuraCloudIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp), tint = BlazeOrange)
                                     Text("Fichiers Cloud", fontWeight = FontWeight.SemiBold)
                                 }
                             }

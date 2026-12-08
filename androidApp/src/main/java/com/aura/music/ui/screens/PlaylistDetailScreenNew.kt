@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,8 +30,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
@@ -632,7 +631,7 @@ fun PlaylistDetailScreenNew(
                                         }
                                         DropdownMenuItem(
                                             text = { Text("Demander les fichiers cloud") },
-                                            leadingIcon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null) },
+                                            leadingIcon = { Icon(AuraCloudIcons.CloudDownload, contentDescription = null) },
                                             enabled = !requestingCloud && !isSavingSource && !isRefreshingSource,
                                             onClick = { showMenuOpen = false; requestCloud() },
                                         )
@@ -875,9 +874,9 @@ fun PlaylistDetailScreenNew(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(when {
-                                    row.availability == "available" -> Icons.Rounded.CloudDone
+                                    row.availability == "available" -> AuraCloudIcons.CloudDone
                                     row.status == "failed" || row.status == "source_not_authorized" -> Icons.Rounded.ErrorOutline
-                                    row.jobStatus == "running" -> Icons.Rounded.CloudDownload
+                                    row.jobStatus == "running" -> AuraCloudIcons.CloudDownload
                                     else -> Icons.Rounded.Schedule
                                 }, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                                 Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)

@@ -1,5 +1,6 @@
 package com.aura.music.ui.components
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
@@ -62,7 +62,7 @@ fun AppUpdateDialog(
                 ),
                 icon = {
                     UpdateHeaderIcon(
-                        icon = Icons.Rounded.CloudDownload,
+                        icon = AuraCloudIcons.CloudDownload,
                         backgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                         tint = MaterialTheme.colorScheme.primary,
                     )
@@ -152,7 +152,7 @@ fun AppUpdateDialog(
                 ),
                 icon = {
                     UpdateHeaderIcon(
-                        icon = Icons.Rounded.CloudDownload,
+                        icon = AuraCloudIcons.CloudDownload,
                         backgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                         tint = MaterialTheme.colorScheme.primary,
                     )

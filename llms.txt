@@ -127,3 +127,4 @@ Verification Tools
 - `docs/ops/discovery-library-release.md`: séparation découverte/bibliothèque, avis utilisateur, conservation ISRC et publication 0.11.0.
 - `docs/ops/discovery-procedure-release.md`: cadence mix/favoris, étincelles, procédure consultable et publication 0.12.1.
 - `docs/ops/listening-statistics-release.md`: collecte d'écoute réelle, qualification, synchronisation privée et publication 0.12.2.
+- `docs/ops/album-cloud-validation.md`: album complet vers le cloud, nuages en contour et validation Android/backend.

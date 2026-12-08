@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
@@ -91,14 +91,14 @@ internal fun PlaylistCloudFeedback(
     Surface(color = ElevatedGraphite, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = BlazeOrange)
+                Icon(AuraCloudIcons.CloudDownload, contentDescription = null, tint = BlazeOrange)
                 Spacer(Modifier.size(8.dp))
                 Text("Fichiers cloud", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Masquer le suivi cloud") }
             }
             Text(summary, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onDownloads, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = null)
+                Icon(AuraCloudIcons.CloudDownload, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
                 Text("Voir les téléchargements")
             }
@@ -129,7 +129,7 @@ internal fun PlaylistSyncConfirmationDialog(
     val retry = confirmation.retryTrackId != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(if (detach) Icons.Rounded.LinkOff else Icons.Rounded.CloudDownload, null) },
+        icon = { Icon(if (detach) Icons.Rounded.LinkOff else AuraCloudIcons.CloudDownload, null) },
         title = { Text(when {
             detach -> "Retirer la source ${confirmation.sourceName.orEmpty()} ?"
             retry -> "Réessayer le téléchargement cloud ?"

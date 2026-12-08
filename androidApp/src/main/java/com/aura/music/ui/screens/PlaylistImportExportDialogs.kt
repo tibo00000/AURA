@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -305,7 +305,7 @@ fun PlaylistImportDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = AuraCloudIcons.CloudDownload,
                         contentDescription = null,
                         tint = BlazeOrange,
                         modifier = Modifier.size(24.dp)
@@ -641,7 +641,7 @@ fun PlaylistImportDialog(
                                                     }
 
                                                     Icon(
-                                                        imageVector = Icons.Rounded.CloudDownload,
+                                                        imageVector = AuraCloudIcons.CloudDownload,
                                                         contentDescription = "Importer",
                                                         tint = BlazeOrange,
                                                         modifier = Modifier.size(22.dp)

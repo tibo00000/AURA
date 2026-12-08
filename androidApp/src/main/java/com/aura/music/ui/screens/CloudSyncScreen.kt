@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 import com.aura.music.ui.utils.FastTimeFormatter
@@ -283,7 +284,7 @@ fun CloudSyncScreen(
                             color = if (selectedTab == 1) BlazeOrange else TextSecondary
                         )
                     },
-                    icon = { Icon(Icons.Rounded.Cloud, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                    icon = { Icon(AuraCloudIcons.Cloud, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
                 Tab(
                     selected = selectedTab == 2,
@@ -332,7 +333,7 @@ fun CloudSyncScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = BlazeOrange)
+                                                Icon(AuraCloudIcons.Cloud, contentDescription = null, tint = BlazeOrange)
                                                 Text(
                                                     "Stockage Serveur Personnel",
                                                     style = MaterialTheme.typography.titleMedium,
@@ -418,7 +419,7 @@ fun CloudSyncScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = BlazeOrange, modifier = Modifier.size(20.dp))
+                                                Icon(AuraCloudIcons.CloudUpload, contentDescription = null, tint = BlazeOrange, modifier = Modifier.size(20.dp))
                                                 Icon(
                                                     if (showPendingUploads) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                                     contentDescription = null,
@@ -481,7 +482,7 @@ fun CloudSyncScreen(
                                                         shape = RoundedCornerShape(8.dp),
                                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                                     ) {
-                                                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Icon(AuraCloudIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                                                         Spacer(modifier = Modifier.width(6.dp))
                                                         Text("Tout uploader", style = MaterialTheme.typography.labelMedium)
                                                     }
@@ -552,7 +553,7 @@ fun CloudSyncScreen(
                                                                     },
                                                                     modifier = Modifier.size(32.dp)
                                                                 ) {
-                                                                    Icon(Icons.Rounded.CloudUpload, contentDescription = "Uploader", tint = BlazeOrange)
+                                                                    Icon(AuraCloudIcons.CloudUpload, contentDescription = "Uploader", tint = BlazeOrange)
                                                                 }
                                                             }
                                                         }
@@ -1117,7 +1118,7 @@ fun CloudSyncScreen(
                                                             },
                                                             modifier = Modifier.size(36.dp)
                                                         ) {
-                                                            Icon(Icons.Rounded.CloudUpload, contentDescription = "Sauvegarder sur le Cloud", tint = BlazeOrange)
+                                                            Icon(AuraCloudIcons.CloudUpload, contentDescription = "Sauvegarder sur le Cloud", tint = BlazeOrange)
                                                         }
                                                     }
                                                 }

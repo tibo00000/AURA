@@ -177,3 +177,13 @@ Figer la direction visuelle complete d'AURA avant la poursuite des ecrans produi
 - `android/app/src/main/java/com/aura/music/ui/screens/SearchScreen.kt` : premier point d'application de la SearchBar, des tabs et des resultats mixtes
 - `android/app/src/main/java/com/aura/music/ui/screens/ScreenSharedComponents.kt` : composants transverses (`HeroIdentityCard`, `EmptyStateSurface`, `FilterRow`, `SectionTitle`, `BrowseAlbumRail`, `BrowseArtistRail`)
 - `android/app/src/main/java/com/aura/music/ui/screens/LibraryAndDetailsScreens.kt` : surfaces secondaires et composition detaillee des ecrans Library/Playlists/Details
+
+## Iconographie cloud
+
+Les nuages utilisent la famille en contour `AuraCloudIcons`, issue des tracés
+Lucide (ISC, licence embarquée dans les ressources partagées). Elle remplace
+les nuages Material remplis dans les lignes, menus, paramètres et états cloud.
+Un trait de 2 unités, terminaisons et jonctions rondes sur une grille 24 × 24
+porte les variantes disponibilité, téléchargement, envoi et validation. Le sens
+des flèches et les descriptions accessibles sont conservés. Le style et la
+barre d'actions de l'album ont été explicitement validés le 2026-12-08.

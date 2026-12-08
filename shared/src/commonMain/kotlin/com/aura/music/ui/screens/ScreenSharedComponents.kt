@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -26,9 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -741,7 +739,7 @@ fun SharedTrackRowItem(
                         tint = TextSecondary, modifier = Modifier.size(13.dp))
                 } else if (isCloudOnly) {
                     Icon(
-                        imageVector = Icons.Rounded.Cloud,
+                        imageVector = AuraCloudIcons.Cloud,
                         contentDescription = "Disponible sur le Cloud",
                         tint = BlazeOrange,
                         modifier = Modifier.size(13.dp)
@@ -817,7 +815,7 @@ fun SharedTrackRowItem(
             } else if (contextType == "search_online" && onDownload != null && downloadStatus is TrackDownloadStatus.NotDownloaded) {
                 IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = AuraCloudIcons.CloudDownload,
                         contentDescription = "Ajouter au Cloud",
                         tint = BlazeOrange,
                         modifier = Modifier.size(20.dp)
@@ -949,7 +947,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onDownload()
                                         },
-                                        leadingIcon = { Icon(if (contextType == "search_online") Icons.Rounded.CloudDownload else Icons.Rounded.Download, contentDescription = null) }
+                                        leadingIcon = { Icon(if (contextType == "search_online") AuraCloudIcons.CloudDownload else Icons.Rounded.Download, contentDescription = null) }
                                     )
                                 }
                                 if (onDeleteDownload != null) {
@@ -971,7 +969,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onUploadToCloud()
                                         },
-                                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) }
+                                        leadingIcon = { Icon(AuraCloudIcons.CloudUpload, contentDescription = null) }
                                     )
                                 }
                                 if (onDownloadFromCloud != null) {
@@ -982,7 +980,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onDownloadFromCloud()
                                         },
-                                        leadingIcon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null) }
+                                        leadingIcon = { Icon(AuraCloudIcons.CloudDownload, contentDescription = null) }
                                     )
                                 }
                                 if (onDeleteFromCloud != null) {

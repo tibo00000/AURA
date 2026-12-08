@@ -403,6 +403,7 @@ Les routes historiques `/test` ne font pas partie de l'application principale (H
   - cette route n'accepte pas un identifiant `artist:{slug}` local Android comme preuve d'identite online sans mapping backend prealable
 
 ### `GET /albums/{id}`
+- La tracklist est complète et ordonnée, y compris au-delà de 100 titres : pagination interne sur le fournisseur configuré, sans suivre ses URL `next`. Une page manquante ou répétée renvoie une indisponibilité, jamais un succès tronqué.
 - Usage : recuperer la vue detail online d'un album deja resolu dans le modele AURA.
 - Auth : non requise.
 - Path params :
