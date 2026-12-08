@@ -171,9 +171,10 @@ ne peut réouvrir une admission déjà échouée ; aucun contournement de l'auth
 et cloud du compte courant, sur demande. Recherche, artiste, album et priorité
 conservent la cible A, même absente de Room ; la ressource locale/cloud B fournit
 uniquement l'audio. Les métadonnées cibles manquantes sont mémorisées dans Room
-sans copier l'URI de B. `recordTargetTransition` reprend le traitement historique :
-favori par trackId de A et historique A avec le completion_percent existant (1.0).
-Aucune nouvelle statistique de durée réelle n'est introduite.
+sans copier l'URI de B. `recordTargetTransition` conserve le favori par trackId
+de A. L'ancien historique automatique à 1.0 est remplacé par le collecteur natif
+de [mesures réelles](../../architecture/listening-statistics.md) : seule une lecture
+effectivement démarrée peut produire une tentative, et l'historique final suit A.
 
 `ControllerMediaResolver` reconnaît les occurrences automatiques préparées dans
 tous ces contextes, uniquement pour le contrôleur interne réel et un internalId

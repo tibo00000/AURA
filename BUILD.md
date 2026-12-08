@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| STATS-LISTEN-001 | android, shared | Mesurer temps joué, couverture, écoutes qualifiées et skips sans modifier les mix | completed | WEEK-MIX-LIB-001, REL-ISRC-REVIEW | `docs/architecture/listening-statistics.md` | OTA 0.12.2/code20 publiée ; 347 Android + benchmark, 49 Shared, 32 JVM et 56 backend ciblés réussis ; Room 14 additive, signature et SHA public contrôlés ; aucun SQL distant |
 | REL-OTA-PATCH-0121 | android, backend, shared, ops | Cadencer le mix parmi les favoris, signaler les découvertes et consulter la préparation | completed | REL-ISRC-REVIEW, WEEK-MIX-LIB-001 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-procedure-release.md` | Backend et OTA/code19 publiés ; 636 Linux, 342 Android + benchmark, 6 UI rejoués, 42 Shared et 32 JVM réussis ; lint/signature/SHA public vérifiés, ISRC conservé |
 | WEEK-MIX-LIB-001 | backend, android, shared | Séparer découverte et bibliothèque avec ajout explicite et conservation ISRC | completed | WEEK-MIX-001, AND-ISRC-L5 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-library-release.md` | Base main 3fb63101 ; backend et OTA 0.11.0/code17 publiés ; 612 Linux, 325 Android + benchmark, 34 Shared, 32 JVM réussis ; lint sans erreur, SHA public vérifié ; aucun SQL distant |
 | INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
@@ -422,6 +423,20 @@ Resultat attendu :
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.12.2] - 2026-12-08 (versionCode: 20)
+
+**Nouveautés pour l’utilisateur :**
+
+- AURA conserve désormais le temps réellement joué et la part écoutée de chaque morceau.
+- Les écoutes, fins de morceau et skips sont distingués, y compris en arrière-plan.
+- Les mesures sont conservées hors ligne et synchronisées selon tes réglages réseau.
+- Les mix gardent leur fonctionnement actuel pendant cette collecte.
+
+Collecte Android publiée sans modification de la création des mix. Room 13→14
+additive automatique ; aucun SQL distant ni changement du backend. Signature,
+configuration de production et SHA public vérifiés, seuil minimal 2 conservé.
+Preuves : `docs/ops/listening-statistics-release.md`.
 
 ### 🚀 [RELEASE v0.12.1] - 2026-12-06 (versionCode: 19)
 
@@ -980,6 +995,8 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-08T18:51:19+01:00 | code, schema, api, docs, release | STATS-LISTEN-001 completed, [RELEASE v0.12.2] | `docs/architecture/listening-statistics.md`, `docs/android/room-schema.md`, `docs/android/player/architecture.md`, `docs/server/api-contract.md`, `docs/ops/listening-statistics-release.md` | Collecte native temps joué/couverture/écoutes/skips, journal Room 14 et outbox atomiques avec politique réseau ; OTA/code20 publiée. 347 Android + benchmark, 49 Shared, 32 JVM et 56 backend ciblés réussis ; lint sans erreur, signature historique et SHA public 84891aee2f311925ded23f08b4e68bf3667d0d770ea144816b14b841ecaba5ba vérifiés. Mix et backend inchangés ; aucun SQL distant, audio réel de test, push Git ou installation native.
 
 - 2026-12-06T02:00:46+01:00 | release, code, api, docs | REL-OTA-PATCH-0121 completed, [RELEASE v0.12.1] | `docs/architecture/weekly-discovery.md`, `docs/android/screens/home.md`, `docs/server/api-contract.md`, `docs/ops/discovery-procedure-release.md` | Cadence deux favoris puis découverte, provenance avec étincelles et procédure privée consultable publiées ; 636 backend Linux, 342 Android + benchmark, 6 UI finaux, 42 Shared et 32 JVM réussis. Lint sans erreur, certificat historique et SHA public aacf6526468f364af21bddffc38b6b9206f148b5bbaad34cf58e1de831a9aa45 vérifiés ; santé 200, procédure anonyme 401. Base main 6396f171 et ISRC conservés ; aucun SQL distant ni installation native.
 

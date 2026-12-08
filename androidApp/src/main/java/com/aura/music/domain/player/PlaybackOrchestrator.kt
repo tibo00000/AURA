@@ -61,6 +61,7 @@ class PlaybackOrchestrator(
     private val playlistPlaybackProvider: (() -> PlaylistPlayback)? = null,
     private val musicalResourcesProvider: (() -> MusicalPlaybackResources)? = null,
     private val evictAudioResource: suspend (String) -> Unit = { MediaCacheManager.evictTrack(context, it) },
+    private val onListeningControl: (PlayerEvent, QueuedTrack?) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val SLEEP_TIMER_REQUEST_CODE = 10099
@@ -422,6 +423,7 @@ class PlaybackOrchestrator(
      * Traite un evenement utilisateur.
      */
     fun onEvent(event: PlayerEvent) {
+        onListeningControl(event, queueManager.state.value.currentTrack)
         when (event) {
             is PlayerEvent.PlayTrack,
             is PlayerEvent.Pause,

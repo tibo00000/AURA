@@ -52,6 +52,7 @@ class PlaybackService : MediaLibraryService() {
     private var playlistBrowseObserver: Job? = null
     private val controllerTrust by lazy { ControllerTrustPolicy(this) }
     private val privatePlaybackReady = PlaybackSessionReadiness()
+    private var listeningCollector: com.aura.music.data.player.MediaListeningCollector? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -92,6 +93,10 @@ class PlaybackService : MediaLibraryService() {
             if (!privatePlaybackReady.initialize {
                 auth = withContext(Dispatchers.IO) { (application as AuraApplication).container.authSessionManager }
                 owner = auth.sessionScope.value
+                val container = (application as AuraApplication).container
+                val statistics = withContext(Dispatchers.IO) { container.listeningStatisticsStore }
+                listeningCollector = com.aura.music.data.player.MediaListeningCollector(exoPlayer, serviceScope,
+                    container.queueManager, { auth.sessionScope.value?.userId }, container.listeningControlSignals, statistics::submit)
                 privatePlayback = PrivatePlaybackGuard(exoPlayer, owner)
             }) {
                 android.util.Log.e("PlaybackService", "Initialisation de session audio indisponible")
@@ -100,6 +105,7 @@ class PlaybackService : MediaLibraryService() {
             val queue = (application as AuraApplication).container.queueManager
             auth.sessionScope.collect { active ->
                 if (active != owner) {
+                    listeningCollector?.ownerChanged()
                     owner = active
                     com.aura.music.domain.player.invalidatePreparedAccountSources(queue, exoPlayer)
                 }
@@ -524,6 +530,14 @@ class PlaybackService : MediaLibraryService() {
                     
                     val targetStartIndex = if (resolvedIndex != -1) resolvedIndex else if (resolved.isEmpty()) C.INDEX_UNSET
                         else if (startIndex == C.INDEX_UNSET) startIndex else startIndex.coerceIn(0, resolved.lastIndex)
+
+                    val current = mediaSession.player.currentMediaItem
+                    val requested = resolved.getOrNull(targetStartIndex.coerceAtLeast(0))
+                    if (current != null && requested != null &&
+                        (current.mediaId != requested.mediaId || current.occurrenceId() != requested.occurrenceId())) {
+                        (application as AuraApplication).container.listeningControlSignals.mark(
+                            current.occurrenceId() ?: "${current.mediaId}#${mediaSession.player.currentMediaItemIndex}", "selection")
+                    }
                     
                     future.set(MediaSession.MediaItemsWithStartPosition(resolved, targetStartIndex, startPositionMs))
                 } catch (e: Exception) {
@@ -596,6 +610,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        listeningCollector?.checkpoint()
         val container = (application as? AuraApplication)?.container
         container?.applicationScope?.launch(Dispatchers.IO) {
             container.playbackStateStore.flushPendingPlaybackSnapshot()
@@ -611,7 +626,10 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         privatePlaybackReady.close()
+        val measurement = listeningCollector?.release()
+        listeningCollector = null
         val container = (application as? AuraApplication)?.container
+        container?.applicationScope?.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { measurement?.await() }
         container?.applicationScope?.launch(Dispatchers.IO) {
             container.playbackStateStore.flushPendingPlaybackSnapshot()
         }

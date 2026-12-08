@@ -367,26 +367,11 @@ class LocalLibraryRepository(
         }
     }
 
-    suspend fun recordHistoryItem(
-        trackId: String,
-        contextType: String? = null,
-        contextId: String? = null
-    ) = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val historyId = "history_item:${UUID.randomUUID()}"
-        syncRepository.recordLocalOperation(
-            entityType = "history_item",
-            entityId = historyId,
-            operationType = "create",
-            payload = mapOf(
-                "track_id" to trackId,
-                "played_at" to formatMillisToIsoDate(now),
-                "completion_percent" to 1.0,
-                "was_skipped" to false,
-                "source_context_type" to contextType,
-                "source_context_id" to contextId
-            )
-        )
+    suspend fun getListeningStatistics(trackId: String? = null) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.sessionScope.value
+        val result = database.listeningAttemptDao().statistics(owner?.userId ?: com.aura.music.data.local.ListeningJournal.LOCAL_OWNER, trackId)
+        check(weeklyMixSession.sessionScope.value == owner)
+        result
     }
 
     suspend fun getRecentPlaybackHistory(limit: Int = 12): List<TrackListRow> = withContext(Dispatchers.IO) {

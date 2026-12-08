@@ -151,6 +151,10 @@ class AuraAppContainer(context: Context) {
     }
 
     val queueManager by lazy { QueueManager() }
+    val listeningControlSignals = com.aura.music.data.player.ListeningControlSignals()
+    val listeningStatisticsStore by lazy {
+        com.aura.music.data.player.ListeningStatisticsStore(database, applicationScope) { syncRepository.triggerManualSync() }
+    }
 
     val playbackStateStore by lazy {
         PlaybackStateStore(
@@ -196,6 +200,15 @@ class AuraAppContainer(context: Context) {
             playbackResolver = trackPlaybackResolver,
             playlistPlaybackProvider = { playlistPlayback },
             musicalResourcesProvider = { musicalPlaybackResources },
+            onListeningControl = { event, track ->
+                val reason = when (event) {
+                    com.aura.music.domain.player.PlayerEvent.Next -> "next"
+                    com.aura.music.domain.player.PlayerEvent.Previous -> "previous"
+                    is com.aura.music.domain.player.PlayerEvent.PlayTrack -> "selection"
+                    else -> null
+                }
+                if (reason != null) listeningControlSignals.mark(track?.internalId, reason)
+            },
         )
     }
 

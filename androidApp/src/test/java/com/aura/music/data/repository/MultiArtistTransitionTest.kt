@@ -32,7 +32,7 @@ class MultiArtistTransitionTest {
     @get:Rule val temp = TemporaryFolder()
     private fun open(file: File) = Room.databaseBuilder<AuraDatabase>(
         RuntimeEnvironment.getApplication(), file.absolutePath, factory = { AuraDatabaseConstructor.initialize() },
-    ).setDriver(AndroidSQLiteDriver()).addMigrations(AuraDatabase.MIGRATION_9_10, AuraDatabase.MIGRATION_10_11, AuraDatabase.MIGRATION_11_12, AuraDatabase.MIGRATION_12_13).build()
+    ).setDriver(AndroidSQLiteDriver()).addMigrations(AuraDatabase.MIGRATION_9_10, AuraDatabase.MIGRATION_10_11, AuraDatabase.MIGRATION_11_12, AuraDatabase.MIGRATION_12_13, AuraDatabase.MIGRATION_13_14).build()
     private fun track() = TrackEntity("track:local:1", "principal", null, "Manual title", "manual title", "SDM",
         canonicalAudioSourceType = "local", isLiked = true, isDownloadedByAura = false, createdAt = 1, updatedAt = 2)
     private val credits = listOf(ArtistCreditDto("principal", "SDM"), ArtistCreditDto("guest", "Josman"))

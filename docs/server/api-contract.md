@@ -619,6 +619,10 @@ l’absence d’un fichier.
   - `unauthorized`
 
 ### `POST /me/stats/batch`
+Ce contrat historique reste une trajectoire ; la collecte Android v1 utilise les
+entités existantes de `/me/sync/push-batch`. Voir les
+[statistiques d'écoute](../architecture/listening-statistics.md) pour les types
+`listen_v1_*`, les pourcentages 0–100 et l'identification des données fiables.
 - Usage : envoyer un lot de sessions, d'evenements et d'agregats d'ecoute.
 - Auth : requise.
 - Regle :

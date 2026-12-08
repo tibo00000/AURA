@@ -127,9 +127,8 @@ class MusicalResourceIntegrationTest {
                     PrivateStreamPolicy(URI(BuildConfig.API_BASE_URL)).uriFor("audio-B").toString()
                 assertEquals(expected, item.localConfiguration!!.uri.toString())
                 assertTrue(recorded)
-                val payload = Json.parseToJsonElement(db.syncOutboxDao().getPendingOperations().last().payloadJson).jsonObject
-                assertEquals("target-A", payload.getValue("track_id").jsonPrimitive.content)
-                assertEquals(1.0, payload.getValue("completion_percent").jsonPrimitive.double, 0.0)
+                // A transition with no audible playback must not manufacture a completed history item.
+                assertTrue(db.syncOutboxDao().getPendingOperations().none { it.entityType == "history_item" })
             } finally { player.release() }
         }
     }

@@ -121,7 +121,9 @@ Verification Tools
 - [Transition multi-artistes](docs/architecture/multi-artist-transition.md): contrats, reprise unique et conservation des données.
 
 - `docs/architecture/weekly-discovery.md`: mix hebdomadaire Android, nouveautés, admission durable et lecture.
+- `docs/architecture/listening-statistics.md`: collecte d'écoute réelle v1, couverture, skips, journal local et synchronisation privée.
 - `docs/architecture/metadata-conservation.md`: fusion contrôlée des crédits, champs additionnels et provenance cloud.
 - `docs/ops/weekly-discovery-release.md`: preuves de validation, publication backend/OTA 0.8.0 et reprise.
 - `docs/ops/discovery-library-release.md`: séparation découverte/bibliothèque, avis utilisateur, conservation ISRC et publication 0.11.0.
 - `docs/ops/discovery-procedure-release.md`: cadence mix/favoris, étincelles, procédure consultable et publication 0.12.1.
+- `docs/ops/listening-statistics-release.md`: collecte d'écoute réelle, qualification, synchronisation privée et publication 0.12.2.

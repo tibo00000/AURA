@@ -331,6 +331,12 @@ class SyncRepository(
         isCurrent: () -> Boolean,
     ): Map<String, Long>? {
         // --- 1. PUSH PHASE ---
+        suspend fun statisticsAllowed(): Boolean {
+            val settings = database.userSettingsDao().getSettings()
+            return com.aura.music.data.network.NetworkPolicyChecker.isAllowed(
+                settings?.syncEnabled == true, settings?.statsSyncNetworkPolicy, context)
+        }
+        database.syncOutboxDao().setListeningSyncStatus(userId, if (statisticsAllowed()) "pending" else "stats_pending")
         val pendingOps = database.syncOutboxDao().getPendingOperations().filter { op ->
             if (op.userId != null) return@filter op.userId == userId
             if (op.entityType !in setOf("playlist", "playlist_item", "playlist_reorder")) return@filter true
@@ -348,6 +354,10 @@ class SyncRepository(
             Log.i(TAG, "Pushing ${pendingOps.size} local mutations (+ active snapshot) in ${chunks.size} chunks to backend...")
 
             for ((chunkIndex, chunk) in chunks.withIndex()) {
+                if (chunk.any { it.entityId.startsWith("listen-v1:") && it.entityType in setOf("listening_session", "playback_event", "history_item") } && !statisticsAllowed()) {
+                    database.syncOutboxDao().setListeningSyncStatus(userId, "stats_pending")
+                    return acknowledgedPlaylists
+                }
                 val isLastChunk = chunkIndex == chunks.size - 1
                 val syncOps = chunk.map { op ->
                     val payload = json.decodeFromString<JsonObject>(op.payloadJson)

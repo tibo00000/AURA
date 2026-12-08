@@ -446,3 +446,17 @@ projections de bibliothèque, artistes/albums et compteurs excluent cette piste.
 La réconciliation cloud transporte `library_visible` sans changer les identités.
 Favori et ajout à une playlist rendent la piste visible dans la transaction locale
 existante avec Outbox. Aucun SQL Supabase nouveau.
+
+## Journal d'écoute réelle — Room 14
+
+La migration 13→14 crée seulement `listening_attempts` et son index propriétaire /
+piste. Chaque ligne conserve l'identifiant de tentative et de piste cible, le
+propriétaire, les dates, durée connue, temps joué, couverture en pourcentage,
+qualification, résultat, pauses/seeks et snapshot JSON typé versionné. Les séquences
+monotones protègent les checkpoints des changements d'horloge civile.
+Une clôture et ses opérations `sync_outbox` sont atomiques. Les opérations portent
+explicitement le propriétaire capturé ; `stats_pending` attend la politique réseau,
+puis `pending` conserve l'ordre `rowid ASC`. Les buffers actifs ne sont pas exportés.
+Le rattrapage clôt les buffers laissés ouverts sans ajouter de temps d'écoute.
+Aucune table de pistes, aucun ISRC ni lien audio n'est modifié. Pas de SQL distant.
+Voir [statistiques d'écoute](../architecture/listening-statistics.md).

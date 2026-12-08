@@ -1241,6 +1241,8 @@ interface DownloadJobDao {
 
 @Dao
 interface SyncOutboxDao {
+    @Query("UPDATE sync_outbox SET status=:status WHERE user_id=:ownerId AND entity_type IN ('listening_session','playback_event','history_item') AND entity_id LIKE 'listen-v1:%' AND status IN ('stats_pending','pending')")
+    suspend fun setListeningSyncStatus(ownerId: String, status: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SyncOutboxEntity)
 

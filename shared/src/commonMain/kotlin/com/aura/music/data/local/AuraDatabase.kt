@@ -29,12 +29,14 @@ import androidx.sqlite.execSQL
         MetadataTransitionStateEntity::class,
         MetadataTransitionRunEntity::class,
         UserSettingsEntity::class,
+        ListeningAttemptEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 @ConstructedBy(AuraDatabaseConstructor::class)
 abstract class AuraDatabase : RoomDatabase() {
+    abstract fun listeningAttemptDao(): ListeningAttemptDao
     abstract fun trackArtistDao(): TrackArtistDao
     abstract fun metadataTransitionDao(): MetadataTransitionDao
     abstract fun artistDao(): ArtistDao
@@ -51,6 +53,12 @@ abstract class AuraDatabase : RoomDatabase() {
     abstract fun syncOutboxDao(): SyncOutboxDao
 
     companion object {
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("CREATE TABLE IF NOT EXISTS listening_attempts (id TEXT NOT NULL PRIMARY KEY, owner_id TEXT NOT NULL, track_id TEXT NOT NULL, started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, ended_at INTEGER, duration_ms INTEGER, listened_ms INTEGER NOT NULL, completion_percent REAL, qualified INTEGER NOT NULL, complete INTEGER NOT NULL, outcome TEXT NOT NULL, pause_count INTEGER NOT NULL, seek_count INTEGER NOT NULL, snapshot_json TEXT NOT NULL)")
+                connection.execSQL("CREATE INDEX IF NOT EXISTS index_listening_attempts_owner_id_track_id ON listening_attempts(owner_id,track_id)")
+            }
+        }
         val MIGRATION_12_13 = object : Migration(12, 13) {
             override suspend fun migrate(connection: SQLiteConnection) {
                 connection.execSQL("ALTER TABLE metadata_transition_state ADD COLUMN choice_json TEXT")
