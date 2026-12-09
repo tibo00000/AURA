@@ -76,6 +76,7 @@ class PlaylistAcquisitionRequestTest {
 
     @Before
     fun setup() = runBlocking {
+        allowFixtureInternet(RuntimeEnvironment.getApplication())
         db = Room.inMemoryDatabaseBuilder<AuraDatabase>(
             context = RuntimeEnvironment.getApplication(),
             factory = { AuraDatabaseConstructor.initialize() },
@@ -142,7 +143,7 @@ class PlaylistAcquisitionRequestTest {
 
     @Test
     fun sendsPendingRemovalBeforeAskingTheServerToAcquireCurrentEntries() = runBlocking {
-        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", true, true, "any", "any"))
+        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", true, true, "any_network", "any_network"))
         queueRemoval()
         assertEquals(acquisitions, repository().requestAcquisitions("mix", "device"))
         assertEquals(

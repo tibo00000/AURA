@@ -69,6 +69,7 @@ class PlaylistAssociatedImportTest {
 
     @Before fun setup() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
+        allowFixtureInternet(context)
         // Mutations still enqueue work normally; this fixture drives all synchronization explicitly.
         if (runCatching { WorkManager.getInstance(context) }.isFailure) {
             val paused = Executor { }
@@ -76,7 +77,7 @@ class PlaylistAssociatedImportTest {
         }
         db = Room.inMemoryDatabaseBuilder<AuraDatabase>(context, factory = { AuraDatabaseConstructor.initialize() })
             .setDriver(AndroidSQLiteDriver()).build()
-        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", true, true, "any", "any"))
+        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", true, true, "any_network", "any_network"))
         client = HttpClient(MockEngine { request ->
             val path = request.url.encodedPath
             paths.add(path)
@@ -237,7 +238,7 @@ class PlaylistAssociatedImportTest {
     }
 
     @Test fun disabledSyncPreventsCreatingAnEmptyPlaylist() = runBlocking {
-        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", false, true, "any", "any"))
+        db.userSettingsDao().insertOrReplace(UserSettingsEntity("default", false, true, "any_network", "any_network"))
         assertTrue(runCatching { importer.commitImport(report) }.exceptionOrNull() is PlaylistSourceReadException)
         assertTrue(db.syncOutboxDao().getUnresolvedPlaylistOperations().isEmpty())
         assertTrue(paths.isEmpty())

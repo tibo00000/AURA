@@ -27,6 +27,7 @@ import com.aura.music.data.media.MediaStoreAudioDataSource
 import com.aura.music.data.media.UriPathParser
 import com.aura.music.data.network.AuraApiService
 import com.aura.music.data.network.NetworkPolicyChecker
+import com.aura.music.data.network.AndroidServiceSettings
 import android.util.Log
 import androidx.room3.useWriterConnection
 import androidx.room3.immediateTransaction
@@ -254,18 +255,7 @@ class LocalLibraryRepository(
         _searchIndexRevision.value += 1L
     }
     suspend fun ensureDefaults() = withContext(Dispatchers.IO) {
-        if (database.userSettingsDao().getSettings() == null) {
-            database.userSettingsDao().insertOrReplace(
-                UserSettingsEntity(
-                    id = DEFAULT_SETTINGS_ID,
-                    syncEnabled = false,
-                    onlineSearchEnabled = true,
-                    onlineSearchNetworkPolicy = "wifi_only",
-                    statsSyncNetworkPolicy = "wifi_only",
-                    lastSyncAt = null,
-                ),
-            )
-        }
+        automaticSettingsStore().prepare()
         sweepCorruptOrMissingMediaLinks()
     }
 
@@ -286,7 +276,7 @@ class LocalLibraryRepository(
 
     private suspend fun shouldSyncDirectly(): Boolean {
         val settings = database.userSettingsDao().getSettings()
-        return settings != null && settings.syncEnabled && NetworkPolicyChecker.isConnected(context)
+        return NetworkPolicyChecker.isSyncAllowed(settings, context)
     }
 
     private var ongoingScanDeferred: kotlinx.coroutines.Deferred<Int>? = null
@@ -709,42 +699,13 @@ class LocalLibraryRepository(
     suspend fun getSettings(): UserSettingsEntity? =
         withContext(Dispatchers.IO) { database.userSettingsDao().getSettings() }
 
-    suspend fun setSyncEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateSyncEnabled(enabled)
-        // If enabling sync, record it and trigger immediate sync
-        if (enabled) {
-            recordUserSettingsMutation()
-            syncRepository.schedulePeriodicSync()
-        }
+    private fun automaticSettingsStore() = AndroidSettingsStore(database) { settings ->
+        syncRepository.createOutboxEntity("user_settings", DEFAULT_SETTINGS_ID, "set", AndroidServiceSettings.payload(settings))
     }
 
-    suspend fun setOnlineSearchEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateOnlineSearchEnabled(enabled)
-        recordUserSettingsMutation()
-    }
-
-    suspend fun setOnlineSearchNetworkPolicy(policy: String) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateOnlineSearchNetworkPolicy(policy)
-        recordUserSettingsMutation()
-    }
-
-    suspend fun setStatsSyncNetworkPolicy(policy: String) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateStatsSyncNetworkPolicy(policy)
-        recordUserSettingsMutation()
-    }
-
-    private suspend fun recordUserSettingsMutation() {
-        val settings = database.userSettingsDao().getSettings() ?: return
-        syncRepository.recordLocalOperation(
-            entityType = "user_settings",
-            entityId = DEFAULT_SETTINGS_ID,
-            operationType = "set",
-            payload = mapOf(
-                "online_search_enabled" to settings.onlineSearchEnabled,
-                "online_search_network_policy" to settings.onlineSearchNetworkPolicy,
-                "stats_sync_network_policy" to settings.statsSyncNetworkPolicy
-            )
-        )
+    suspend fun setMobileDataAllowed(allowed: Boolean) = withContext(Dispatchers.IO) {
+        automaticSettingsStore().setMobileData(allowed)
+        syncRepository.triggerManualSync()
     }
 
     /**

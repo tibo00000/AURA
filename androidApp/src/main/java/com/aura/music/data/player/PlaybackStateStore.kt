@@ -68,7 +68,7 @@ class PlaybackStateStore(
 
     private suspend fun shouldSyncDirectly(): Boolean {
         val settings = database.userSettingsDao().getSettings()
-        return settings != null && settings.syncEnabled && NetworkPolicyChecker.isConnected(context)
+        return NetworkPolicyChecker.isSyncAllowed(settings, context)
     }
 
     suspend fun save(

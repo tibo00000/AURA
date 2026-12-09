@@ -29,6 +29,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         container.playbackOrchestrator.connect()
 
         CoroutineScope(Dispatchers.Main).launch {
+            container.localLibraryRepository.ensureDefaults()
             val settings = container.localLibraryRepository.getSettings()
             if (settings != null && settings.syncEnabled) {
                 container.syncRepository.schedulePeriodicSync()

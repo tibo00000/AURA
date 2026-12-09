@@ -3,8 +3,6 @@ package com.aura.music.data.repository
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -19,6 +17,8 @@ import com.aura.music.data.local.SyncOutboxEntity
 import com.aura.music.data.local.TrackLikeEntity
 import com.aura.music.data.local.UserSettingsEntity
 import com.aura.music.data.network.AuraApiService
+import com.aura.music.data.network.AndroidServiceSettings
+import com.aura.music.data.network.NetworkPolicyChecker
 import com.aura.music.data.network.BootstrapRequestDto
 import com.aura.music.data.network.PullBatchRequestDto
 import com.aura.music.data.network.PushBatchRequestDto
@@ -215,7 +215,7 @@ class SyncRepository(
             return false
         }
 
-        if (!force && !isNetworkAllowed(settings.statsSyncNetworkPolicy)) {
+        if (!NetworkPolicyChecker.isSyncAllowed(settings, context)) {
             Log.d(TAG, "Sync skipped due to network policy constraints (Wifi only required).")
             return false
         }
@@ -286,7 +286,7 @@ class SyncRepository(
                             onlineSearchNetworkPolicy = userSettingsMap.string("online_search_network_policy") ?: localSettings.onlineSearchNetworkPolicy,
                             statsSyncNetworkPolicy = userSettingsMap.string("stats_sync_network_policy") ?: localSettings.statsSyncNetworkPolicy
                         )
-                        database.userSettingsDao().insertOrReplace(updatedSettings)
+                        database.userSettingsDao().insertOrReplace(AndroidServiceSettings.normalize(updatedSettings))
                     }
                 }
 
@@ -333,8 +333,7 @@ class SyncRepository(
         // --- 1. PUSH PHASE ---
         suspend fun statisticsAllowed(): Boolean {
             val settings = database.userSettingsDao().getSettings()
-            return com.aura.music.data.network.NetworkPolicyChecker.isAllowed(
-                settings?.syncEnabled == true, settings?.statsSyncNetworkPolicy, context)
+            return NetworkPolicyChecker.isSyncAllowed(settings, context)
         }
         database.syncOutboxDao().setListeningSyncStatus(userId, if (statisticsAllowed()) "pending" else "stats_pending")
         val pendingOps = database.syncOutboxDao().getPendingOperations().filter { op ->
@@ -489,7 +488,7 @@ class SyncRepository(
                         onlineSearchNetworkPolicy = payload.string("online_search_network_policy") ?: localSettings.onlineSearchNetworkPolicy,
                         statsSyncNetworkPolicy = payload.string("stats_sync_network_policy") ?: localSettings.statsSyncNetworkPolicy
                     )
-                    database.userSettingsDao().insertOrReplace(updated)
+                    database.userSettingsDao().insertOrReplace(AndroidServiceSettings.normalize(updated))
                 }
             }
             "track_like" -> {
@@ -568,21 +567,6 @@ class SyncRepository(
             sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
             sdf.format(java.util.Date(millis))
         }
-    }
-
-    /**
-     * Valide les contraintes réseau.
-     */
-    private fun isNetworkAllowed(policy: String): Boolean {
-        if (policy == "any_network") return true
-        
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(network) ?: return false
-        
-        // Return true if network is WIFI or Ethernet
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || 
-               capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     /**

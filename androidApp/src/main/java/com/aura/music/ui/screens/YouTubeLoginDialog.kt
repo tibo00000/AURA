@@ -1,0 +1,128 @@
+package com.aura.music.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun YouTubeLoginDialog(
+    onCookiesExtracted: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.9f)
+                .padding(16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1E1E1E)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp)
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Connexion YouTube",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Fermer",
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Connectez-vous à votre compte YouTube. Les cookies de session seront extraits automatiquement et envoyés de manière sécurisée au serveur pour contourner les restrictions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.Gray,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+
+                // WebView Container
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { context ->
+                        android.webkit.WebView(context).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                                userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                            }
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    val cookieManager = android.webkit.CookieManager.getInstance()
+                                    val cookiesString = cookieManager.getCookie("https://www.youtube.com")
+                                    if (cookiesString != null) {
+                                        if (cookiesString.contains("SID=") && cookiesString.contains("HSID=")) {
+                                            val netscapeCookies = convertToNetscape(cookiesString)
+                                            onCookiesExtracted(netscapeCookies)
+                                        }
+                                    }
+                                }
+                            }
+                            loadUrl("https://www.youtube.com")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+fun convertToNetscape(cookiesString: String): String {
+    val builder = java.lang.StringBuilder()
+    builder.append("# Netscape HTTP Cookie File\n")
+    builder.append("# This file is generated by AURA Music Player WebView\n\n")
+
+    val cookies = cookiesString.split(";")
+    for (cookie in cookies) {
+        val trimmed = cookie.trim()
+        if (trimmed.isEmpty()) continue
+
+        val parts = trimmed.split("=", limit = 2)
+        if (parts.size == 2) {
+            val name = parts[0].trim()
+            val value = parts[1].trim()
+            builder.append(".youtube.com\tTRUE\t/\tTRUE\t2147483647\t$name\t$value\n")
+        }
+    }
+    return builder.toString()
+}
