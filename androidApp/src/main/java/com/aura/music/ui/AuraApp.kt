@@ -99,6 +99,7 @@ import com.aura.music.ui.screens.PlaylistsListScreen
 import com.aura.music.ui.screens.SearchScreen
 import com.aura.music.ui.screens.SettingsScreen
 import com.aura.music.ui.screens.CloudSyncScreen
+import com.aura.music.ui.screens.PhoneStorageScreen
 import com.aura.music.ui.screens.ArtistRouteScreen
 import com.aura.music.ui.components.AppUpdateDialog
 import com.aura.music.ui.components.WhatsNewDialog
@@ -702,6 +703,7 @@ fun AuraApp() {
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToSandbox = { navController.navigate(AuraRoute.Sandbox) },
                     onNavigateToCloudSync = { navController.navigate(AuraRoute.CloudSync) },
+                    onNavigateToPhoneStorage = { navController.navigate(AuraRoute.PhoneStorage) },
                     appUpdateManager = appContainer.appUpdateManager,
                     onOpenWhatsNew = { whatsNewViewModel.openManually() },
                     onIsrcReview = { navController.navigate(AuraRoute.IsrcReview) { launchSingleTop = true } }
@@ -722,6 +724,9 @@ fun AuraApp() {
                     playerViewModel = playerViewModel,
                     onChangeAudioVersion = onOpenReassignAudio
                 )
+            }
+            composable(AuraRoute.PhoneStorage) {
+                PhoneStorageScreen(application.container.cloudFileRepository, onNavigateBack = { navController.popBackStack() })
             }
             composable(AuraRoute.Sandbox) {
                 com.aura.music.ui.screens.SandboxScreen(
@@ -920,6 +925,7 @@ object AuraRoute {
     const val LibraryArtists = "library_artists"
     const val Sandbox = "sandbox"
     const val CloudSync = "cloud_sync"
+    const val PhoneStorage = "phone_storage"
 
     const val ArtistIdArg = "artistId"
     const val AlbumIdArg = "albumId"
@@ -1274,7 +1280,7 @@ private fun isRouteInTab(route: String?, tabRoute: String): Boolean {
                 route == AuraRoute.LibraryTracks ||
                 route == AuraRoute.LibraryArtists ||
                 route == AuraRoute.PlaylistDetailPattern
-        AuraRoute.Settings -> route == AuraRoute.Sandbox || route == AuraRoute.CloudSync
+        AuraRoute.Settings -> route == AuraRoute.Sandbox || route == AuraRoute.CloudSync || route == AuraRoute.PhoneStorage
         else -> false
     }
 }

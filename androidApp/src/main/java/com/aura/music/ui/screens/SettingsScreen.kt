@@ -52,6 +52,7 @@ fun SettingsScreen(
     repository: LocalLibraryRepository, downloadRepository: DownloadRepository, syncRepository: SyncRepository,
     onNavigateBack: () -> Unit = {}, onNavigateToSandbox: () -> Unit, onNavigateToCloudSync: () -> Unit,
     appUpdateManager: AppUpdateManager? = null, onOpenWhatsNew: () -> Unit = {}, onIsrcReview: () -> Unit = {},
+    onNavigateToPhoneStorage: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val auth = remember(context) { AuthSessionManager.getInstance(context) }
@@ -145,7 +146,7 @@ fun SettingsScreen(
                         }
                     }
                 }, onYouTube = { page = SettingsPage.YouTube }, onIsrc = onIsrcReview,
-                onUpdates = { page = SettingsPage.Updates })
+                onUpdates = { page = SettingsPage.Updates }, onPhone = onNavigateToPhoneStorage)
             SettingsPage.YouTube -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item("intro") { Text("Connecte ta session YouTube.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
@@ -184,7 +185,7 @@ fun SettingsScreen(
 internal fun SettingsOverviewContent(
     connected: Boolean, mobileAllowed: Boolean, busy: Boolean, syncing: Boolean, conflict: Boolean,
     onAccount: () -> Unit, onSync: () -> Unit, onCloud: () -> Unit, onMobileChanged: (Boolean) -> Unit,
-    onYouTube: () -> Unit, onIsrc: () -> Unit, onUpdates: () -> Unit,
+    onYouTube: () -> Unit, onIsrc: () -> Unit, onUpdates: () -> Unit, onPhone: () -> Unit = {},
 ) {
     LazyColumn(Modifier.fillMaxSize().background(DeepBlack), contentPadding = PaddingValues(vertical = 12.dp)) {
         item("account") {
@@ -211,7 +212,8 @@ internal fun SettingsOverviewContent(
             if (conflict) Text("Une playlist attend une vérification.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
         }
-        item("cloud") { SettingsNavigationRow(AuraCloudIcons.Cloud, "Stockage cloud", "Fichiers sur ton VPS", onCloud) }
+        item("cloud") { SettingsNavigationRow(AuraCloudIcons.Cloud, "Cloud AURA", "Fichiers sur ton VPS", onCloud) }
+        item("phone") { SettingsNavigationRow(Icons.Rounded.Smartphone, "Sur ce téléphone", "Fichiers disponibles hors ligne", onPhone) }
         item("network") {
             Row(Modifier.fillMaxWidth().toggleable(value = mobileAllowed, enabled = !busy, role = Role.Switch,
                 onValueChange = onMobileChanged).semantics(mergeDescendants = true) {}.padding(horizontal = 20.dp, vertical = 16.dp)

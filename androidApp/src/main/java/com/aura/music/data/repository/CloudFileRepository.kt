@@ -1386,6 +1386,20 @@ class CloudFileRepository(
         database.trackDao().getDownloadedTracks()
     }
 
+    private fun phoneStorageCleaner() = PhoneStorageCleaner(database, context, ::captureAuthScope, loadCloud = {
+        getOrFetchCloudFiles(forceRefresh = true).getOrThrow()
+    })
+
+    internal suspend fun getPhoneStorageFiles() = phoneStorageCleaner().localFiles()
+    internal suspend fun getAutomaticPhoneTrackIds() = phoneStorageCleaner().automaticDownloadTrackIds()
+    internal suspend fun preparePhoneCleanup(trackId: String? = null, requireCloud: Boolean = true) =
+        phoneStorageCleaner().prepare(trackId, requireCloud)
+    internal suspend fun executePhoneCleanup(plan: PhoneCleanupPlan): PhoneCleanupResult {
+        val result = phoneStorageCleaner().execute(plan)
+        if (result.removed > 0) onLibraryChanged()
+        return result
+    }
+
     suspend fun getSettings(): com.aura.music.data.local.UserSettingsEntity? = withContext(Dispatchers.IO) {
         database.userSettingsDao().getSettings()
     }

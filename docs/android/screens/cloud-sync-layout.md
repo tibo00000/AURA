@@ -1,55 +1,28 @@
-# Cloud Sync Screen Layout (Android)
+# Stockage Android — présentation approuvée le 9 décembre 2026
 
-## Objectif
-Définir l'architecture visuelle et le zoning de l'écran de synchronisation cloud (`CloudSyncScreen`) sur mobile.
+Mode Operate, système visuel AURA existant : DeepBlack, graphite, orange ponctuel,
+icônes de nuage en contour. Deux entrées directes dans Paramètres, sans tableau
+de bord ni écran intermédiaire. Retour et Actualiser dans l’en-tête.
 
-## Schéma Vertical
+Cloud AURA : volume des fichiers et nombre de titres discrets, recherche et
+bouton filtre/tri, liste aérée avec titre/artiste/taille et menu d’actions.
+Sur ce téléphone : nombre de fichiers hors ligne, accès « À sauvegarder » et
+« Libérer de l’espace », puis recherche et liste dans la même grammaire.
+Les pochettes ne sont pas nécessaires à cette vue de gestion de fichiers.
 
-```mermaid
-flowchart TD
-    A["Header: Bouton Retour + Stockage Cloud"] --> B["Jauge Stockage VPS AURA\n(LinearProgressIndicator BlazeOrange)"]
-    B --> C["Bascule: Synchronisation automatique\n(Switch Orange)"]
-    C --> D["Actions en lot\n(Boutons Tout récupérer / Tout sauvegarder)"]
-    D --> E["Chips de filtrage\n(À récupérer | À uploader | Tout le Cloud)"]
-    E --> F["Liste des pistes (LazyColumn)\n(Titre, Artiste, Taille, Action)"]
-```
+États : squelette shimmer initial, erreur avec Réessayer, vide confirmé,
+opération en cours et bilan exact des succès/échecs. Le nettoyage exige une
+confirmation avec nombre/volume et rappel des protections favoris/playlists auto.
+Les contrôles restent accessibles à 130 % et les lignes utilisent des clés
+stables. Aucun I/O dans le rendu ou sur le thread principal.
 
-## Zoning Mobile Approximatif
+## Direction contract
 
-```text
-+--------------------------------------------------+
-| <-  Stockage Cloud                               |
-|                                                  |
-| Espace utilisé VPS AURA                          |
-| [====================--------] 42% (2.10 Go / 5G)|
-|                                                  |
-| Synchronisation automatique                 (o)  |
-|                                                  |
-| Actions globales                                 |
-| [ TOUT RÉCUPÉRER ]      [ TOUT SAUVEGARDER ]     |
-|                                                  |
-| [ À récupérer ]  [ À uploader ]  [ Tout le Cloud]|
-|                                                  |
-| Pistes                                           |
-| [Cover] Get Lucky                                |
-| Daft Punk - 8.4 Mo               [ Télécharger ] |
-|                                                  |
-| [Cover] Time                                     |
-| Pink Floyd - 9.1 Mo                  [ Envoyer ] |
-|                                                  |
-| [Cover] Hysteria                                 |
-| Muse - 7.5 Mo                      [ Supprimer ] |
-|                                                  |
-|                                                  |
-|               [Mini-Player Floating]             |
-+--------------------------------------------------+
-```
-
-## Jetpack Compose Mapping (Tokens)
-- **Background Général** : `DeepBlack` (`#050505`).
-- **Cartes & Conteneurs** : `DarkGraphite` (`#1E1E1E`) avec un arrondi de `16.dp` pour la jauge de stockage et les boutons d'action.
-- **Jauge de stockage** : `LinearProgressIndicator` avec couleur active `BlazeOrange` et couleur de piste `DarkGraphite` en sourdine.
-- **Bouton d'action contextuel** :
-  - Si l'action est requise (Télécharger / Envoyer) : Bouton stylisé avec un fond orange en sourdine ou texte coloré.
-  - Si l'action est destructive (Supprimer) : Icône `Delete` avec couleur neutre ou rouge.
-- **Commutateur** : `Switch` avec `checkedTrackColor = BlazeOrange` et `checkedThumbColor = Color.White`.
+THESIS : deux listes de fichiers et leurs actions, sans grosses cartes de suivi.
+OWN-WORLD : palette et typographie natives AURA ; orange réservé aux actions.
+STORY : choisir cloud ou téléphone depuis Paramètres, trouver un fichier, agir.
+FIRST VIEWPORT : en-tête compact, résumé discret, recherche, lignes et menu ;
+les deux actions de stockage local précèdent la recherche côté téléphone.
+FORM : seed: none (pinned), « quelque chose dans la suite des premiers écran » ;
+deux écrans distincts demandés par l’utilisateur, composition HTML approuvée.
+FINISH : unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

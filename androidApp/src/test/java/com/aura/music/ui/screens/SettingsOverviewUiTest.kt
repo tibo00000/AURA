@@ -26,18 +26,19 @@ class SettingsOverviewUiTest {
         compose.setContent { AuraTheme {
             SettingsOverviewContent(true, mobile, false, false, false,
                 { actions.add("account") }, { actions.add("sync") }, { actions.add("cloud") },
-                { mobile = it; actions.add("mobile") }, { actions.add("youtube") }, { actions.add("isrc") }, { actions.add("updates") })
+                { mobile = it; actions.add("mobile") }, { actions.add("youtube") }, { actions.add("isrc") }, { actions.add("updates") }, { actions.add("phone") })
         } }
         compose.onAllNodes(isToggleable()).assertCountEquals(1)
         compose.onNodeWithText("Données mobiles").performClick().assertIsOn()
         compose.onNodeWithContentDescription("Synchroniser maintenant").performClick()
         compose.runOnIdle { assertEquals(listOf("mobile", "sync"), actions) }
         compose.onNodeWithText("Mon compte").performClick()
-        compose.onNodeWithText("Stockage cloud").performClick()
+        compose.onNodeWithText("Cloud AURA").performClick()
+        compose.onNodeWithText("Sur ce téléphone").performClick()
         compose.onNodeWithText("Accès YouTube").performClick()
         compose.onNodeWithText("Vérifier les ISRC").performClick()
         compose.onNodeWithText("Mises à jour").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf("mobile", "sync", "account", "cloud", "youtube", "isrc", "updates"), actions) }
+        compose.runOnIdle { assertEquals(listOf("mobile", "sync", "account", "cloud", "phone", "youtube", "isrc", "updates"), actions) }
         compose.onNodeWithText("Catalogue musical étendu").assertDoesNotExist()
         compose.onNodeWithText("Outils avancés").assertDoesNotExist()
     }

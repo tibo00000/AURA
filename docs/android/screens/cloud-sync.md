@@ -1,31 +1,42 @@
-# Cloud Sync Screen (Android)
+# Stockage Android
 
-## Role
-Permettre à l'utilisateur de gérer son stockage de fichiers cloud sur le VPS personnel, de voir la jauge d'espace disque disponible, d'activer ou de désactiver la synchronisation automatique des fichiers, et de gérer manuellement le téléchargement ou l'upload direct de pistes.
+Deux destinations distinctes sont accessibles depuis Paramètres : **Cloud AURA**
+(`cloud_sync`, route conservée) et **Sur ce téléphone** (`phone_storage`).
+Le cloud affiche l’inventaire privé du VPS, le téléphone les copies locales.
+Recherche et tri sont propres à chaque écran. Les actions par fichier sont
+regroupées dans un menu : lecture, copie hors ligne, changement de version audio,
+suppression cloud ; sauvegarde cloud et retrait local côté téléphone.
 
-## Structure générale
-- Scroll vertical unique.
-- En-tête avec bouton retour et titre `Stockage Cloud`.
-- Carte Jauge de stockage VPS (espace occupé sur un quota virtuel de 5 Go).
-- Sélecteur de synchronisation automatique (switch simple).
-- Ligne d'actions en lot (boutons d'upload ou de récupération globale).
-- Chips de filtrage :
-  - `À récupérer` (Fichiers cloud absents localement).
-  - `À uploader` (Fichiers locaux non synchronisés).
-  - `Tout le Cloud` (Inventaire complet du cloud).
-- Bouton de tri (Taille / Nom).
-- Liste de pistes scrollable avec états d'opérations asynchrones en cours et actions contextuelles adaptées.
+Le volume cloud est la somme des fichiers de l’inventaire, pas l’occupation réelle
+du disque VPS. L’ancienne limite virtuelle de 20 Go et sa jauge sont retirées.
+« À sauvegarder » désigne les fichiers sans copie cloud identifiée ; ce compteur
+ne prétend pas représenter une file d’envois. L’envoi reste une action explicite.
+Les listes locales restent accessibles si le cloud est indisponible ; une erreur
+d’inventaire n’est jamais présentée comme une liste vide confirmée.
 
-## Jauge de stockage VPS
-- Représentation visuelle de la consommation disque sous forme de barre de progression orange (`BlazeOrange`).
-- Affiche la taille totale occupée en Mo/Go et la fraction par rapport au quota de 5 Go.
+## Nettoyage des copies locales
 
-## Actions contextuelles par piste
-- **Télécharger (Cloud -> Local)** : Télécharge le fichier MP3 physique, met à jour `canonicalAudioSourceType` en `downloaded`.
-- **Envoyer (Local -> Cloud)** : Téléverse le fichier local vers le serveur VPS via multipart.
-- **Supprimer (du Cloud)** : Supprime le fichier physique du VPS via API.
+« Libérer de l’espace » prépare une liste et un volume estimé avant confirmation.
+Seuls les fichiers ayant une copie cloud fraîche, synchronisée et de taille
+positive sous le **même identifiant de piste** sont éligibles. Aucun rapprochement
+destructif par titre, artiste, nom de fichier ou seul ISRC. Les conflits ISRC
+connus sont exclus. L’inventaire est rafraîchi lors de l’exécution.
 
-## États
-- **Chargement** : Indicateur de chargement circulaire pendant la récupération de l'inventaire.
-- **Vide** : Message descriptif si aucune piste ne correspond au filtre actif.
-- **Erreur** : Notification snackbar en cas de problème de connexion ou d'échec d'API.
+Sont conservés : favoris lorsque `auto_download_favorites` est actif, titres de
+toute playlist dont `auto_download_playlist_<id>` est actif, et fichiers sans
+preuve cloud. Une seule playlist protégée suffit. L’état courant est relu avant
+chaque suppression, avec contrôle du compte et de la génération du lien local.
+Les ressources partagées entre plusieurs liens sont exclues du nettoyage groupé.
+
+Le nettoyage retire le fichier et son lien local, sans supprimer la fiche Room,
+les crédits, ISRC, favoris, playlists ou associations cloud. Les champs locaux
+de disponibilité changent dans une transaction immédiate ; aucune mutation
+cloud/outbox n’est créée pour retirer une copie physique de cet appareil.
+Un refus Android ou un échec de suppression conserve le lien et est comptabilisé.
+Les contenus MediaStore dont Android refuse la suppression sont signalés ; aucune
+permission de suppression système n’est contournée. Les fichiers internes sont
+limités au dossier de téléchargements AURA. Aucun nettoyage ne se déclenche à
+l’ouverture d’un écran ou à la génération d’un aperçu.
+
+Périmètre Android uniquement : aucun changement de schéma Room, API, backend ou
+client Desktop. Version conservée pendant le développement.

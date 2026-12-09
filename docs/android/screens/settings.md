@@ -3,7 +3,8 @@
 ## Présentation Android validée le 8 décembre 2026
 
 Une liste compacte remplace les blocs : Mon compte (connexion et raccourci
-« Synchroniser maintenant »), Stockage cloud (« Fichiers sur ton VPS »), Données
+« Synchroniser maintenant »), Cloud AURA (« Fichiers sur ton VPS »), Sur ce
+téléphone (« Fichiers disponibles hors ligne »), Données
 mobiles (« Recherche et synchronisation »), Accès YouTube, Vérifier les ISRC.
 Le pied de page conserve la version, les nouveautés et la recherche de mises à jour.
 Les détails YouTube et mises à jour s’ouvrent dans un sous-écran avec Retour.
