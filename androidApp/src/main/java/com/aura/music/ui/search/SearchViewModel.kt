@@ -21,7 +21,6 @@ import kotlinx.coroutines.withContext
  */
 data class SearchUiState(
     val query: String = "",
-    val selectedTab: Int = 0,
     val isLoadingFullSearch: Boolean = false,
     val currentFullSearchResult: HybridSearchResult? = null,
     val localSuggestions: HybridSearchResult? = null, // Used during typing (3+ chars)
@@ -41,7 +40,7 @@ data class SearchUiState(
      * Is the search complete and showing results
      */
     val isSearchComplete: Boolean
-        get() = currentFullSearchResult != null && !isLoadingFullSearch
+        get() = currentFullSearchResult?.query == query.trim() && !isLoadingFullSearch
 
     /**
      * Should show the suggestions dropdown
@@ -108,10 +107,6 @@ class SearchViewModel(
         }
     }
 
-    fun selectTab(index: Int) {
-        _uiState.update { state -> state.copy(selectedTab = index) }
-    }
-
     /**
      * Clear the search query and reset state.
      */
@@ -175,24 +170,15 @@ class SearchViewModel(
     }
 
     /**
-     * Load suggestions (local + online if allowed) for display during typing.
+     * Load local suggestions only; online lookup belongs to explicit validation.
      */
     private fun loadLocalSuggestions(query: String) {
         suggestionsJob?.cancel()
         suggestionsJob = viewModelScope.launch {
             kotlinx.coroutines.delay(150L)
             try {
-                val settings = withContext(Dispatchers.IO) { searchRepository.getSettings() }
-                val onlineSearchEnabled = settings?.onlineSearchEnabled ?: true
-                val networkPolicy = settings?.onlineSearchNetworkPolicy ?: "wifi_only"
-
                 val result = withContext(Dispatchers.IO) {
-                    searchRepository.getSuggestions(
-                        query = query,
-                        onlineSearchEnabled = onlineSearchEnabled,
-                        networkPolicy = networkPolicy,
-                        context = appContext
-                    )
+                    searchRepository.getLocalSuggestions(query)
                 }
                 _uiState.update { state -> state.copy(localSuggestions = result) }
             } catch (e: Exception) {
@@ -234,22 +220,9 @@ class SearchViewModel(
                 }
                 loadRecentQueries()
 
-                val currentTab = _uiState.value.selectedTab
-                val targetTab = if (currentTab == 0 &&
-                    result.localTracks.isEmpty() &&
-                    result.localArtists.isEmpty() &&
-                    result.localAlbums.isEmpty() &&
-                    result.onlineTracks.isNotEmpty()
-                ) {
-                    1
-                } else {
-                    currentTab
-                }
-
                 _uiState.update { state ->
                     state.copy(
                         currentFullSearchResult = result,
-                        selectedTab = targetTab,
                         isLoadingFullSearch = false,
                         errorMessage = result.onlineError // surface online error non-bloquant
                     )
@@ -292,13 +265,12 @@ class SearchViewModel(
     }
 
     /**
-     * Handle suggestion selection (fill query, optionally set tab, and search).
+     * Handle suggestion selection (fill query and search).
      */
-    fun selectSuggestion(query: String, targetTab: Int? = null) {
+    fun selectSuggestion(query: String) {
         _uiState.update { state ->
             state.copy(
                 query = query,
-                selectedTab = targetTab ?: state.selectedTab
             )
         }
         submitSearch()
