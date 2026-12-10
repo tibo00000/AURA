@@ -19,15 +19,15 @@ internal data class DiscoveryFeedbackState(
 
 @Composable
 internal fun rememberDiscoveryFeedback(repository: LocalLibraryRepository?, trackId: String?, active: Boolean,
-    onRejected: () -> Unit): DiscoveryFeedbackState {
+    exploration: Boolean = false, onRejected: () -> Unit): DiscoveryFeedbackState {
     val owner = repository?.weeklyMixSession?.sessionScope?.collectAsState()?.value
-    var data by remember(owner, trackId, active) { mutableStateOf(WeeklyFeedbackData()) }
-    var busy by remember(owner, trackId, active) { mutableStateOf(false) }
-    var error by remember(owner, trackId, active) { mutableStateOf<String?>(null) }
+    var data by remember(owner, trackId, active, exploration) { mutableStateOf(WeeklyFeedbackData()) }
+    var busy by remember(owner, trackId, active, exploration) { mutableStateOf(false) }
+    var error by remember(owner, trackId, active, exploration) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(owner, trackId, active) {
+    LaunchedEffect(owner, trackId, active, exploration) {
         if (active && repository != null && trackId != null && owner != null) {
-            try { data = repository.weeklyFeedback(trackId) }
+            try { data = repository.weeklyFeedback(trackId, exploration = exploration) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "Avis indisponibles pour le moment." }
         }
@@ -37,7 +37,7 @@ internal fun rememberDiscoveryFeedback(repository: LocalLibraryRepository?, trac
             busy = true
             scope.launch {
                 try {
-                    data = repository.weeklyFeedback(trackId, value)
+                    data = repository.weeklyFeedback(trackId, value, exploration)
                     error = null
                     if (value == -1) onRejected()
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -50,17 +50,18 @@ internal fun rememberDiscoveryFeedback(repository: LocalLibraryRepository?, trac
 
 @Composable
 internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, onVote: (Int) -> Unit) {
-    DiscoveryThumb(positive, value, busy, null, onVote)
+    DiscoveryThumb(positive, value, busy, null, onVote = onVote)
 }
 
 @Composable
-internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, trackTitle: String?, onVote: (Int) -> Unit) {
+internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, trackTitle: String?, allowUndoPositive: Boolean = false, onVote: (Int) -> Unit) {
     val selected = value == if (positive) 1 else -1
-    IconButton(onClick = { onVote(if (positive) 1 else if (selected) 0 else -1) },
-        enabled = !busy && !(positive && selected)) {
+    IconButton(onClick = { onVote(if (selected && (!positive || allowUndoPositive)) 0 else if (positive) 1 else -1) },
+        enabled = !busy && !(positive && selected && !allowUndoPositive)) {
         Icon(if (positive) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown,
             contentDescription = if (positive) {
-                if (selected) trackTitle?.let { "$it ajouté à la bibliothèque" } ?: "Ajouté à la bibliothèque"
+                if (selected && allowUndoPositive) "Annuler l’avis positif"
+                else if (selected) trackTitle?.let { "$it ajouté à la bibliothèque" } ?: "Ajouté à la bibliothèque"
                 else trackTitle?.let { "J’aime, ajouter $it à la bibliothèque" } ?: "J’aime, ajouter à la bibliothèque"
             } else if (selected) trackTitle?.let { "Autoriser à nouveau $it dans les recommandations" } ?: "Autoriser à nouveau dans les recommandations"
             else trackTitle?.let { "Ne plus recommander $it" } ?: "Ne plus recommander ce titre",

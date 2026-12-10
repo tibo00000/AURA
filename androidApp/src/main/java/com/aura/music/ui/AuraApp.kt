@@ -377,10 +377,17 @@ fun AuraApp() {
                     onPlayDiscovery = onPlayDiscovery,
                     onAddToQueue = addOnlineTrackToQueue,
                     onOpenMix = { navController.navigate(AuraRoute.WeeklyMix) { launchSingleTop = true } },
+                    onOpenExploration = { navController.navigate(AuraRoute.ArtistExploration) { launchSingleTop = true } },
                 )
             }
             composable(AuraRoute.WeeklyMix) {
                 WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, detailPage = true,
+                    onBack = { navController.popBackStack() },
+                    onOpenArtist = { navController.navigate(AuraRoute.artist(it)) { launchSingleTop = true } },
+                    onOpenAlbum = { navController.navigate(AuraRoute.album(it)) { launchSingleTop = true } })
+            }
+            composable(AuraRoute.ArtistExploration) {
+                WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, detailPage = true, exploration = true,
                     onBack = { navController.popBackStack() },
                     onOpenArtist = { navController.navigate(AuraRoute.artist(it)) { launchSingleTop = true } },
                     onOpenAlbum = { navController.navigate(AuraRoute.album(it)) { launchSingleTop = true } })
@@ -922,6 +929,7 @@ private fun MiniPlayerCard(
 object AuraRoute {
     const val Home = "home"
     const val WeeklyMix = "mix/weekly"
+    const val ArtistExploration = "mix/artists"
     const val Search = "search"
     const val Library = "library"
     const val Playlists = "playlists"
@@ -1282,7 +1290,7 @@ private fun isRouteInTab(route: String?, tabRoute: String): Boolean {
     if (route == null) return false
     if (route == tabRoute) return true
     return when (tabRoute) {
-        AuraRoute.Home -> route == AuraRoute.WeeklyMix
+        AuraRoute.Home -> route == AuraRoute.WeeklyMix || route == AuraRoute.ArtistExploration
         AuraRoute.Search -> route == AuraRoute.Downloads
         AuraRoute.Library -> route == AuraRoute.Playlists ||
                 route == AuraRoute.Favorites ||

@@ -26,7 +26,7 @@ internal fun mixReady(data: WeeklyMixData?) = data?.status == "ready" && data.tr
 fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, List<TrackListRow>, String) -> Unit,
     onPlayDiscovery: ((TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit)? = null,
     detailPage: Boolean = false, onOpenMix: () -> Unit = {}, onBack: () -> Unit = {},
-    onOpenArtist: (String) -> Unit = {}, onOpenAlbum: (String) -> Unit = {}) {
+    onOpenArtist: (String) -> Unit = {}, onOpenAlbum: (String) -> Unit = {}, exploration: Boolean = false) {
     val owner by repository.weeklyMixSession.sessionScope.collectAsState()
     var data by remember(owner) { mutableStateOf<WeeklyMixData?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
@@ -39,7 +39,7 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         var first = true
         while (true) {
             try {
-                data = repository.loadWeeklyMix(register = first && !detailPage)
+                data = repository.loadWeeklyMix(register = first && !detailPage, exploration = exploration)
                 first = false
                 error = null
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -51,7 +51,7 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         if (busy) return
         busy = true
         scope.launch {
-            try { data = repository.loadWeeklyMix(register = true, refresh = true); error = null }
+            try { data = repository.loadWeeklyMix(register = true, refresh = true, exploration = exploration); error = null }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "Renouvellement indisponible. Une demande récente peut encore être en cours." }
             finally { busy = false }
@@ -63,10 +63,10 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         busy = true
         scope.launch {
             try {
-                val queue = repository.weeklyMixQueue(selected, withFavorites)
+                val queue = repository.weeklyMixQueue(selected, withFavorites, exploration)
                 val start = if (startId == null) queue.first() else queue.firstOrNull { it.id == startId }
                     ?: error("Le titre n’est pas disponible dans cette file")
-                val context = if (withFavorites) "weekly_mix_favorites" else "weekly_mix"
+                val context = (if (exploration) "artist_exploration" else "weekly_mix") + if (withFavorites) "_favorites" else ""
                 val discoveries = selected.tracks.filter { it.feedback != -1 }.mapTo(hashSetOf()) { it.id }
                 // Favorites retain their own origin even if they once appeared in a mix.
                 val favoriteIds = if (withFavorites) repository.getLikedTracks().mapTo(hashSetOf()) { it.id } else emptySet()
@@ -82,8 +82,8 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         busy = true
         scope.launch {
             try {
-                repository.weeklyFeedback(trackId, 1)
-                data = repository.loadWeeklyMix()
+                repository.weeklyFeedback(trackId, 1, exploration)
+                data = repository.loadWeeklyMix(exploration = exploration)
                 error = null
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "L’ajout n’a pas pu être confirmé. Réessaie dans un instant." }
@@ -94,7 +94,7 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         if (busy) return
         busy = true
         scope.launch {
-            try { repository.weeklyFeedback(trackId, value); data = repository.loadWeeklyMix(); error = null }
+            try { repository.weeklyFeedback(trackId, value, exploration); data = repository.loadWeeklyMix(exploration = exploration); error = null }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = "Ton avis n’a pas pu être enregistré. Réessaie dans un instant." }
             finally { busy = false }
@@ -120,8 +120,8 @@ fun WeeklyMixSection(repository: LocalLibraryRepository, onPlay: (TrackListRow, 
         onOpen = onOpenMix, onDismiss = onBack, onRenew = ::renew,
         onRetry = { refreshTick++ }, onPlay = { play(it) }, onAddToLibrary = ::addToLibrary,
         onProcedure = { procedureOpened = true }, onPlayTrack = { play(false, it) }, onFeedback = ::feedback,
-        onViewArtist = { openTrackDetail(it, true) }, onViewAlbum = { openTrackDetail(it, false) })
-    if (procedureOpened) WeeklyProcedureScreen(repository, onDismiss = { procedureOpened = false })
+        onViewArtist = { openTrackDetail(it, true) }, onViewAlbum = { openTrackDetail(it, false) }, exploration = exploration)
+    if (procedureOpened) WeeklyProcedureScreen(repository, onDismiss = { procedureOpened = false }, exploration = exploration)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -135,8 +135,10 @@ internal fun WeeklyMixContent(
     onPlayTrack: (String) -> Unit = {},
     onFeedback: (String, Int) -> Unit = { _, _ -> },
     onViewArtist: (String) -> Unit = {}, onViewAlbum: (String) -> Unit = {},
+    exploration: Boolean = false,
 ) {
-    if (opened) MixDetailContent(weeklyMixPage(data, connected, error), busy, onDismiss, onPlay, onRenew,
+    if (opened) MixDetailContent(weeklyMixPage(data, connected, error, exploration), busy, onDismiss, onPlay, onRenew,
         onRetry, onProcedure, onAddToLibrary, onPlayTrack, onFeedback, onViewArtist, onViewAlbum)
-    else WeeklyMixHero(data, connected, error, busy, onOpen, onRenew, onRetry, onPlay, onProcedure)
+    else WeeklyMixHero(data, connected, error, busy, onOpen, onRenew, onRetry, onPlay, onProcedure,
+        title = if (exploration) "Exploration artistes" else null)
 }

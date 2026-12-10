@@ -68,13 +68,15 @@ def procedure_view(data):
 
 
 class WeeklyMix:
+    directory_name = '_weekly_mixes'
+
     def __init__(self, downloads):
         self.downloads = downloads
         self.locks = {}
         self.stopping = asyncio.Event()
 
     def path(self, owner):
-        root = _base_dir() / '_weekly_mixes'
+        root = _base_dir() / self.directory_name
         if root.is_symlink() or root.is_junction():
             raise ValueError('Unsafe mix directory')
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -163,9 +165,28 @@ class WeeklyMix:
                 if value == 1:
                     await blocking(promote, owner, identifier)
                 if value == 0: votes.pop(identifier, None)
-                else: votes[identifier] = dict(value=value, isrc=normalize_isrc(code))
+                else: votes[identifier] = dict(value=value, isrc=normalize_isrc(code),
+                    **self.feedback_metadata(data, identifier, metadata))
                 await blocking(self.save, data)
             return dict(eligible=True, value=votes.get(identifier, {}).get('value', 0))
+
+    def feedback_metadata(self, data, identifier, metadata):
+        return {}
+
+    async def detailed_candidate(self, candidate):
+        return await self.downloads.deezer_client.get_track(candidate['deezer_id'])
+
+    def next_candidate(self, data):
+        return data['candidates'].pop(0)
+
+    def accept_candidate(self, data, candidate, full):
+        return True
+
+    def candidate_metadata(self, candidate, full):
+        return {}
+
+    def on_ready(self, data):
+        pass
 
     @staticmethod
     def playable(owner, identifier):
@@ -357,9 +378,9 @@ class WeeklyMix:
                     pending = sum(not t.get('available') for t in kept)
                     selected.add(kept[-1].get('isrc'), title_key(kept[-1].get('title')))
                 while len(kept) < 30 and pending < 2 and data['candidates'] and data['attempts'] < 45:
-                    candidate = data['candidates'].pop(0)
+                    candidate = self.next_candidate(data)
                     data['attempts'] += 1
-                    full = await self.downloads.deezer_client.get_track(candidate['deezer_id'])
+                    full = await self.detailed_candidate(candidate)
                     if str(full.get('id')) != candidate['deezer_id']:
                         raise ValueError('Catalogue recording mismatch')
                     code = normalize_isrc(full.get('isrc'))
@@ -369,6 +390,9 @@ class WeeklyMix:
                         continue
                     if _exclude_music(selected, code, key):
                         trace(data, 'admission', 'Titre écarté après détail Deezer', [dict(id=candidate['id'], title=full.get('title'), reason='Doublon musical du mix')])
+                        continue
+                    if not self.accept_candidate(data, candidate, full):
+                        trace(data, 'admission', 'Titre non retenu', [dict(id=candidate['id'], title=full.get('title'), reason='Plafond ou couche non confirmé')])
                         continue
                     from app.services.playlist_acquisition import PlaylistAcquisitionWorker
                     hint = dict(title=full.get('title'), isrc=code, artist=(full.get('artist') or {}).get('name'),
@@ -393,13 +417,14 @@ class WeeklyMix:
                     data['admission'] = dict(id=candidate['id'], title=hint['title'], artist_name=hint['artist'],
                         album_title=hint['album'], duration_ms=(full.get('duration') or 0)*1000,
                         cover_uri=(full.get('album') or {}).get('cover_big'), isrc=code,
-                        source_hint=source, available=False)
+                        source_hint=source, available=False, **self.candidate_metadata(candidate, full))
                     await blocking(self.save, data)  # Durable before SQL admission; safe after uncertain response.
                     await self.finish_admission(data)
                     selected.add(code, key)
                     pending += int(not kept[-1].get('available'))
                     await blocking(self.save, data)
                 if len(kept)==30 and all(t.get('available') for t in kept):
+                    self.on_ready(data)
                     data['status']='ready'
                     data['seen'] = list(dict.fromkeys(data['seen'] + [t['id'] for t in kept]))
                     data['seen_isrc'] = sorted({normalize_isrc(c) for c in data.get('seen_isrc', []) + [t.get('isrc') for t in kept]} - {None})
@@ -432,7 +457,7 @@ class WeeklyMix:
 
     async def run(self):
         while not self.stopping.is_set():
-            root = _base_dir() / '_weekly_mixes'
+            root = _base_dir() / self.directory_name
             if root.is_dir() and not root.is_symlink():
                 for file in root.glob('*.json'):
                     try:

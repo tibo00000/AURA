@@ -15,7 +15,7 @@ import com.aura.music.ui.theme.*
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun WeeklyProcedureScreen(repository: LocalLibraryRepository, onDismiss: () -> Unit) {
+internal fun WeeklyProcedureScreen(repository: LocalLibraryRepository, onDismiss: () -> Unit, exploration: Boolean = false) {
     val owner by repository.weeklyMixSession.sessionScope.collectAsState()
     var data by remember(owner) { mutableStateOf<WeeklyProcedureData?>(null) }
     var error by remember(owner) { mutableStateOf<String?>(null) }
@@ -23,7 +23,7 @@ internal fun WeeklyProcedureScreen(repository: LocalLibraryRepository, onDismiss
     var revision by remember(owner) { mutableIntStateOf(0) }
     LaunchedEffect(owner, revision) {
         loading = true
-        try { data = repository.weeklyProcedure(); error = null }
+        try { data = repository.weeklyProcedure(exploration); error = null }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error = "La préparation ne peut pas être chargée. Vérifie ta connexion et réessaie." }
         finally { loading = false }

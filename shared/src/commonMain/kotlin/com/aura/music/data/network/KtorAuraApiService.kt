@@ -31,6 +31,27 @@ class KtorAuraApiService(
 
     private val cleanBaseUrl = baseUrl.removeSuffix("/")
 
+    override suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> =
+        client.get("$cleanBaseUrl/me/artist-exploration") { header("Authorization", token) }.body()
+
+    override suspend fun registerExplorationMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> =
+        client.post("$cleanBaseUrl/me/artist-exploration" + if (refresh) "/refresh" else "") {
+            header("Authorization", token); contentType(ContentType.Application.Json); setBody(profile)
+        }.body()
+
+    override suspend fun explorationProcedure(token: String): AuraResponse<WeeklyProcedureData> =
+        client.get("$cleanBaseUrl/me/artist-exploration/procedure") { header("Authorization", token) }.body()
+
+    override suspend fun explorationFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> =
+        client.get("$cleanBaseUrl/me/artist-exploration/feedback") {
+            header("Authorization", token); url { parameters.append("track_id", trackId) }
+        }.body()
+
+    override suspend fun setExplorationFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> =
+        client.post("$cleanBaseUrl/me/artist-exploration/feedback") {
+            header("Authorization", token); contentType(ContentType.Application.Json); setBody(request)
+        }.body()
+
     override suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> =
         client.get("$cleanBaseUrl/me/weekly-mix/procedure") { header("Authorization", token) }.body()
 

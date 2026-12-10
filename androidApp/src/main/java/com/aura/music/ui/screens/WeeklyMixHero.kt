@@ -34,11 +34,13 @@ internal fun WeeklyMixHero(
     data: WeeklyMixData?, connected: Boolean, error: String?, busy: Boolean,
     onOpen: () -> Unit, onRenew: () -> Unit, onRetry: () -> Unit,
     onPlay: (Boolean) -> Unit, onProcedure: () -> Unit,
+    title: String? = null,
 ) {
     val ready = connected && mixReady(data)
     val failed = data?.status == "failed"
     val preparing = connected && data?.status in setOf("pending", "preparing")
     val loading = connected && data == null && error == null
+    val openLabel = title?.let { "Ouvrir $it" } ?: "Ouvrir mon mix"
     if (loading) {
         WeeklyMixLoadingSkeleton()
         return
@@ -53,11 +55,11 @@ internal fun WeeklyMixHero(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)
-                    .clickable(enabled = ready && !busy, onClickLabel = "Ouvrir mon mix", onClick = onOpen)
-                    .semantics { if (ready) contentDescription = "Ouvrir mon mix" },
+                    .clickable(enabled = ready && !busy, onClickLabel = openLabel, onClick = onOpen)
+                    .semantics { if (ready) contentDescription = openLabel },
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DiscoveryIndicator()
-                    Text(when {
+                    Text(title ?: when {
                         !connected -> "Ton mix t’attend"
                         ready -> "Ton mix\nde la semaine"
                         failed -> "Ton mix\nest en pause"
@@ -77,7 +79,7 @@ internal fun WeeklyMixHero(
                 BoxWithConstraints(Modifier.weight(.85f)) {
                     val size = maxWidth.coerceAtMost(132.dp)
                     if (ready && covers.isNotEmpty()) {
-                        PlaylistMosaicCover(Modifier.size(size).clickable(enabled = !busy, onClickLabel = "Ouvrir mon mix", onClick = onOpen),
+                        PlaylistMosaicCover(Modifier.size(size).clickable(enabled = !busy, onClickLabel = openLabel, onClick = onOpen),
                             previewCovers = covers)
                     } else Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(ElevatedGraphite),
                         contentAlignment = Alignment.Center) {

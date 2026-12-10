@@ -30,6 +30,7 @@ internal enum class MixPageStatus { Loading, Preparing, Ready, Unavailable }
 @Immutable internal data class MixPageTrack(
     val id: String, val title: String, val artist: String, val cover: String?,
     val durationMs: Long?, val libraryVisible: Boolean, val feedback: Int,
+    val reason: String? = null,
 )
 
 /** Presentation contract shared by future mix methods; no resource or acquisition ownership. */
@@ -38,9 +39,10 @@ internal enum class MixPageStatus { Loading, Preparing, Ready, Unavailable }
     val status: MixPageStatus, val tracks: List<MixPageTrack>,
     val readyCount: Int = 0, val targetCount: Int = 30, val message: String? = null,
     val canRenew: Boolean = true,
+    val details: List<String> = emptyList(), val reversibleFeedback: Boolean = false,
 )
 
-internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: String?): MixPageModel {
+internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: String?, exploration: Boolean = false): MixPageModel {
     val status = when {
         !connected -> MixPageStatus.Unavailable
         data == null && error == null -> MixPageStatus.Loading
@@ -49,10 +51,11 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
         else -> MixPageStatus.Unavailable
     }
     return MixPageModel(
-        "Découverte de la semaine", "À partir de tes écoutes", "30 titres · Chaque lundi",
+        if (exploration) "Exploration artistes" else "Découverte de la semaine",
+        if (exploration) "Le catalogue de tes artistes, leurs collaborations et au-delà" else "À partir de tes écoutes", "30 titres · Chaque lundi",
         status, if (status == MixPageStatus.Ready) data!!.tracks.map {
             MixPageTrack(it.id, it.title ?: "Titre inconnu", it.artistName ?: "Artiste inconnu",
-                it.coverUri, it.durationMs, it.libraryVisible == true, it.feedback)
+                it.coverUri, it.durationMs, it.libraryVisible == true, it.feedback, if (exploration) it.reason else null)
         } else emptyList(), (data?.readyCount ?: 0).coerceIn(0, 30),
         message = when {
             !connected -> "Connecte-toi pour retrouver ton mix."
@@ -60,6 +63,10 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
             else -> error
         },
         canRenew = connected && data != null && status !in setOf(MixPageStatus.Loading, MixPageStatus.Preparing),
+        details = if (exploration) data?.coverage.orEmpty().map {
+            if (it.total == 0) "${it.name} · catalogue à préparer"
+            else "${it.name} · ${it.known} connus sur ${it.total} recensés" + if (it.complete) "" else " · catalogue partiel"
+        } else emptyList(), reversibleFeedback = exploration,
     )
 }
 
@@ -103,6 +110,9 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                     }
                     Text(model.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     Text(model.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    model.details.forEach { detail ->
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
                     if (ready) Text(model.information, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     if (preparing) {
                         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -142,7 +152,7 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                 }
             }
             if (ready) items(model.tracks, key = { "mix:track:${it.id}" }) { track ->
-                MixPageTrackRow(track, busy, onAddToLibrary, onPlayTrack, onFeedback, onViewArtist, onViewAlbum)
+                MixPageTrackRow(track, busy, onAddToLibrary, onPlayTrack, onFeedback, onViewArtist, onViewAlbum, model.reversibleFeedback)
             }
             if (model.status == MixPageStatus.Loading || preparing) item("mix:skeleton") { ShimmerTrackList(count = 3) }
         }
@@ -151,7 +161,7 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
 
 @Composable private fun MixPageTrackRow(track: MixPageTrack, busy: Boolean, onAdd: (String) -> Unit,
     onPlay: (String) -> Unit, onFeedback: (String, Int) -> Unit,
-    onViewArtist: (String) -> Unit, onViewAlbum: (String) -> Unit) {
+    onViewArtist: (String) -> Unit, onViewAlbum: (String) -> Unit, reversibleFeedback: Boolean) {
     var voting by remember(track.id) { mutableStateOf(false) }
     var menu by remember(track.id) { mutableStateOf(false) }
     val selected = when {
@@ -170,6 +180,7 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                 Text(track.title, style = MaterialTheme.typography.bodyLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (track.feedback == -1) "Écarté · ${track.artist}" else track.artist,
                     style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                track.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
         }
         Box {
@@ -184,7 +195,11 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
             DropdownMenu(expanded = voting, onDismissRequest = { voting = false },
                 containerColor = ElevatedGraphite, shape = RoundedCornerShape(16.dp)) {
                 Row(Modifier.padding(horizontal = 8.dp)) {
-                    DiscoveryThumb(true, selected, busy, track.title) { voting = false; onAdd(track.id) }
+                    DiscoveryThumb(true, if (reversibleFeedback) track.feedback else selected, busy, track.title,
+                        allowUndoPositive = reversibleFeedback) { value ->
+                        voting = false
+                        if (value == 1) onAdd(track.id) else onFeedback(track.id, value)
+                    }
                     DiscoveryThumb(false, track.feedback, busy, track.title) { value -> voting = false; onFeedback(track.id, value) }
                 }
             }

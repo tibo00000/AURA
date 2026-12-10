@@ -79,7 +79,7 @@ fun PlayerScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val discovery = rememberDiscoveryFeedback(discoveryRepository, track?.trackId,
-        track?.isDiscovery == true) {
+        track?.isDiscovery == true, exploration = uiState.contextType?.startsWith("artist_exploration") == true) {
         val rejected = track
         if (rejected != null && playerViewModel.staticUiState.value.currentTrack?.internalId == rejected.internalId) {
             playerViewModel.onEvent(PlayerEvent.Next)
@@ -688,7 +688,8 @@ fun PlayerScreen(
                                 tint = TextPrimary
                             )
                         }
-                        if (discovery.data.eligible) DiscoveryThumb(true, discovery.data.value, discovery.busy, discovery.vote)
+                        if (discovery.data.eligible) DiscoveryThumb(true, discovery.data.value, discovery.busy, null,
+                            allowUndoPositive = uiState.contextType?.startsWith("artist_exploration") == true, onVote = discovery.vote)
                         else {
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.CycleRepeatMode) }) {
                             Icon(

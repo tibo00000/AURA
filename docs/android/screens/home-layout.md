@@ -3,7 +3,7 @@
 ## Ordre et navigation
 
 Accueil Android : barre AURA, **Reprendre**, **Ton mix de la semaine**, puis
-**Téléchargés récemment**, dans un défilement vertical unique. Le mini-lecteur et
+**Exploration artistes** et **Téléchargés récemment**, dans un défilement vertical unique. Le mini-lecteur et
 la navigation existants restent en dehors de ce défilement.
 
 ## Reprendre
@@ -40,6 +40,17 @@ d’accessibilité est « Chargement du mix ». Seuls les statuts serveur `pendi
 erreur ou prêt incomplet ne sont jamais présentés comme une préparation déduite
 par le client. Les contrôles de lecture conservent leur garde des trente ID uniques.
 
+## Second mix Exploration artistes
+
+Seconde carte nommée explicitement, même présentation réutilisable et destination
+`mix/artists`. Son chargement, erreur, renouvellement et procédure sont indépendants
+de la carte hebdomadaire. La page présente les artistes et leurs titres connus/
+recensés, signale les catalogues partiels et explique les choix de titres. Un
+catalogue non parcouru est indiqué « catalogue à préparer », sans rapport 0/0.
+Le renouvellement de cette carte ne commande jamais celui de l'autre mix.
+Son lien accessible est « Ouvrir Exploration artistes » pour distinguer les cartes.
+Contrat : `docs/architecture/artist-exploration.md`.
+
 ## Titres récents
 
 Quatre lignes au maximum avec leur vraie pochette, titre, artiste, cœur et menu
@@ -50,6 +61,7 @@ avec conservation de l’ISRC et du contrôle des doublons.
 
 ## Portée
 
-Présentation Android uniquement ; aucun changement d’API, d’algorithme de mix,
-de stockage, ni de comportement Desktop Tauri/JVM. Version de développement
-inchangée ; installation de test distincte d’une publication OTA.
+Les deux cartes réutilisent les mêmes composants Android. Exploration artistes
+ajoute ses API et son catalogue durable ; le mix hebdomadaire conserve sa sélection.
+Desktop Tauri/JVM gardent leurs comportements. Version de développement inchangée ;
+installation de test distincte d’une publication OTA.

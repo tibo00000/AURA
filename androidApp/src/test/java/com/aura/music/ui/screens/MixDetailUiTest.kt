@@ -31,6 +31,49 @@ class MixDetailUiTest {
     private val ready = WeeklyMixData(status = "ready", readyCount = 30,
         tracks = (1..30).map { WeeklyMixTrack("track-$it", "Titre $it", "Artiste · Invité") })
 
+    @Test fun explorationShowsCoverageReasonsAndCanUndoPositiveOpinionWithoutRemovingLibrary() {
+        var value by mutableStateOf(ready.copy(kind = "artist_exploration",
+            coverage = listOf(com.aura.music.data.network.ArtistCoverage("artist-1", "Mon artiste", 12, 140)),
+            tracks = ready.tracks.map { it.copy(reason = "Dans la discographie de Mon artiste", layer = "A") }))
+        val votes = mutableListOf<Int>()
+        compose.setContent { AuraTheme {
+            MixDetailContent(weeklyMixPage(value, true, null, exploration = true), false, {}, {}, {}, {}, {},
+                { id -> value = value.copy(tracks = value.tracks.map { if(it.id == id) it.copy(libraryVisible = true, feedback = 1) else it }) },
+                {}, { id, vote -> votes += vote; value = value.copy(tracks = value.tracks.map { if(it.id == id) it.copy(feedback = vote) else it }) })
+        } }
+        compose.onNodeWithText("Exploration artistes").assertExists()
+        compose.onNodeWithText("Découverte de la semaine").assertDoesNotExist()
+        compose.onNodeWithText("Mon artiste · 12 connus sur 140 recensés · catalogue partiel").assertExists()
+        capture("artist-exploration")
+        compose.onNodeWithContentDescription("Donner un avis sur Titre 1").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("J’aime, ajouter Titre 1 à la bibliothèque").performClick()
+        compose.onNodeWithContentDescription("Modifier l’avis sur Titre 1 : ajouté à la bibliothèque").performClick()
+        compose.onNodeWithContentDescription("Annuler l’avis positif").performClick()
+        compose.runOnIdle { assertEquals(listOf(0), votes); assertTrue(value.tracks.first().libraryVisible == true) }
+    }
+
+    @Test fun explorationCardIsNamedIndependentlyAndCannotPlayBeforeThirtyTracks() {
+        var plays = 0
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(ready.copy(status = "preparing", readyCount = 12), true, null, false, false,
+                {}, {}, {}, {}, { plays++ }, exploration = true)
+        } }
+        compose.onNodeWithText("Exploration artistes").assertExists()
+        compose.onNodeWithText("12 / 30").assertExists()
+        compose.onNodeWithContentDescription("Écouter le mix").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, plays) }
+    }
+
+    @Test fun readyExplorationHasItsOwnAccessibleNavigationLabel() {
+        var opens = 0
+        compose.setContent { AuraTheme {
+            WeeklyMixContent(ready, true, null, false, false, { opens++ }, {}, {}, {}, {}, exploration = true)
+        } }
+        compose.onNodeWithContentDescription("Ouvrir Exploration artistes").performClick()
+        compose.onNodeWithContentDescription("Ouvrir mon mix").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
+
     @Test fun procedureAndBackAreNavigationActionsInReadyAndPreparingStates() {
         var value by mutableStateOf(ready)
         var procedures = 0; var backs = 0; var mutations = 0

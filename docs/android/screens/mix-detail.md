@@ -20,7 +20,7 @@ Contrat de développement pour cette extension native, mode Operate : permettre 
 
 ## Navigation et états
 - Destination `mix/weekly` depuis le titre ou la pochette du mix à l'accueil ; retour système ou flèche vers l'accueil. Mini-lecteur et shell de navigation existants conservés.
-- Le titre, la description, les informations secondaires et les pistes passent par un modèle de présentation indépendant de la méthode. Seul l'adaptateur hebdomadaire est livré ; les futures méthodes pourront réutiliser le contenu.
+- Le titre, la description, les informations secondaires et les pistes passent par un modèle de présentation indépendant de la méthode. Les adaptateurs hebdomadaire et Exploration artistes (`mix/artists`) réutilisent le contenu ; chacun possède son état, sa procédure et son contexte de lecture.
 - Chargement initial : shimmer, sans annoncer une préparation inexistante.
 - Préparation/pending confirmé : progression réelle, lecture et mélange désactivés, pas de liste de titres accessible avant disponibilité complète. Le renouvellement garde la page ouverte sur cet état.
 - Prêt : trente identifiants distincts validés par le contrat existant ; sélection d'un titre ou lecture du mix, mélange existant à deux favoris pour une découverte. Le dépôt revalide la file à chaque action de lecture.
@@ -34,4 +34,8 @@ Une icône double pouce ouvre une bulle ancrée avec les deux choix. Après acce
 Le menu `…` expose seulement `Voir l’artiste` et `Voir l’album`, avec les mêmes icônes Material `Person` et `Album` que les autres lignes de titres. Les identifiants sont lus dans le cache Room par l'identifiant exact du titre ; aucun rapprochement sur les noms. Une information absente est signalée sans inventer de destination. Aucune suppression ni ajout implicite.
 
 ## Portée
-Android uniquement ; aucune modification d'API, schéma Room, version déployée, algorithme de mix ou procédure détaillée.
+Présentation Android réutilisable ; schéma Room et version déployée conservés.
+Le second mix ajoute les champs de couverture et les raisons de choix facultatifs.
+Son avis positif est annulable sans retirer l'ajout de bibliothèque. Les API et
+la sélection indépendantes sont définies dans `docs/architecture/artist-exploration.md` ;
+la sélection du mix hebdomadaire reste inchangée.

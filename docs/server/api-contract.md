@@ -1020,7 +1020,28 @@ Un code déjà connu reste renvoyé sans requête ni garantie de détail complet
 Les requêtes et clients hérités gardent leur fonctionnement.
 Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.
 
-## Bibliothèque de découverte et avis
+## Second mix : Exploration artistes
+
+Contrat : `docs/architecture/artist-exploration.md`. Les routes authentifiées
+`GET/POST /me/artist-exploration`, `POST /me/artist-exploration/refresh`,
+`GET /me/artist-exploration/procedure`, `GET/POST /me/artist-exploration/feedback`
+et `POST /me/artist-exploration/library` ont leurs propres états et avis.
+Le propriétaire vient uniquement du JWT vérifié ; les champs owner/user_id
+du corps ne constituent jamais une autorité. Les routes weekly-mix sont conservées.
+
+Le profil reprend artists/known_ids/known_titles/known_tracks. Chaque graine accepte
+`weight` facultatif, fini, entre 0 et 1000000. Les réponses de mix ajoutent
+`kind=artist_exploration`, `coverage` (id AURA artiste, name, known, total,
+complete, fresh, updated_at epoch secondes), `quotas` et `target_quotas` (A/B/C).
+Les trente pistes prêtes ajoutent `layer` et `reason` facultatifs. Avant disponibilité,
+tracks reste vide ; couverture et progression peuvent être consultées.
+La procédure reprend l'enveloppe existante avec événements de couverture/couches
+et répartition réelle. Les GET ne déclenchent ni collecte ni acquisition.
+Les avis -1/0/1 suivent la bibliothèque explicite et leur effet contextuel est
+recalculé depuis les avis courants ; annuler +1 ne retire pas la bibliothèque.
+Tout ancien client accepte les champs facultatifs ; aucun changement SQL/Room.
+
+## Bibliothèque et avis du mix hebdomadaire existant
 
 Les fichiers cloud peuvent exposer `library_visible=false` : ressources lisibles,
 à exclure des vues de bibliothèque. Champ additif, true par défaut pour les anciens

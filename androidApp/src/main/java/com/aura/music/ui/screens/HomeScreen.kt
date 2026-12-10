@@ -59,6 +59,7 @@ fun HomeScreen(
     onPlayDiscovery: ((TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit)? = null,
     onAddToQueue: ((TrackListRow) -> Unit)? = null,
     onOpenMix: () -> Unit = {},
+    onOpenExploration: () -> Unit = {},
 ) {
     val owner by repository.weeklyMixSession.sessionScope.collectAsState()
     var revision by remember(owner) { mutableIntStateOf(0) }
@@ -117,6 +118,10 @@ fun HomeScreen(
                 }
                 item("weekly-discovery") {
                     WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, onOpenMix = onOpenMix)
+                }
+                item("artist-exploration") {
+                    WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery,
+                        onOpenMix = onOpenExploration, exploration = true)
                 }
                 item("recent") {
                     RecentTracksSection(homeData?.recentDownloadedTracks, onPlayTrackInList,

@@ -7,6 +7,11 @@ import io.ktor.client.statement.HttpResponse
  * Defines all public catalog, download, resolve, and sync endpoints.
  */
 interface AuraApiService {
+    suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
+    suspend fun registerExplorationMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
+    suspend fun explorationProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Artist exploration unsupported")
+    suspend fun explorationFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> = error("Artist exploration unsupported")
+    suspend fun setExplorationFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> = error("Artist exploration unsupported")
     suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Weekly procedure unsupported")
     suspend fun addWeeklyTrackToLibrary(token: String, request: WeeklyLibraryAddition): AuraResponse<SyncedFileResponseData> = error("Discovery library unsupported")
     suspend fun weeklyFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> = error("Discovery feedback unsupported")

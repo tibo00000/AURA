@@ -7,6 +7,7 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - scroll vertical unique avec barre AURA
 - rail `Reprendre` (favoris, playlists, albums et artistes)
 - carte du mix hebdomadaire illustrée, sous `Reprendre`
+- seconde carte « Exploration artistes », indépendante, sous le mix hebdomadaire
 - lignes `Téléchargés récemment`, pochettes et actions de bibliothèque
 - disposition canonique : `home-layout.md`
 
@@ -33,6 +34,11 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - aucune modification des favoris ni copie hors ligne automatique ; la préparation continue app fermée
 - une erreur de connexion reste locale à cette section, sans bloquer la bibliothèque
 - contrat et limites : `docs/architecture/weekly-discovery.md`
+- Exploration artistes possède sa commande de renouvellement, sa procédure et ses
+  avis. Sa page affiche la couverture du catalogue et les raisons de choix ;
+  l'avis positif est annulable sans retrait de bibliothèque. Le lecteur choisit
+  les avis du bon mix depuis le contexte de file. Les deux restent inaccessibles
+  avant trente titres prêts. Contrat : `docs/architecture/artist-exploration.md`.
 
 ## Acces rapide aux downloads
 - quatre titres téléchargés récemment au maximum, avec vraie pochette

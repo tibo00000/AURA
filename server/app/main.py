@@ -20,7 +20,9 @@ async def lifespan(app: FastAPI):
     worker_task = None
     metadata_task = None
     mix_task = None
+    exploration_task = None
     from app.api.routes.weekly_mix import service as weekly_mix
+    from app.api.routes.artist_exploration import service as artist_exploration
     if settings.app_env != "test":
         from app.services.metadata_transition import resume_transitions
         metadata_task = asyncio.create_task(resume_transitions(download_service.deezer_client))
@@ -43,10 +45,16 @@ async def lifespan(app: FastAPI):
     if settings.app_env != 'test':
         weekly_mix.stopping.clear()
         mix_task = asyncio.create_task(weekly_mix.run())
+        artist_exploration.stopping.clear()
+        exploration_task = asyncio.create_task(artist_exploration.run())
     try:
         yield
     finally:
         try:
+            if exploration_task is not None:
+                artist_exploration.stopping.set()
+                exploration_task.cancel()
+                await asyncio.gather(exploration_task, return_exceptions=True)
             if mix_task is not None:
                 weekly_mix.stopping.set()
                 mix_task.cancel()

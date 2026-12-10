@@ -1,5 +1,7 @@
 AURA Documentation Index
 
+- `docs/architecture/artist-exploration.md`: second mix indépendant, catalogue durable, couverture, couches, rotation et avis contextuels.
+
 Root
 - `AGENTS.md`: regles d'interaction, contraintes Android, secrets et politique de commit.
 - `BUILD.md`: suivi strict du chantier, statut des travaux code et journal horodate des changements de spec.

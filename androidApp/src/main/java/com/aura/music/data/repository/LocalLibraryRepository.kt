@@ -88,7 +88,7 @@ class LocalLibraryRepository(
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     internal val weeklyMixSession get() = com.aura.music.core.AuthSessionManager.getInstance(context)
 
-    suspend fun loadWeeklyMix(register: Boolean = false, refresh: Boolean = false): com.aura.music.data.network.WeeklyMixData = withContext(Dispatchers.IO) {
+    suspend fun loadWeeklyMix(register: Boolean = false, refresh: Boolean = false, exploration: Boolean = false): com.aura.music.data.network.WeeklyMixData = withContext(Dispatchers.IO) {
         val auth = weeklyMixSession
         val owner = auth.captureScope()
         val lease = auth.validSession(scope = owner)
@@ -109,19 +109,21 @@ class LocalLibraryRepository(
                 }
             }
             add(liked, 4); add(recent, 8)
-            if (weights.isEmpty()) add(all, 1)
+            if (exploration || weights.isEmpty()) add(all, 1)
             val seeds = weights.entries.sortedWith(compareByDescending<Map.Entry<String,Int>> { it.value }.thenBy { it.key })
                 .mapNotNull { (id, _) -> identities[id]?.let { artist ->
                     val parts = runCatching { String(java.util.Base64.getUrlDecoder().decode(id.removePrefix("art_")), Charsets.UTF_8).split(':') }.getOrNull()
                     val deezerId = parts?.takeIf { it.size == 4 && it[1] == "artist" && it[2] == "deezer" }?.get(3)?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
-                    com.aura.music.data.network.WeeklySeed(artist.name.take(250), deezerId)
+                    com.aura.music.data.network.WeeklySeed(artist.name.take(250), deezerId, if (exploration) weights[id]?.toDouble() else null)
                 } }.distinctBy { it.deezerId ?: "name:${it.name.lowercase()}" }.take(20)
-            apiService.registerWeeklyMix(lease.bearer, com.aura.music.data.network.WeeklyProfile(
+            val profile = com.aura.music.data.network.WeeklyProfile(
                 seeds, all.map { it.id }.distinct().take(50000), all.map { it.title.take(250) }.filter { it.isNotBlank() }.distinct().take(50000),
                 all.mapNotNull { track -> normalizeIsrc(track.isrc)?.let { code ->
                     com.aura.music.data.network.WeeklyKnownTrack(track.id, track.title.take(250), code)
-                } }.take(50000)), refresh)
-        } else apiService.weeklyMix(lease.bearer)
+                } }.take(50000))
+            if (exploration) apiService.registerExplorationMix(lease.bearer, profile, refresh)
+            else apiService.registerWeeklyMix(lease.bearer, profile, refresh)
+        } else if (exploration) apiService.explorationMix(lease.bearer) else apiService.weeklyMix(lease.bearer)
         if (!auth.isCurrent(owner)) throw com.aura.music.core.SessionUnavailableException()
         response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
     }
@@ -136,10 +138,12 @@ class LocalLibraryRepository(
         check(weeklyMixSession.isCurrent(owner))
     }
 
-    suspend fun weeklyFeedback(trackId: String, vote: Int? = null) = withContext(Dispatchers.IO) {
+    suspend fun weeklyFeedback(trackId: String, vote: Int? = null, exploration: Boolean = false) = withContext(Dispatchers.IO) {
         val owner = weeklyMixSession.captureScope()
         val lease = weeklyMixSession.validSession(scope = owner)
-        val response = if (vote == null) apiService.weeklyFeedback(lease.bearer, trackId)
+        val response = if (exploration && vote == null) apiService.explorationFeedback(lease.bearer, trackId)
+            else if (exploration) apiService.setExplorationFeedback(lease.bearer, com.aura.music.data.network.WeeklyFeedbackRequest(trackId, vote!!))
+            else if (vote == null) apiService.weeklyFeedback(lease.bearer, trackId)
             else apiService.setWeeklyFeedback(lease.bearer, com.aura.music.data.network.WeeklyFeedbackRequest(trackId, vote))
         check(weeklyMixSession.isCurrent(owner))
         val result = response.data?.takeIf { response.error == null } ?: error("Avis indisponible")
@@ -148,9 +152,9 @@ class LocalLibraryRepository(
         result
     }
 
-    suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean): List<TrackListRow> = withContext(Dispatchers.IO) {
+    suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean, exploration: Boolean = false): List<TrackListRow> = withContext(Dispatchers.IO) {
         val owner = weeklyMixSession.captureScope()
-        val current = loadWeeklyMix()
+        val current = loadWeeklyMix(exploration = exploration)
         check(current.status == "ready" && current.week == mix.week && current.tracks.map { it.id } == mix.tracks.map { it.id }) { "Le mix est en préparation." }
         cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
         check(weeklyMixSession.isCurrent(owner))
@@ -167,10 +171,10 @@ class LocalLibraryRepository(
         queue
     }
 
-    suspend fun weeklyProcedure() = withContext(Dispatchers.IO) {
+    suspend fun weeklyProcedure(exploration: Boolean = false) = withContext(Dispatchers.IO) {
         val owner = weeklyMixSession.captureScope()
         val lease = weeklyMixSession.validSession(scope = owner)
-        val response = apiService.weeklyProcedure(lease.bearer)
+        val response = if (exploration) apiService.explorationProcedure(lease.bearer) else apiService.weeklyProcedure(lease.bearer)
         check(weeklyMixSession.isCurrent(owner))
         response.data?.takeIf { response.error == null } ?: error("Préparation indisponible")
     }

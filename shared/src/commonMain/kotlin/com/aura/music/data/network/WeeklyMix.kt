@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 @Serializable
-data class WeeklySeed(val name: String, @SerialName("deezer_id") val deezerId: String? = null)
+data class WeeklySeed(val name: String, @SerialName("deezer_id") val deezerId: String? = null, val weight: Double? = null)
 
 @Serializable
 data class WeeklyProfile(
@@ -29,6 +29,10 @@ data class WeeklyMixData(
     val week: String = "",
     val message: String? = null,
     val tracks: List<WeeklyMixTrack> = emptyList(),
+    val kind: String? = null,
+    val coverage: List<ArtistCoverage> = emptyList(),
+    val quotas: Map<String, Int> = emptyMap(),
+    @SerialName("target_quotas") val targetQuotas: Map<String, Int> = emptyMap(),
 )
 
 @Serializable
@@ -42,7 +46,14 @@ data class WeeklyMixTrack(
     @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
     @SerialName("library_visible") val libraryVisible: Boolean? = false,
     val feedback: Int = 0,
+    val layer: String? = null,
+    val reason: String? = null,
 )
+
+@Serializable
+data class ArtistCoverage(val id: String, val name: String, val known: Int = 0, val total: Int = 0,
+    val complete: Boolean = false, val fresh: Boolean = false,
+    @SerialName("updated_at") val updatedAt: Double? = null)
 
 @Serializable
 data class WeeklyLibraryAddition(@SerialName("track_id") val trackId: String)
