@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| REL-0130 | android, backend, ops | Publier albums cloud et nouveaux écrans Android | completed | AND-ALBUM-CLOUD-001, AND-MIX-PAGE-001, AND-SEARCH-UNIFIED-001 | `docs/ops/release-0.13.0.md` | Backend et OTA 0.13.0/code21 publiés ; 646 Linux, assemblage/lint sans erreur, signature et SHA public contrôlés ; Room14 conservée, aucun SQL distant |
 | AND-MIX-PAGE-001 | android | Page de mix réutilisable, prête/en préparation, avec navigation vers la procédure existante | completed | AND-HOME-VISUAL-001 | `docs/android/screens/mix-detail.md`, `docs/android/navigation.md`, `docs/architecture/weekly-discovery.md`, `docs/ops/mix-detail-validation.md` | 401 tests + benchmark avant dernier ajustement ; 17 ciblés et assemblage final réussis pour avis compact/menu. Candidat signé/SHA vérifiés installé sur CPH2465 ; procédure et retour contrôlés, 0.12.2/code20 conservée |
 | AND-SEARCH-UNIFIED-001 | android | Réunir bibliothèque et catalogue sans onglets, avec suggestions sous le champ | completed | FIX-SEARCH-IME-001 | `docs/android/screens/search.md`, `docs/android/screens/search-layout.md`, `docs/ops/search-unified-validation.md` | 395 tests + benchmark et lint sans erreur ; 10 tests ciblés finaux + benchmark/assemblage réussis. Candidat signé/SHA vérifiés installé et contrôlé sur CPH2465, correction documentaire revue ship ; 0.12.2/code20 conservée |
 | FIX-SEARCH-IME-001 | android | Fermer le clavier et retirer le focus à la validation de recherche | completed | AND-STORAGE-001 | `docs/android/screens/search.md`, `docs/ops/search-unified-validation.md` | Trois cas clavier verts, validation tactile Gboard et fermeture native contrôlées ; intégré à la recherche unifiée et installé sur CPH2465. Page artiste conservée, page mix proposée séparément |
@@ -431,6 +432,20 @@ Resultat attendu :
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.13.0] - 2026-12-10 (versionCode: 21)
+
+**Nouveautés pour l’utilisateur :**
+
+- Téléchargement d’un album entier vers le cloud, avec suivi de progression.
+- Accueil remanié, pochettes et actions des titres récents améliorées.
+- Recherche unique réunissant bibliothèque et catalogue, avec suggestions sous le champ et fermeture du clavier à la validation.
+- Nouvelle page du mix, avis compacts et accès rapide aux artistes, albums et détails de préparation.
+- Paramètres épurés et gestion séparée du cloud et du téléphone, avec nettoyage protégé des copies locales.
+
+Backend et OTA publiés ; 646 tests Linux et assemblage/lint Android réussis.
+Signature et SHA public vérifiés, Room14 et seuil minimal 2 conservés, aucun SQL
+distant. Preuves : `docs/ops/release-0.13.0.md`.
 
 ### 🚀 [RELEASE v0.12.2] - 2026-12-08 (versionCode: 20)
 
@@ -1003,6 +1018,10 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-10T14:50:42+01:00 | release, docs | REL-0130 completed, [RELEASE v0.13.0] | `docs/ops/release-0.13.0.md` | Backend sain et OTA/code21 publiés ; 646 tests Linux, assemblage/lint 0 erreur/68 avertissements et SHA public 93baa8b9de324506a3baac4263d8cf9931d085c511b18ceb2e12f0cb8477551d contrôlés. Signature historique, Room14, configuration/volumes et autres conteneurs conservés ; aucun SQL distant, audio de test, installation native ou push Git.
+
+- 2026-12-10T14:44:35+01:00 | release, docs | REL-0130 in_progress | `docs/ops/release-0.13.0.md` | Publication backend/Android demandée depuis main d3aed0c1 ; préparation 0.13.0/code21, contrôles isolés et conservation des artefacts précédents, aucun SQL distant ni push Git.
 
 - 2026-12-10T13:59:15+01:00 | android, ui, docs | AND-MIX-PAGE-001 completed | `MixDetailScreen.kt`, `WeeklyMixSection.kt`, `DiscoveryFeedback.kt`, `HomeScreen.kt`, `AuraApp.kt`, `docs/android/screens/mix-detail.md`, `docs/ops/mix-detail-validation.md` | Page mix/weekly de type playlist, modèle de présentation réutilisable et états prêt/préparation réels ; mini-lecteur conservé et Voir la préparation vers le WeeklyProcedureScreen existant. Derniers choix utilisateur : un déclencheur d'avis compact ouvrant une bulle, pouce unique après sélection, menu artiste/album avec icônes Person/Album des autres titres. Navigation par identifiants du cache et garde de compte ; aucun rapprochement sur les noms. 401 tests + benchmark sur la page avec pouces, puis 17 ciblés + benchmark 1201/21/14 ms pour l'ajustement compact ; dernier assemblage réussi après icônes, sans nouvelle campagne générale comme demandé. Candidat final0.12.2/code20, 97 783 069 octets, certificat historique et SHA Gradle/livraison/téléphone 14b0696e393dd18c01aa5eeed7757b5f1a73c77a914274b99a8db563c2329e34 identiques ; installation USB autorisée. Parcours prêt/procédure/retour observé sur téléphone ; préparation synthétique Android/Robolectric, aucun renouvellement ni vote réel exécuté. Revue initiale sans défaut visuel matériel, corrections documentaires appliquées ; dernier ajustement limité aux vérifications ciblées à la demande utilisateur. Aucun backend, schéma, migration, configuration, push ou OTA modifié.
 
