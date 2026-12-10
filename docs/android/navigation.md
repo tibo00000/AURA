@@ -6,6 +6,7 @@
 - `Library`
 
 ## Destinations detail
+- `WeeklyMix` (`mix/weekly`) : page du mix, rattachée à Accueil ; mini-lecteur conservé. `Voir la préparation` ouvre l'écran détaillé existant, puis revient au mix.
 - `Player`
 - `PlaylistList`
 - `PlaylistDetail`

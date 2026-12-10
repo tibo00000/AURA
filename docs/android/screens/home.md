@@ -29,7 +29,7 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - trente titres inconnus du compte, préparés dans le cloud depuis les écoutes et favoris AURA
 - nouvel ensemble le lundi à partir de 06:00 Europe/Paris ; renouvellement manuel depuis la carte prête ou en échec
 - pendant la préparation, compteur et progression sont visibles ; titres et lecture inaccessibles avant trente titres distincts disponibles, mais détail complet de préparation accessible
-- titre et pochette ouvrent une feuille avec les titres ; lecture directe et mélange aux favoris depuis la carte ou la feuille
+- titre et pochette ouvrent la page de mix (`mix-detail.md`) ; lecture directe et mélange aux favoris depuis la carte ou cette page
 - aucune modification des favoris ni copie hors ligne automatique ; la préparation continue app fermée
 - une erreur de connexion reste locale à cette section, sans bloquer la bibliothèque
 - contrat et limites : `docs/architecture/weekly-discovery.md`

@@ -20,7 +20,7 @@ contenant les titres et sous-titres, afin de préserver les premières lettres.
 ## Mix hebdomadaire
 
 Carte graphite de 16 dp de rayon avec titre à gauche et mosaïque des pochettes
-distinctes du mix prêt à droite. Le titre/la carte ouvre la liste des trente
+distinctes du mix prêt à droite. Le titre/la carte ouvre la page de mix `mix/weekly`, avec la liste des trente
 titres ; le bouton circulaire orange lance le mix et l’action « Avec mes favoris »
 conserve la cadence deux favoris puis une découverte. Le menu « … » expose
 « Voir la préparation » et « Renouveler le mix ».

@@ -87,6 +87,7 @@ import com.aura.music.ui.screens.AlbumDetailViewModel
 import com.aura.music.ui.screens.ArtistDetailViewModel
 import com.aura.music.ui.screens.DownloadsScreen
 import com.aura.music.ui.screens.HomeScreen
+import com.aura.music.ui.screens.WeeklyMixSection
 import com.aura.music.ui.screens.FavoritesScreen
 import com.aura.music.ui.screens.HybridAlbumScreen
 import com.aura.music.ui.screens.HybridArtistScreen
@@ -375,7 +376,14 @@ fun AuraApp() {
                     onOpenFavorites = { navController.navigate(AuraRoute.Favorites) },
                     onPlayDiscovery = onPlayDiscovery,
                     onAddToQueue = addOnlineTrackToQueue,
+                    onOpenMix = { navController.navigate(AuraRoute.WeeklyMix) { launchSingleTop = true } },
                 )
+            }
+            composable(AuraRoute.WeeklyMix) {
+                WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, detailPage = true,
+                    onBack = { navController.popBackStack() },
+                    onOpenArtist = { navController.navigate(AuraRoute.artist(it)) { launchSingleTop = true } },
+                    onOpenAlbum = { navController.navigate(AuraRoute.album(it)) { launchSingleTop = true } })
             }
             composable(AuraRoute.Search) {
                 SearchScreen(
@@ -913,6 +921,7 @@ private fun MiniPlayerCard(
 
 object AuraRoute {
     const val Home = "home"
+    const val WeeklyMix = "mix/weekly"
     const val Search = "search"
     const val Library = "library"
     const val Playlists = "playlists"
@@ -1273,7 +1282,7 @@ private fun isRouteInTab(route: String?, tabRoute: String): Boolean {
     if (route == null) return false
     if (route == tabRoute) return true
     return when (tabRoute) {
-        AuraRoute.Home -> false
+        AuraRoute.Home -> route == AuraRoute.WeeklyMix
         AuraRoute.Search -> route == AuraRoute.Downloads
         AuraRoute.Library -> route == AuraRoute.Playlists ||
                 route == AuraRoute.Favorites ||

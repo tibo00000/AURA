@@ -1,6 +1,6 @@
 # Mix découverte hebdomadaire — tranche de test Android
 
-Tranche personnelle Android + backend : accueil, feuille du mix, préparation et
+Tranche personnelle Android + backend : accueil, page du mix, préparation et
 reprise serveur raccordés. Le client Desktop garde ses fonctions existantes ;
 l'interface de découverte Desktop est différée pour cet essai quotidien Android.
 La publication et les preuves de validation sont consignées dans BUILD.md.
@@ -111,7 +111,7 @@ La liste cloud transporte cet état ; Room 12 ajoute `tracks.library_visible`
 artistes, albums, compteurs et recherche de bibliothèque excluent les seules pistes
 masquées ; l'accès par ID, les ressources audio et les files restent disponibles.
 
-La feuille du mix propose « Ajouter à la bibliothèque ». La commande authentifiée
+La page du mix propose les pouces d'avis par titre : positif pour ajouter à la bibliothèque, négatif pour exclure des recommandations (réversible). Le lecteur conserve les mêmes actions. La commande authentifiée
 `POST /me/weekly-mix/library` avec `track_id` ne crée ni job ni copie audio : elle
 rend visible une référence proposée au compte, de manière idempotente. Android
 réconcilie ensuite la réponse serveur. Les favoris, playlists et copies locales
@@ -170,5 +170,12 @@ bornés aux budgets existants ; aucune URL audio, configuration, identité de co
 ou donnée d'authentification n'est exposée. Un renouvellement remplace la trace.
 Les anciens mix signalent explicitement l'absence de trace ; ils ne sont pas
 reconstitués par de nouveaux appels. L'écran « Préparation du mix » est accessible
-depuis l'accueil et la feuille du mix, même pendant la préparation, avec rechargement
+depuis l'accueil et la page du mix, même pendant la préparation, avec rechargement
 manuel. La consultation n'est pas une commande de renouvellement.
+
+La destination Android `mix/weekly` remplace la feuille. Elle conserve le mini-lecteur
+du shell, reste ouverte pendant un renouvellement et délègue « Voir la préparation »
+au même `WeeklyProcedureScreen`, sans procédure intégrée ou acquisition à l'ouverture.
+Le contenu utilise le modèle de présentation réutilisable décrit dans
+[`mix-detail.md`](../android/screens/mix-detail.md). Le contrôle des trente identifiants,
+la revalidation de la file et le mélange deux favoris/une découverte restent inchangés.

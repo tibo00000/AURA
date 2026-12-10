@@ -55,8 +55,9 @@ Android
 - `docs/android/player/states-and-events.md`: etats et evenements du player.
 - `docs/android/screens/home.md`: documentation de l'ecran Home.
 - `docs/android/screens/home-layout.md`: schema visuel canonique de Home.
+- `docs/android/screens/mix-detail.md`: page de mix prête/en préparation et renvoi vers la procédure existante.
 - `docs/android/screens/search.md`: recherche locale et online avec backend AURA pour la partie online.
-- `docs/android/screens/search-layout.md`: layout canonique de Search, suggestions, hero et onglets local/online.
+- `docs/android/screens/search-layout.md`: recherche sans onglets, suggestions sous le champ et résultats locaux/catalogue entrelacés.
 - `docs/android/screens/library.md`: bibliotheque utilisateur.
 - `docs/android/screens/library-layout.md`: layout canonique de Library, titres, artistes, albums et favoris.
 - `docs/android/screens/favorites-layout.md`: layout canonique de la vue Favoris.

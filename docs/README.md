@@ -98,6 +98,7 @@ Ce dossier contient la source de verite documentaire du projet AURA.
 85. `docs/ops/security-lot5-local-validation.md`
 86. `docs/ops/security-lot5-candidate.md`
 87. `docs/ops/security-lot5-window-decisions.md`
+88. `docs/android/screens/mix-detail.md`
 
 ## Rythme de mise a jour
 - Toute creation ou suppression d'un document impose une mise a jour de `llms.txt`.

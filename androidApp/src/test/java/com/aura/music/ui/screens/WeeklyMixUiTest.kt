@@ -88,8 +88,9 @@ class WeeklyMixUiTest {
         } }
         compose.mainClock.advanceTimeBy(500)
         compose.runOnIdle { assertEquals(0, additions); assertEquals(0, playback) }
-        compose.onAllNodesWithText("Ajouter à la bibliothèque").onFirst().performClick()
-        compose.onNodeWithText("Dans ta bibliothèque").assertExists()
+        compose.onNodeWithContentDescription("Donner un avis sur Découverte 1").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("J’aime, ajouter Découverte 1 à la bibliothèque").performClick()
+        compose.onNodeWithContentDescription("Modifier l’avis sur Découverte 1 : ajouté à la bibliothèque").assertExists()
         compose.runOnIdle { assertEquals(1, additions); assertEquals(0, playback) }
     }
 
@@ -139,8 +140,8 @@ class WeeklyMixUiTest {
         compose.runOnIdle { assertEquals(1, renewals); assertTrue(playback.isEmpty()) }
         compose.onNodeWithContentDescription("Ouvrir mon mix").performClick()
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Écouter le mix").performClick()
-        compose.onNodeWithText("Mélanger avec mes favoris").performClick()
+        compose.onNodeWithContentDescription("Écouter le mix").performClick()
+        compose.onNodeWithText("Avec mes favoris").performClick()
         capture("list")
         compose.runOnIdle { assertEquals(listOf(false, true), playback) }
     }

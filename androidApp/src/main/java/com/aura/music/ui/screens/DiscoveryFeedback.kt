@@ -50,13 +50,20 @@ internal fun rememberDiscoveryFeedback(repository: LocalLibraryRepository?, trac
 
 @Composable
 internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, onVote: (Int) -> Unit) {
+    DiscoveryThumb(positive, value, busy, null, onVote)
+}
+
+@Composable
+internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, trackTitle: String?, onVote: (Int) -> Unit) {
     val selected = value == if (positive) 1 else -1
     IconButton(onClick = { onVote(if (positive) 1 else if (selected) 0 else -1) },
         enabled = !busy && !(positive && selected)) {
         Icon(if (positive) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown,
             contentDescription = if (positive) {
-                if (selected) "Ajouté à la bibliothèque" else "J’aime, ajouter à la bibliothèque"
-            } else if (selected) "Autoriser à nouveau dans les recommandations" else "Ne plus recommander ce titre",
+                if (selected) trackTitle?.let { "$it ajouté à la bibliothèque" } ?: "Ajouté à la bibliothèque"
+                else trackTitle?.let { "J’aime, ajouter $it à la bibliothèque" } ?: "J’aime, ajouter à la bibliothèque"
+            } else if (selected) trackTitle?.let { "Autoriser à nouveau $it dans les recommandations" } ?: "Autoriser à nouveau dans les recommandations"
+            else trackTitle?.let { "Ne plus recommander $it" } ?: "Ne plus recommander ce titre",
             tint = if (selected) BlazeOrange else TextSecondary)
     }
 }
