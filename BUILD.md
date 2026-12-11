@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| REL-0140 | backend, android, ops | Publier Exploration artistes en backend et OTA | completed | ARTIST-MIX-001, REL-0130 | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend et OTA0.14.0/code22 publiés ;661 tests Linux, assemblage/signature/SHA public conformes ; santé200/privé401 et notes UTF-8 vérifiées ; Room14/seuil2 conservés, aucun SQL distant/installation/push |
 | ARTIST-MIX-001 | backend, android, shared | Ajouter Exploration artistes à côté du mix hebdomadaire avec catalogue conservé et avis contextuels | completed | WEEK-MIX-001, WEEK-MIX-LIB-001, AND-MIX-PAGE-001 | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/artist-exploration-validation.md` | 659 backend/2 ignorés Windows, 405 Android puis21 ciblés finaux,49 partagés et benchmark2023ms réussis ; lint0 erreur/68 avertissements, données publiques et rendu natif vérifiés ; activation non effectuée,0.13.0/code21/Room14 conservés |
 | REL-0130 | android, backend, ops | Publier albums cloud et nouveaux écrans Android | completed | AND-ALBUM-CLOUD-001, AND-MIX-PAGE-001, AND-SEARCH-UNIFIED-001 | `docs/ops/release-0.13.0.md` | Backend et OTA 0.13.0/code21 publiés ; 646 Linux, assemblage/lint sans erreur, signature et SHA public contrôlés ; Room14 conservée, aucun SQL distant |
 | AND-MIX-PAGE-001 | android | Page de mix réutilisable, prête/en préparation, avec navigation vers la procédure existante | completed | AND-HOME-VISUAL-001 | `docs/android/screens/mix-detail.md`, `docs/android/navigation.md`, `docs/architecture/weekly-discovery.md`, `docs/ops/mix-detail-validation.md` | 401 tests + benchmark avant dernier ajustement ; 17 ciblés et assemblage final réussis pour avis compact/menu. Candidat signé/SHA vérifiés installé sur CPH2465 ; procédure et retour contrôlés, 0.12.2/code20 conservée |
@@ -433,6 +434,19 @@ Resultat attendu :
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.14.0] - 2026-12-11 (versionCode: 22)
+
+**Nouveautés pour l’utilisateur :**
+
+- Nouveau mix Exploration artistes, disponible à côté de la découverte de la semaine.
+- Explore les albums et collaborations de tes artistes, avec la couverture de leur catalogue et les raisons de chaque choix.
+- Affine ce mix avec des avis réversibles sur les titres, leurs albums et leurs périodes.
+
+Backend activé à 12:42:51 puis OTA publiée à 12:46:04, heure de Paris ;661 tests
+Linux réussis. APK signé avec le certificat historique, SHA local/staging/public
+identiques et notes UTF-8 vérifiées. Room14 et seuil minimal2 conservés ; aucune
+migration distante ni installation native. Preuves : `docs/ops/artist-exploration-release.md`.
 
 ### 🚀 [RELEASE v0.13.0] - 2026-12-10 (versionCode: 21)
 
@@ -1019,6 +1033,8 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-11T12:48:15+01:00 | release, docs | REL-0140 completed, [RELEASE v0.14.0] | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend sain et OTA/code22 publiés après autorisation explicite ;661 tests Linux, assemblage, certificat historique, SHA local/distant/public d5ab727900352880d537af6d848e61558acba3222ee98ebaa2abb47bd6e698b3 et notes de version conformes. Configuration, volumes, autres conteneurs, Room14 et seuil2 conservés ; aucune migration, installation native ou publication Git.
 
 - 2026-12-10T15:42:00+01:00 | code, docs, api | ARTIST-MIX-001 completed | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home-layout.md`, `docs/android/screens/mix-detail.md`, `docs/ops/artist-exploration-validation.md` | Second mix indépendant validé : génération synthétique à trente avec échec/reprise, métadonnées publiques et crédits de production conservés ; 659 backend (2 ignorés Windows),405 Android puis21 ciblés finaux,49 partagés, benchmark et lint réussis. Six refus du harnais HTTP corrigés par configuration HTTPS synthétique, gardes inchangées ; aucun déploiement, SQL, APK, installation, version ou push.
 

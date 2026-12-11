@@ -74,3 +74,6 @@ publication OTA, installation native ou push n'est effectué par ce lot.
 Le `local.properties` du worktree de test contient le SDK et une origine HTTPS
 synthétique ; la configuration de production doit être reprise pour préparer un
 éventuel APK téléphone. Aucun APK n'est livré par cette vérification locale.
+
+L'activation a ensuite été publiée dans le lot REL-0140, backend et OTA0.14.0,
+avec les tests Linux et preuves décrits dans `artist-exploration-release.md`.
