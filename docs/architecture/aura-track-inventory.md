@@ -10,6 +10,13 @@ n'est créé par cet inventaire. Contrat et règle d'éligibilité audio :
 `docs/architecture/audio-backed-catalogue.md`. Les chiffres et limites ci-dessous
 décrivent le contrôle initial du12 décembre, avant cette évolution.
 
+Extension privée autorisée et active :1172 imports cloud avec ISRC associé,
+1050 visibles en bibliothèque et122 découvertes, indexés par propriétaire dans
+`user_audio_catalogue_assets`. Chaque audio est vérifié avant indexation et
+lecture. Les fichiers privés restent personnels et ne deviennent pas des Tracks
+globaux. Contrôles de migration/RLS/remplissage et lecture réelle documentés dans
+`docs/ops/imported-isrc-catalogue.md`. Les métadonnées Deezer seules restent exclues.
+
 ## État vérifié le12 décembre2026
 
 Lors de ce contrôle initial, AURA possédait des métadonnées et des fichiers réutilisables, mais pas un

@@ -33,7 +33,7 @@ Une simple lecture du catalogue ne lance aucune acquisition ou insertion SQL.
 
 ## Accès et recommandations
 
-Les tables et RPC restent serveur uniquement, RLS activée, droits directs retirés
+Les tables et RPC du catalogue commun restent serveur uniquement, RLS activée, droits directs retirés
 à PUBLIC/anon/authenticated. Les RPC sont SECURITY INVOKER, exécutables uniquement
 par service_role. `GET /me/catalogue/audio` exige une session et projette uniquement
 les titres possédant un asset SQL disponible dont l'audio actuel reste vérifiable.
@@ -66,10 +66,13 @@ Supabase lié au JWT vérifié, plus le filtre propriétaire et la vérification
 
 La lecture `GET /me/catalogue/audio/imports` fournit ce réservoir personnel audio
 identifié. Le classement contextuel reste distinct. Migration séparée
-`20261212231853_personal_audio_catalogue.sql`, autorisation nominative requise.
+`20261212231853_personal_audio_catalogue.sql`, appliquée après accord nominatif.
+Index initial1172 audios personnels rempli et backend activé ; les nouveaux
+changements sont entretenus automatiquement. Voir le reçu opérationnel dans
+`docs/ops/imported-isrc-catalogue.md`.
 
 ## Activation du catalogue commun
 
-Migration `20261212224125_audio_backed_catalogue.sql`, puis remplissage contrôlé
-des audios vérifiés existants et déploiement du backend. Application distante
-uniquement après autorisation nominative. Android0.14.0/code22 et Room14 conservés.
+Migration `20261212224125_audio_backed_catalogue.sql`, remplissage contrôlé
+des audios vérifiés existants et déploiement du backend effectués après
+autorisation nominative. Android0.14.0/code22 et Room14 conservés.

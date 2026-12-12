@@ -25,7 +25,30 @@ lectures privées. Suite finale Windows :679 réussis/2 réservés Linux ignoré
 Candidat final Linux :681 réussis,70 modules conformes à l'archive source.
 Remplissage initial autorisé effectué :1172 assets disponibles du seul compte,
 1050 bibliothèque/122 découvertes ; catalogue commun175 assets/172 Tracks conservé.
-RLS et droits réels contrôlés après migration. Activation backend préparée.
+RLS et droits réels contrôlés après migration : propriétaire1172 lignes,
+autre sujet0. Aucune ligne privée ajoutée au catalogue commun.
+
+## Activation vérifiée
+
+Backend autorisé activé le13 décembre2026 : image
+`80237735bced7e8718d1ccca6bdc655f815b9c94fd266ba5118c45aca9c8730a`,
+source `86a2ed619c65dea6dce67e911fa18473404abe0a`,70 modules conformes au commit.
+Archive source SHA-256
+`786043c7c72eabb49fc61ff35dd814a0e1751cea38c719cae7ef32dc2bcc1975`.
+Aucune acquisition active, arrêt gracieux, configuration/volumes/autres conteneurs
+conservés, santé200 et route `/me/catalogue/audio/imports` anonyme401.
+Descripteur OTA0.14.0/code22 identique, aucune installation.
+
+Lecture réelle du service après déploiement :1172 imports lisibles distincts,
+1050 bibliothèque/122 découvertes et172 titres communs identifiés ; pagination
+complète, aucune projection de chemin ou empreinte. Les tests de route couvrent
+le client SQL lié au JWT vérifié ; aucune session utilisateur n'a été extraite
+pour appeler le HTTP privé. Contrôle SQL de la réconciliation au démarrage :
+dernière vérification privée23:44:19UTC, commune23:44:00UTC le12 décembre.
+
+Reçus privés VPS sous `/root/aura-personal-audio-catalogue-20261213` ; conserver
+`compose.artist-exploration.json`, référencé par la configuration active. Les
+artefacts contenant la configuration secrète restent uniquement sur le VPS.
 
 Le worker traite les notifications durables d'upload, modification d'ISRC,
 copie native, ajout explicite et suppression. Reprise après panne SQL et
@@ -49,5 +72,6 @@ Aucune association, règle de rapprochement ou décision utilisateur modifiée.
 
 ## Actions requises
 
-Accord nominatif de migration, remplissage initial du seul compte autorisé,
-puis activation du backend testé. Aucun APK, changement de version ou Room.
+Aucune. Migration nominative autorisée/appliquée, remplissage initial et backend
+actifs. Aucun APK, changement de version, configuration ou Room nécessaire.
+Le classement contextuel reste une évolution distincte. Aucun push Git effectué.

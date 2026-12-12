@@ -16,6 +16,9 @@ RLS activée, SELECT authenticated limité à `(SELECT auth.uid())=user_id`, auc
 Lots atomiques bornés, reprise idempotente et refus des vérifications anciennes.
 L'indisponibilité constatée ne touche que les lignes du propriétaire concerné.
 Le catalogue partagé et les fichiers privés ne sont ni fusionnés ni supprimés.
+Remplissage initial contrôlé :1172 assets d'un propriétaire,1050 bibliothèque et
+122 découvertes. Test RLS réel : le propriétaire lit1172 lignes, un autre sujet0.
+Backend actif (source `86a2ed61`,70 modules), première réconciliation confirmée.
 
 ## Catalogue alimenté par les audios — SRV-AUDIO-CATALOGUE-001
 
@@ -39,7 +42,8 @@ projetées :175 assets,172 Tracks,101 artistes,45 albums,3 assets à rattacher.
 Remplissage de production contrôlé après l'accord utilisateur : mêmes compteurs,
 172 liens fournisseur et aucun Track sans asset disponible. RLS et droits serveur
 uniquement vérifiés. Worker et GET backend actifs, lecture réelle de172 titres
-contrôlée après déploiement (source `c0d53d06`,69 modules).
+contrôlée après première activation (source `c0d53d06`,69 modules) puis après
+l'extension privée (source `86a2ed61`,70 modules).
 Contrat, reprise et éligibilité audio : `docs/architecture/audio-backed-catalogue.md`.
 
 ## Alimentation effective du catalogue — contrôle du12 décembre2026
