@@ -26,8 +26,25 @@ aussi conservées, hors thread de l'event loop ; un résumé ne rafraîchit pas 
 date d'un ancien détail. Le cache conserve les champs publics utiles (y compris
 UPC, genres, BPM/gain et rôles bruts), sans modifier les tags/corrections personnels.
 Le volume contient `_catalogue_v1` (public) et `_artist_exploration` (privé).
-Le budget d'un passage est 150 requêtes catalogue, au plus 75 réserves par couche,
-45 détails/admissions et les deux acquisitions du service partagé.
+Le budget de collecte d'un passage reste150 requêtes Deezer, réparties sans emprunt entre
+phases : résolution20, discographies75 (25 pour chacun des trois artistes),
+détails10 (deux par graine), radios10 (deux par graine), similaires15 (trois par
+graine), collaborateurs20 (deux par collaborateur, dix au plus). Les hits du cache
+ne consomment pas de requête. Chaque artiste progresse indépendamment et le
+curseur de discographie est durable. Une collecte interrompue recharge sa couverture
+partielle, reste en préparation et reprend automatiquement au prochain passage.
+Les limites500 sorties/25000 pistes restent explicites : un catalogue borné n'est
+jamais annoncé exhaustif et ne provoque pas de boucle infinie.
+
+Les réserves restent bornées à75 par couche, réparties entre artistes et albums.
+Les détails/admissions sont bornés à45 par passage et225 par génération ; les
+références déjà examinées ne reviennent pas après reprise ou redémarrage. Tant
+qu'une collecte peut progresser, les couches remplies à leur cible ne prennent pas
+les places manquantes d'une autre couche. La redistribution n'intervient qu'après
+épuisement de cette collecte. Deux acquisitions simultanées restent le plafond.
+Les anciens échecs de cette semaine identifiés par une interruption de budget sont
+repris une seule fois après activation de la correction, sans supprimer les copies
+prêtes, les avis ni l'historique ; les mix prêts ne sont pas renouvelés.
 
 MusicBrainz complète les crédits par lookup ISRC (`artist-rels`) puis, pour les
 producteurs, les liens d'artiste (`url-rels`). Trois requêtes au plus par passage,

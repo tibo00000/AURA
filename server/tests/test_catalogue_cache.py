@@ -10,6 +10,40 @@ from app.services.catalogue_cache import CatalogueCache, RequestBudget, Catalogu
 from app.services.production_credits import ProductionCredits
 
 
+def test_phase_budgets_leave_reserved_requests_for_other_layers():
+    total = RequestBudget(150)
+    scans, radio = total.child(75), total.child(10)
+    first, second = scans.child(25), scans.child(25)
+    for _ in range(25):
+        first.take()
+    with pytest.raises(CatalogueBudget):
+        first.take()
+    assert total.remaining == 125
+    second.take()
+    radio.take()
+    assert total.remaining == 123 and radio.remaining == 9
+
+
+def test_large_discography_resumes_after_restart_without_replaying_completed_albums(tmp_path):
+    store = CatalogueCache(tmp_path)
+    calls = []
+    async def page(path, index, limit):
+        calls.append((path, index))
+        if path.endswith('/albums'):
+            return dict(data=[dict(id=i) for i in range(1,7)],total=6)
+        identifier = int(path.split('/')[2])
+        return dict(data=[dict(id=100+identifier,artist=dict(id=1))],total=1)
+    client = SimpleNamespace(catalogue_page=page)
+    with pytest.raises(CatalogueBudget):
+        asyncio.run(store.discography(client,'1',RequestBudget(3)))
+    assert store.read('scan','1')['data']['next_album'] == 2
+    assert len(store.read('scan','1')['data']['tracks']) == 2
+    result = asyncio.run(CatalogueCache(tmp_path).discography(client,'1',RequestBudget(4)))
+    assert result['complete'] and len(result['data']['tracks']) == 6
+    assert len(calls) == 7
+    assert len({path for path,index in calls}) == 7
+
+
 def test_pagination_resume_keeps_partial_explicit_and_never_follows_next_origin(tmp_path):
     store=CatalogueCache(tmp_path)
     calls=[]

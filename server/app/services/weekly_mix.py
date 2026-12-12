@@ -179,6 +179,18 @@ class WeeklyMix:
     def next_candidate(self, data):
         return data['candidates'].pop(0)
 
+    def recover_selection(self, data):
+        return False
+
+    def needs_candidates(self, data):
+        return data['status'] == 'pending'
+
+    def attempt_limit(self, data):
+        return 45
+
+    def selection_exhausted(self, data):
+        return not data['candidates'] or data['attempts'] >= 45
+
     def accept_candidate(self, data, candidate, full):
         return True
 
@@ -340,11 +352,13 @@ class WeeklyMix:
                     data.update(status='failed', message='Certains titres ne sont plus disponibles. Renouvelle le mix.')
                     await blocking(self.save, data)
                 return
+            if self.recover_selection(data):
+                await blocking(self.save, data)
             if data['status'] == 'failed' or data.get('next_attempt_at', 0) > datetime.now().timestamp():
                 return
             try:
                 excluded, titles = await blocking(self.exclusions, data)
-                if data['status'] == 'pending':
+                if self.needs_candidates(data):
                     data['candidates'] = await self.candidates(data, excluded, titles)
                     data['status'] = 'preparing'
                     await blocking(self.save, data)
@@ -377,8 +391,11 @@ class WeeklyMix:
                     kept = data['tracks']
                     pending = sum(not t.get('available') for t in kept)
                     selected.add(kept[-1].get('isrc'), title_key(kept[-1].get('title')))
-                while len(kept) < 30 and pending < 2 and data['candidates'] and data['attempts'] < 45:
+                limit = self.attempt_limit(data)
+                while len(kept) < 30 and pending < 2 and data['candidates'] and data['attempts'] < limit:
                     candidate = self.next_candidate(data)
+                    if candidate is None:
+                        break
                     data['attempts'] += 1
                     full = await self.detailed_candidate(candidate)
                     if str(full.get('id')) != candidate['deezer_id']:
@@ -428,7 +445,7 @@ class WeeklyMix:
                     data['status']='ready'
                     data['seen'] = list(dict.fromkeys(data['seen'] + [t['id'] for t in kept]))
                     data['seen_isrc'] = sorted({normalize_isrc(c) for c in data.get('seen_isrc', []) + [t.get('isrc') for t in kept]} - {None})
-                elif not pending and (not data['candidates'] or data['attempts'] >= 45):
+                elif not pending and self.selection_exhausted(data):
                     data.update(status='failed', message='Pas assez de nouveaux titres disponibles. Réessaie plus tard.')
                 await blocking(self.save, data)
             except asyncio.CancelledError:

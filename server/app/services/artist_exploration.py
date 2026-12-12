@@ -1,6 +1,6 @@
 """A second, artist-depth mix. The historical radio mix keeps its own policy/state."""
 import asyncio
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from datetime import date
 import hashlib
 import math
@@ -70,6 +70,34 @@ class ArtistExplorationMix(WeeklyMix):
     def feedback_metadata(self, data, identifier, metadata):
         return dict(data.get('contexts', {}).get(identifier) or {})
 
+    def recover_selection(self, data):
+        interrupted = any(e.get('phase') == 'catalogue' and any(
+            i.get('reason') == 'Budget de métadonnées atteint' for i in e.get('items', []))
+            for e in data.get('procedure', {}).get('events', []))
+        if (data.get('selection_policy', 0) < 2 and data['status'] == 'failed' and interrupted
+                and data.get('message') == 'Pas assez de nouveaux titres disponibles. Réessaie plus tard.'):
+            data.update(status='pending', attempts=0, candidates=[], next_attempt_at=0,
+                        selection_policy=2, message='Reprise automatique de la collecte du catalogue.')
+            return True
+        return False
+
+    def needs_candidates(self, data):
+        return super().needs_candidates(data) or data.get('collection_pending', False)
+
+    def attempt_limit(self, data):
+        return min(225, data['attempts'] + 45)
+
+    def selection_exhausted(self, data):
+        return data['attempts'] >= 225 or (not data.get('collection_pending') and not data['candidates'])
+
+    async def pages(self, data, path, budget):
+        try:
+            return await self.cache.pages(self.downloads.deezer_client, path, budget)
+        except CatalogueBudget:
+            data['collection_pending'] = True
+            entry = await blocking(self.cache.read, 'pages', path)
+            return (entry or {}).get('data', {}).get('items', [])
+
     async def detailed_candidate(self, candidate):
         return await self.cache.detail(self.downloads.deezer_client, candidate['deezer_id'])
 
@@ -90,8 +118,8 @@ class ArtistExplorationMix(WeeklyMix):
 
     async def coverage(self, seed, excluded, titles):
         snapshot = await blocking(self.cache.read, 'discography', seed['id'])
-        if snapshot is None:
-            snapshot = await blocking(self.cache.read, 'scan', seed['id'])
+        if not self.cache.fresh(snapshot):
+            snapshot = await blocking(self.cache.read, 'scan', seed['id']) or snapshot
         rows = (snapshot or {}).get('data', {}).get('tracks', [])
         known, total, seen = 0, 0, set()
         for track in rows:
@@ -114,7 +142,13 @@ class ArtistExplorationMix(WeeklyMix):
     async def candidates(self, data, excluded, titles):
         data['procedure'] = {'events': []}
         budget = RequestBudget(150)
-        seeds = await self.resolved_seeds(data, budget)
+        scans, details, radios, related, linked = (budget.child(n) for n in (75, 10, 10, 15, 20))
+        generation = [data['week'], data.get('requested_at')]
+        if data.get('collection_generation') != generation:
+            data.update(collection_generation=generation, selection_checked=[], selection_policy=2)
+        data['collection_pending'] = False
+        seeds = (data.get('generation_seeds') if data.get('seed_generation') == data.get('requested_at')
+                 else None) or await self.resolved_seeds(data, budget.child(20))
         if not seeds:
             raise ValueError('Aucune graine artiste fiable')
         trace(data, 'profile', 'Profil du mix Exploration artistes',
@@ -145,10 +179,10 @@ class ArtistExplorationMix(WeeklyMix):
             if seed['id'] not in data.get('warming_ids', []):
                 continue
             try:
-                await self.cache.discography(self.downloads.deezer_client, seed['id'], budget)
+                await self.cache.discography(self.downloads.deezer_client, seed['id'], scans.child(25))
             except CatalogueBudget:
+                data['collection_pending'] = True
                 trace(data, 'catalogue', 'Collecte du catalogue à poursuivre', [dict(title=seed['name'], reason='Budget de métadonnées atteint')])
-                break
             coverage[seed['id']] = await self.coverage(seed, excluded, titles)
         data['coverage'] = [coverage[s['id']][0] for s in selected]
         data['seed_ids'] = [s['id'] for s in selected]
@@ -156,13 +190,16 @@ class ArtistExplorationMix(WeeklyMix):
         trace(data, 'coverage', 'Couverture du catalogue recensé', [dict(id=r['id'], title=r['name'],
             reason=f"{r['known']} connus sur {r['total']} recensés · " + ('catalogue parcouru' if r['complete'] else 'collecte partielle')) for r in data['coverage']])
         pool, collaborators = {}, {}
+        checked = set(data.get('selection_checked', [])) | {t['id'] for t in data['tracks']}
+        if data.get('admission'):
+            checked.add(data['admission']['id'])
 
         def add(track, layer, anchor, reason):
             identifier = str(track.get('id') or '')
             if not identifier.isdigit():
                 return
             aura_id = build_aura_id('track', 'deezer', identifier)
-            if aura_id in excluded:
+            if aura_id in excluded or aura_id in checked:
                 return
             old = pool.get(identifier)
             if old and old['layer'] <= layer:
@@ -175,6 +212,7 @@ class ArtistExplorationMix(WeeklyMix):
         productions = ProductionCredits(self.cache)
         production_budget = RequestBudget(3)
         for seed in selected:
+            seed_details = details.child(2)
             rows = coverage[seed['id']][1]
             for index, track in enumerate(rows):
                 if seed['id'] not in credit_ids(track):
@@ -182,9 +220,9 @@ class ArtistExplorationMix(WeeklyMix):
                 identifier = str(track['id'])
                 entry = await blocking(self.cache.read, 'track', identifier)
                 full = (entry or {}).get('data') or track
-                if index < 6 and not self.cache.fresh(entry):
+                if index < 2 and not self.cache.fresh(entry):
                     try:
-                        full = await self.cache.detail(self.downloads.deezer_client, identifier, budget)
+                        full = await self.cache.detail(self.downloads.deezer_client, identifier, seed_details)
                     except CatalogueBudget:
                         pass
                 add(full, 'A', seed['id'], 'Dans la discographie de ' + seed['name'])
@@ -198,26 +236,18 @@ class ArtistExplorationMix(WeeklyMix):
                                 collaborators[credit['deezer_id']] = dict(name=credit['name'], anchor=seed['id'])
         # A radio can supply A only through its actual primary artist identity.
         for seed in selected:
-            try:
-                radio = await self.cache.pages(self.downloads.deezer_client, f"/artist/{seed['id']}/radio", budget)
-                related = await self.cache.pages(self.downloads.deezer_client, f"/artist/{seed['id']}/related", budget)
-            except CatalogueBudget:
-                break
+            radio = await self.pages(data, f"/artist/{seed['id']}/radio", radios.child(2))
             for track in radio[:30]:
                 own = seed['id'] in credit_ids(track)
                 add(track, 'A' if own else 'C', seed['id'], ('Dans l’univers de ' if own else 'Radio liée à ') + seed['name'])
-            for neighbor in related[:3]:
-                try:
-                    radio = await self.cache.pages(self.downloads.deezer_client, f"/artist/{neighbor['id']}/radio", budget)
-                except CatalogueBudget:
-                    break
+            seed_related = related.child(3)
+            neighbors = await self.pages(data, f"/artist/{seed['id']}/related", seed_related.child(1))
+            for neighbor in neighbors[:2]:
+                radio = await self.pages(data, f"/artist/{neighbor['id']}/radio", seed_related.child(1))
                 for track in radio[:20]:
                     add(track, 'C', str(neighbor['id']), 'Au-delà : similaire à ' + seed['name'])
         for identifier, collaborator in list(collaborators.items())[:10]:
-            try:
-                radio = await self.cache.pages(self.downloads.deezer_client, f'/artist/{identifier}/radio', budget)
-            except CatalogueBudget:
-                break
+            radio = await self.pages(data, f'/artist/{identifier}/radio', linked.child(2))
             for track in radio[:30]:
                 if identifier in credit_ids(track):
                     add(track, 'B', identifier, 'Collaborateur : ' + collaborator['name'])
@@ -234,7 +264,29 @@ class ArtistExplorationMix(WeeklyMix):
             album_bonus = 1.2 if album.get('record_type') == 'album' else 1
             weight = novelty * depth * album_bonus * contextual_weight(track_context(track), data.get('feedback', {}))
             return -math.log(max(rng.random(), 1e-10))/weight
-        result = sorted(pool.values(), key=priority)
+        ranked = sorted(pool.values(), key=priority)
+        # Preserve album and artist diversity before applying the 75-per-layer cap.
+        groups = defaultdict(lambda: defaultdict(deque))
+        for candidate in ranked:
+            groups[(candidate['layer'], candidate['primary_artist_id'])][candidate['provider_album_id']].append(candidate)
+        artists = defaultdict(list)
+        for (layer, artist), albums in groups.items():
+            rows = deque()
+            active = deque(albums.values())
+            while active:
+                album = active.popleft()
+                rows.append(album.popleft())
+                if album:
+                    active.append(album)
+            artists[layer].append(rows)
+        result = []
+        for layer in 'ABC':
+            active = deque(artists[layer])
+            while active:
+                rows = active.popleft()
+                result.append(rows.popleft())
+                if rows:
+                    active.append(rows)
         # Keep a reserve in every layer rather than cutting all layers together.
         counts = Counter()
         candidates, recording_seen = [], set()
@@ -250,6 +302,8 @@ class ArtistExplorationMix(WeeklyMix):
             candidate.pop('summary')
             candidates.append(candidate)
         trace(data, 'layers', 'Réserves par couche', [dict(title=layer, reason=str(counts[layer])) for layer in 'ABC'])
+        data['message'] = ('Collecte du catalogue en cours. Poursuite automatique prévue.'
+                           if data['collection_pending'] else None)
         return candidates
 
     def next_candidate(self, data):
@@ -257,13 +311,18 @@ class ArtistExplorationMix(WeeklyMix):
         targets = data.get('targets') or quota_targets(data['week'])
         artists = Counter(t.get('primary_artist_id') for t in data['tracks'])
         albums = Counter(t.get('provider_album_id') for t in data['tracks'])
+        data['candidates'] = [c for c in data['candidates'] if
+            artists[c.get('primary_artist_id')] < 4 and albums[c.get('provider_album_id')] < 2]
         layers = sorted('ABC', key=lambda layer: (counts[layer] >= targets[layer], counts[layer]/targets[layer], layer))
         for layer in layers:
+            if data.get('collection_pending') and counts[layer] >= targets[layer]:
+                continue
             for index, candidate in enumerate(data['candidates']):
                 if (candidate['layer'] == layer and artists[candidate.get('primary_artist_id')] < 4
                         and albums[candidate.get('provider_album_id')] < 2):
+                    data.setdefault('selection_checked', []).append(candidate['id'])
                     return data['candidates'].pop(index)
-        return super().next_candidate(data)
+        return None
 
     def accept_candidate(self, data, candidate, full):
         ids = credit_ids(full)

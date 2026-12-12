@@ -29,12 +29,18 @@ class CatalogueBudget(Exception):
 
 
 class RequestBudget:
-    def __init__(self, maximum=150):
+    def __init__(self, maximum=150, *, parent=None):
         self.remaining = maximum
+        self.parent = parent
+
+    def child(self, maximum):
+        return RequestBudget(maximum, parent=self)
 
     def take(self):
         if self.remaining <= 0:
             raise CatalogueBudget()
+        if self.parent is not None:
+            self.parent.take()
         self.remaining -= 1
 
 
@@ -155,22 +161,43 @@ class CatalogueCache:
             previous = await asyncio.to_thread(self.read, 'discography', artist_id)
             if self.fresh(previous):
                 return previous
+            scan = await asyncio.to_thread(self.read, 'scan', artist_id)
+            if (scan and scan['data'].get('limited') and
+                    self.clock() - scan['fetched_at'] < WEEK):
+                return scan
             albums = await self.pages(client, f'/artist/{artist_id}/albums', budget)
-            if len(albums) > 500:
-                raise CatalogueBudget()
-            tracks = {}
-            for album in albums:
+            limited = len(albums) > 500
+            albums = albums[:500]
+            progress = (scan or {}).get('data') or {}
+            same_albums = [a['id'] for a in progress.get('albums', [])] == [a['id'] for a in albums]
+            resume = same_albums and self.clock() - progress.get('started_at', 0) < WEEK
+            rows = progress.get('tracks', []) if resume else []
+            tracks = {f"{t['album']['id']}:{t['id']}": t for t in rows}
+            cursor = progress.get('next_album', 0) if resume else 0
+            started_at = progress.get('started_at', self.clock()) if resume else self.clock()
+            def checkpoint(index, *, bounded=False):
+                return self.write('scan', artist_id, dict(albums=albums, tracks=list(tracks.values()),
+                    next_album=index, started_at=started_at, limited=bounded), complete=False)
+            for index in range(cursor, len(albums)):
+                album = albums[index]
                 await asyncio.to_thread(self.remember, 'album', album)
-                rows = await self.pages(client, f"/album/{album['id']}/tracks", budget)
+                try:
+                    rows = await self.pages(client, f"/album/{album['id']}/tracks", budget)
+                except CatalogueBudget:
+                    await asyncio.to_thread(checkpoint, index)
+                    raise
                 for track in rows:
+                    if len(tracks) >= 25000:
+                        return await asyncio.to_thread(checkpoint, index, bounded=True)
                     await asyncio.to_thread(self.remember, 'track', track, album=album)
                     # Preserve every edition; recording deduplication belongs to selection.
                     key = f"{album['id']}:{track['id']}"
                     tracks[key] = {**track, 'album': {**album, **(track.get('album') or {})}}
-                await asyncio.to_thread(self.write, 'scan', artist_id,
-                    dict(albums=albums, tracks=list(tracks.values())), complete=False)
-                if len(tracks) > 25000:
-                    raise CatalogueBudget()
+                await asyncio.to_thread(checkpoint, index + 1)
+                if len(tracks) >= 25000:
+                    return await asyncio.to_thread(checkpoint, index + 1, bounded=True)
+            if limited:
+                return await asyncio.to_thread(checkpoint, len(albums), bounded=True)
             return await asyncio.to_thread(self.write, 'discography', artist_id,
                 dict(albums=albums, tracks=list(tracks.values())))
 

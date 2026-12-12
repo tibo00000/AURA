@@ -21,6 +21,7 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| FIX-ARTIST-BUDGET-001 | backend, docs | Reprendre les grandes collectes et réserver le budget des trois couches ; inventorier la base de titres AURA | completed | ARTIST-MIX-001, REL-0140 | `docs/architecture/artist-exploration.md`, `docs/architecture/aura-track-inventory.md`, `docs/ops/artist-exploration-resume.md` | 665 Windows/2 ignorés,3 ciblés finaux,667 Linux réussis ; reprise/grand catalogue/cibles/plafonds/source indisponible vérifiés ; inventaire SQL vide,175 entrées audio natives,2588 fiches publiques ; activation préparée |
 | REL-0140 | backend, android, ops | Publier Exploration artistes en backend et OTA | completed | ARTIST-MIX-001, REL-0130 | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend et OTA0.14.0/code22 publiés ;661 tests Linux, assemblage/signature/SHA public conformes ; santé200/privé401 et notes UTF-8 vérifiées ; Room14/seuil2 conservés, aucun SQL distant/installation/push |
 | ARTIST-MIX-001 | backend, android, shared | Ajouter Exploration artistes à côté du mix hebdomadaire avec catalogue conservé et avis contextuels | completed | WEEK-MIX-001, WEEK-MIX-LIB-001, AND-MIX-PAGE-001 | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/artist-exploration-validation.md` | 659 backend/2 ignorés Windows, 405 Android puis21 ciblés finaux,49 partagés et benchmark2023ms réussis ; lint0 erreur/68 avertissements, données publiques et rendu natif vérifiés ; activation non effectuée,0.13.0/code21/Room14 conservés |
 | REL-0130 | android, backend, ops | Publier albums cloud et nouveaux écrans Android | completed | AND-ALBUM-CLOUD-001, AND-MIX-PAGE-001, AND-SEARCH-UNIFIED-001 | `docs/ops/release-0.13.0.md` | Backend et OTA 0.13.0/code21 publiés ; 646 Linux, assemblage/lint sans erreur, signature et SHA public contrôlés ; Room14 conservée, aucun SQL distant |
@@ -1033,6 +1034,10 @@ Vérification finale concluante et contrôle de cohérence documentaire réalis�
 commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
 
 ## Journal des changements
+
+- 2026-12-12T23:32:12+01:00 | code, docs | FIX-ARTIST-BUDGET-001 completed | `docs/architecture/artist-exploration.md`, `docs/architecture/aura-track-inventory.md`, `docs/server/database-postgres.md`, `docs/ops/artist-exploration-resume.md` | Budgets réservés et reprise durable validés sur160 sorties/artiste avec échec acquisition, redémarrage et46 sources indisponibles ;665 Windows/2 ignorés puis3 ciblés finaux et667 Linux réussis. Inventaire de production lu sans données personnelles : quatre tables catalogue vides,175 paires audio natives et2588 fiches Deezer ; aucun moteur contextuel, SQL, APK ou push.
+
+- 2026-12-12T23:15:00+01:00 | decision, docs | FIX-ARTIST-BUDGET-001 in_progress | `docs/architecture/artist-exploration.md` | Corriger la reprise après budget et l'alimentation des couches depuis main178ea15e ; vérifier les catalogues et disponibilités audio existants sans créer de moteur contextuel ni migration.
 
 - 2026-12-11T12:48:15+01:00 | release, docs | REL-0140 completed, [RELEASE v0.14.0] | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend sain et OTA/code22 publiés après autorisation explicite ;661 tests Linux, assemblage, certificat historique, SHA local/distant/public d5ab727900352880d537af6d848e61558acba3222ee98ebaa2abb47bd6e698b3 et notes de version conformes. Configuration, volumes, autres conteneurs, Room14 et seuil2 conservés ; aucune migration, installation native ou publication Git.
 

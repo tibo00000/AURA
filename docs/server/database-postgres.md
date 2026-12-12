@@ -1,5 +1,17 @@
 # Postgres Schema
 
+## Alimentation effective du catalogue — contrôle du12 décembre2026
+
+`artists`, `albums`, `tracks` et `track_source_links` existent en production mais
+contiennent chacune0 ligne lors du contrôle en lecture seule. Les consultations
+actuelles de Deezer produisent des IDs AURA stables et conservent leurs données
+dans le cache durable `_catalogue_v1`, sans remplir systématiquement ces tables.
+Leur existence ne constitue donc pas un inventaire SQL des audios disponibles.
+La disponibilité audio commune provient des reçus `_global_cache/_native_v1` ;
+les bibliothèques et découvertes masquées sont personnelles. Détail et compteurs
+réels : `docs/architecture/aura-track-inventory.md`. Aucun schéma ni donnée SQL
+n'est modifié par ce contrôle.
+
 ## ISRC additif sur Track et les cibles de playlist
 
 La migration `20261202212729_track_isrc_and_playlist_metadata.sql` ajoute
