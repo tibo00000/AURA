@@ -66,8 +66,15 @@ Activer le backend testé avec arrêt gracieux et conservation de configuration,
 volumes et autres conteneurs. Vérifier santé, protection du nouveau GET et OTA
 inchangée. Aucun renouvellement de mix prêt ni nouvelle version Android.
 
+Backend activé le13 décembre2026, image3c72c40e714c,69 modules conformes ; santé200,
+nouveau GET privé401 sans session, configuration/volumes/autres conteneurs et OTA22
+conservés. Lecture réelle du service après activation :172 titres physiques distincts,
+pagination et projection sans chemin/empreinte. Une nouvelle vérification SQL à
+23:10:57UTC confirme l'exécution de la réconciliation au démarrage.
+
 ## Actions requises
 
-Migration autorisée/appliquée et remplissage initial vérifié ; activation backend préparée.
+Catalogue commun migré, rempli et backend activé. Aucune action externe pour cette tranche.
+L'extension aux imports cloud identifiés est traitée séparément avec scoping propriétaire.
 Aucune installation téléphone ni nouvelle configuration. Le moteur de classement
 contextuel et son interface restent une évolution distincte.

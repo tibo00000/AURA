@@ -32,6 +32,8 @@ def promote(owner, identifier):
         if data.get('library_added_explicitly') is not True or data.get('library_visible') is False:
             data.update(library_visible=True, library_added_explicitly=True)
             os.replace(stage_json(path, data), path)
+            from app.services.personal_audio_catalogue import notify_personal
+            notify_personal(path.parent.parent,owner,data['track_id'])
         return data
 
 

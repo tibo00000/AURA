@@ -1,5 +1,22 @@
 # Postgres Schema
 
+## Imports cloud avec ISRC — SRV-IMPORTED-CATALOGUE-001
+
+Migration `20261212231853_personal_audio_catalogue.sql`, validée sur
+PostgreSQL17.12 isolé puis appliquée après accord nominatif « Oui, appliquer,
+remplir et activer » (historique distant20261212234040 / `personal_audio_catalogue`).
+`user_audio_catalogue_assets` indexe les paires personnelles réellement lisibles :
+PK `(user_id,track_id)`, FK propriétaire vers `auth.users`, ISRC obligatoire,
+SHA-256, taille positive, disponibilité, date de vérification et métadonnées
+personnelles limitées. Les IDs locaux restent personnels, sans FK vers `tracks`.
+
+RLS activée, SELECT authenticated limité à `(SELECT auth.uid())=user_id`, aucune
+écriture client/anon ; serveur service_role uniquement pour la RPC
+`aura_sync_personal_audio_catalogue(uuid,jsonb,text[],timestamptz)` SECURITY INVOKER.
+Lots atomiques bornés, reprise idempotente et refus des vérifications anciennes.
+L'indisponibilité constatée ne touche que les lignes du propriétaire concerné.
+Le catalogue partagé et les fichiers privés ne sont ni fusionnés ni supprimés.
+
 ## Catalogue alimenté par les audios — SRV-AUDIO-CATALOGUE-001
 
 Migration appliquée après accord nominatif : `20261212224125_audio_backed_catalogue.sql`
@@ -21,7 +38,8 @@ Le remplissage initial a été validé dans PostgreSQL isolé avec les données 
 projetées :175 assets,172 Tracks,101 artistes,45 albums,3 assets à rattacher.
 Remplissage de production contrôlé après l'accord utilisateur : mêmes compteurs,
 172 liens fournisseur et aucun Track sans asset disponible. RLS et droits serveur
-uniquement vérifiés. Activation du worker et du GET backend préparée.
+uniquement vérifiés. Worker et GET backend actifs, lecture réelle de172 titres
+contrôlée après déploiement (source `c0d53d06`,69 modules).
 Contrat, reprise et éligibilité audio : `docs/architecture/audio-backed-catalogue.md`.
 
 ## Alimentation effective du catalogue — contrôle du12 décembre2026

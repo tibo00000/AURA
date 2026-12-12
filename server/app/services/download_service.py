@@ -250,6 +250,8 @@ def _link_cached_track_to_user(
             if not existing:
                 user_meta['uploaded_at'] = now
             if keep_audio and user_meta == existing:
+                from app.services.personal_audio_catalogue import notify_personal
+                notify_personal(_get_sync_base(),user_id,track_id)
                 return True
             user_meta['updated_at'] = now
             if keep_audio:
@@ -258,6 +260,8 @@ def _link_cached_track_to_user(
                     os.replace(staged_json, target_json)
                 finally:
                     staged_json.unlink(missing_ok=True)
+                from app.services.personal_audio_catalogue import notify_personal
+                notify_personal(_get_sync_base(),user_id,track_id)
                 return True
             fd, temporary = tempfile.mkstemp(dir=user_dir, prefix='_link_')
             os.close(fd)
@@ -276,6 +280,8 @@ def _link_cached_track_to_user(
                     staged_json.unlink(missing_ok=True)
             finally:
                 temp.unlink(missing_ok=True)
+        from app.services.personal_audio_catalogue import notify_personal
+        notify_personal(_get_sync_base(),user_id,track_id)
         return True
     except (OSError, ValueError, TypeError):
         logger.warning('Personal cache link unavailable')

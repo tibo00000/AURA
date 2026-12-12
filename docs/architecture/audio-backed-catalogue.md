@@ -47,7 +47,28 @@ locaux Android restent accessibles au seul client concerné. Le classement conte
 et son interface restent une évolution distincte ; le présent lot fournit la base
 SQL remplie et la règle d'éligibilité audio, sans remplacer les mix existants.
 
-## Activation
+## Extension des imports cloud identifiés
+
+Les imports cloud portant un ISRC valide sont indexés dans
+`user_audio_catalogue_assets`, séparément du catalogue partagé. Clé par propriétaire
+et identifiant personnel, RLS `auth.uid() = user_id`, écriture serveur uniquement.
+Les IDs locaux/privés ne deviennent pas des IDs musicaux globaux. Le fichier privé
+doit être régulier, non vide et vérifié par SHA-256 ; une association ISRC ne suffit
+pas si l'audio cloud n'est plus présent. Bibliothèque et découvertes masquées sont
+conservées comme contextes personnels distincts.
+
+Un index initial est limité au compte autorisé, identifié par sa playlist visible.
+Les notifications d'upload, de métadonnées/ISRC, de copie native et de suppression
+entretiennent ensuite l'index. Le worker réconcilie les propriétaires déjà indexés
+ou ayant une notification ; il n'énumère pas les bibliothèques d'autres comptes
+pour répondre à une vérification téléphone. Une lecture privée utilise le client
+Supabase lié au JWT vérifié, plus le filtre propriétaire et la vérification du fichier.
+
+La lecture `GET /me/catalogue/audio/imports` fournit ce réservoir personnel audio
+identifié. Le classement contextuel reste distinct. Migration séparée
+`20261212231853_personal_audio_catalogue.sql`, autorisation nominative requise.
+
+## Activation du catalogue commun
 
 Migration `20261212224125_audio_backed_catalogue.sql`, puis remplissage contrôlé
 des audios vérifiés existants et déploiement du backend. Application distante

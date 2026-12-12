@@ -1,5 +1,21 @@
 # API Contract
 
+## Catalogue des imports cloud identifiés
+
+`GET /me/catalogue/audio/imports` exige le JWT vérifié. Lecture SQL par client
+Supabase lié à ce JWT, RLS propriétaire et filtre `user_id` explicite. Paramètres
+`cursor` facultatif (identifiant personnel,1000 caractères maximum) et `limit`
+(1..100,50 par défaut). Enveloppe `{data:{items,next_cursor}}`.
+Chaque item expose `id`, `isrc`, `source=personal_cloud`, `title`, `artist_name`,
+`album_title`, `artist_id`, `album_id`, `duration_ms`, `library_visible`.
+Un résultat exige un ISRC stocké valide, un asset SQL disponible et le fichier
+privé actuel non vide dont l'empreinte/ISRC correspondent encore à l'index.
+Un fichier modifié ou absent est exclu immédiatement, avant la réconciliation.
+Les chemins, empreintes et données d'autres propriétaires ne sont jamais projetés.
+401 sans session,503 si le catalogue n'est pas accessible ; aucune acquisition
+ni modification de bibliothèque déclenchée par la lecture. Le GET commun
+`/me/catalogue/audio` conserve son contrat et son réservoir audio natif.
+
 ## Recherche de contrôle par ISRC — publiée en 0.12.0
 
 `POST /me/metadata/resolve` accepte `lookup_isrc: false` par défaut. À `true`,

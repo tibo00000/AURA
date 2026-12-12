@@ -55,6 +55,15 @@ def test_explicit_download_reuses_hidden_cache_and_promotes_only_requesting_acco
     assert json.loads(sync_files._paths('other',TRACK)[1].read_text())['library_visible'] is False
 
 
+def test_promotion_notifies_actual_personal_key_when_requested_through_alias(tmp_path,monkeypatch):
+    from app.services import personal_audio_catalogue
+    _,path=seed(tmp_path)
+    events=[]
+    monkeypatch.setattr(personal_audio_catalogue,'notify_personal',lambda base,owner,identifier:events.append((base,owner,identifier)))
+    promote('owner','trk_deezer_10')
+    assert events==[(path.parent.parent,'owner',TRACK)]
+
+
 def test_changing_audio_version_is_not_an_implicit_library_addition(tmp_path):
     _,path=seed(tmp_path)
     replacement=tmp_path/'replacement.mp3';replacement.write_bytes(b'ID3-SYNTHETIC-OTHER-VERSION')

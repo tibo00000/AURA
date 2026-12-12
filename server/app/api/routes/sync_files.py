@@ -164,6 +164,8 @@ async def upload_sync_file(
         if staged_metadata:
             staged_metadata.unlink(missing_ok=True)
     # Uploads remain personal, even when a client supplies a catalogue-shaped ID.
+    from app.services.personal_audio_catalogue import notify_personal
+    await blocking(notify_personal,_base_dir(),current_user.id,track_id)
 
     return ResponseEnvelope(data=project_isrc(metadata))
 
@@ -269,6 +271,8 @@ async def update_sync_file_metadata(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     existing = await blocking(apply_metadata_update, current_user.id, track_id, payload)
+    from app.services.personal_audio_catalogue import notify_personal
+    await blocking(notify_personal,_base_dir(),current_user.id,track_id)
     from app.domain.isrc import merge_isrc
     result = project_isrc(existing)
     if merge_isrc(target_isrc(existing), target_isrc(payload)).conflict:
@@ -403,5 +407,7 @@ async def delete_sync_file(
                             logger.warning("Failed to delete %s: %s", path, exc)
         return deleted
     deleted = await blocking(remove_owned)
+    from app.services.personal_audio_catalogue import notify_personal
+    for alias in aliases:await blocking(notify_personal,_base_dir(),current_user.id,alias)
 
     return ResponseEnvelope(data={"track_id": track_id, "deleted": deleted})

@@ -6,9 +6,22 @@ from app.api.routes.downloads import download_service
 from app.schemas.responses import ResponseEnvelope
 from app.services.audio_catalogue import AudioCatalogue
 from app.services.download_lifecycle import blocking
+from app.services.personal_audio_catalogue import PersonalAudioCatalogue
+from app.db.supabase import get_user_supabase_client
 
 router = APIRouter(prefix='/me/catalogue/audio', tags=['audio-catalogue'])
 service = AudioCatalogue(get_settings().sync_files_dir, download_service.supabase)
+personal_service = PersonalAudioCatalogue(get_settings().sync_files_dir, download_service.supabase)
+
+
+@router.get('/imports')
+async def available_imports(user: AuthenticatedUser = Depends(get_current_user),
+    cursor: str | None = Query(None,max_length=1000),limit: int = Query(50,ge=1,le=100)):
+    try:
+        db=get_user_supabase_client(user.token)
+        return ResponseEnvelope(data=await blocking(personal_service.available,user.id,db,cursor,limit))
+    except Exception:
+        raise HTTPException(503,'Catalogue personnel temporairement indisponible.') from None
 
 
 @router.get('')
