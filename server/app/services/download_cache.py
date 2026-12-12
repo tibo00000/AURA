@@ -107,6 +107,8 @@ def _publish(root, target, receipt, track_id, source, metadata, temporary, guard
                     sha256=digest, metadata=metadata)
         temporary.append(stage_json(receipt, data))
         replace_pair(temporary[0], target, temporary[1], receipt, guard.root)
+        from app.services.audio_catalogue import notify_publication
+        notify_publication(root.parent.parent, track_id)
         return target
     finally:
         for path in temporary:

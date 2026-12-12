@@ -1,5 +1,29 @@
 # Postgres Schema
 
+## Catalogue alimenté par les audios — SRV-AUDIO-CATALOGUE-001
+
+Migration appliquée après accord nominatif : `20261212224125_audio_backed_catalogue.sql`
+(historique distant20261212230553 / `audio_backed_catalogue`).
+`tracks.catalogue_metadata` reçoit les libellés et la pochette projetés depuis
+les acquisitions. `tracks.artist_id`, `tracks.album_id` et `albums.artist_id`
+acceptent l'inconnu sans générer d'identité à partir d'un libellé.
+
+`audio_catalogue_assets` recense les reçus natifs vérifiés : `storage_key` PK,
+`track_id` FK nullable, `storage_track_id`, `audio_sha256`, `size_bytes`,
+`available`, `verified_at` et `metadata` pour les libellés des audios à rattacher.
+Un index partiel couvre les Tracks disponibles. Table RLS, sans droit client.
+RPC serveur `aura_sync_audio_catalogue(jsonb,text[],timestamptz)`, SECURITY INVOKER,
+100 lignes au plus par lot, insertions atomiques des identités/liens/assets et
+invalidations bornées à un inventaire complet. Une vérification plus ancienne
+ne remplace pas un asset plus récent. Aucun fichier ni Track n'est supprimé.
+
+Le remplissage initial a été validé dans PostgreSQL isolé avec les données communes
+projetées :175 assets,172 Tracks,101 artistes,45 albums,3 assets à rattacher.
+Remplissage de production contrôlé après l'accord utilisateur : mêmes compteurs,
+172 liens fournisseur et aucun Track sans asset disponible. RLS et droits serveur
+uniquement vérifiés. Activation du worker et du GET backend préparée.
+Contrat, reprise et éligibilité audio : `docs/architecture/audio-backed-catalogue.md`.
+
 ## Alimentation effective du catalogue — contrôle du12 décembre2026
 
 `artists`, `albums`, `tracks` et `track_source_links` existent en production mais

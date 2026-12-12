@@ -1020,7 +1020,25 @@ Un code déjà connu reste renvoyé sans requête ni garantie de détail complet
 Les requêtes et clients hérités gardent leur fonctionnement.
 Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.
 
-## Second mix : Exploration artistes
+## Catalogue SQL des audios disponibles
+
+`GET /me/catalogue/audio` exige une session. Paramètres : `limit`1..100 (défaut50),
+`cursor` facultatif, opaque,512 caractères au plus. Réponse enveloppée :
+`items` et `next_cursor`. Chaque titre expose `id`, `title`, `artist_name`,
+`album_title`, `artist_id`, `album_id`, `duration_ms`, `artists`, `isrc`, `cover_uri`.
+Un champ inconnu reste nul. Seuls les Tracks reliés à un asset SQL disponible
+et encore vérifiable dans le cache audio natif sont retournés. Une ligne SQL
+stale ou une fiche Deezer sans audio ne constitue pas un candidat.
+
+Catalogue commun uniquement ; les fichiers privés restent dans `/me/sync/files`
+du compte. Le GET ne crée ni fichier ni acquisition ni appartenance à la bibliothèque.
+Pas de chemin, empreinte, reçu ou source audio dans la réponse.401 sans session,
+422 pour paramètres invalides,503 si le catalogue SQL est indisponible.
+Les anciens audios à identifiant local sont recensés dans le registre serveur
+avec `track_id=NULL` et ne sont pas exposés globalement sans rattachement fiable.
+Contrat : `docs/architecture/audio-backed-catalogue.md`.
+
+## Second mix : Exploration artistes — routes et réponses
 
 Contrat : `docs/architecture/artist-exploration.md`. Les routes authentifiées
 `GET/POST /me/artist-exploration`, `POST /me/artist-exploration/refresh`,

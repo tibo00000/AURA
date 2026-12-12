@@ -1,8 +1,18 @@
 # Inventaire des titres AURA et propositions selon le contexte
 
+## Catalogue SQL audio rempli —13 décembre2026
+
+Le catalogue central est maintenant alimenté depuis les audios natifs vérifiés :
+175 assets disponibles,172 Tracks identifiés,101 artistes,45 albums et172 liens
+fournisseur. Trois anciens identifiants locaux sont conservés comme assets à
+rattacher, sans promotion en identité globale. Aucun Track sans asset disponible
+n'est créé par cet inventaire. Contrat et règle d'éligibilité audio :
+`docs/architecture/audio-backed-catalogue.md`. Les chiffres et limites ci-dessous
+décrivent le contrôle initial du12 décembre, avant cette évolution.
+
 ## État vérifié le12 décembre2026
 
-AURA possède déjà des métadonnées et des fichiers réutilisables, mais pas un
+Lors de ce contrôle initial, AURA possédait des métadonnées et des fichiers réutilisables, mais pas un
 catalogue global SQL alimenté et interrogeable comme source de recommandations.
 Le catalogue des fournisseurs et la disponibilité d'un audio restent deux faits
 distincts. Les compteurs ci-dessous sont un instantané de production, pas des
@@ -74,12 +84,12 @@ ou périodes appréciés, les avis réversibles, la récence et les mesures d'é
 v1 du seul compte. BPM, genres et autres champs ne sont utilisables que lorsqu'ils
 sont effectivement présents ; aucune mesure acoustique ne doit être inventée.
 
-## Tranche suivante proposée, non implémentée par ce lot
+## Moteur contextuel restant à construire
 
-Construire un index de disponibilité dérivé du cache natif, reconstruisible et
-mis à jour lors de sa publication/remplacement. Le séparer des associations
-personnelles et du contexte courant. Le schéma SQL existant n'assure pas à lui
-seul cette disponibilité ni l'appartenance d'un compte à sa bibliothèque.
+L'index SQL de disponibilité dérivé du cache natif est fourni par
+SRV-AUDIO-CATALOGUE-001. Il reste séparé des associations personnelles et du
+contexte courant ; sa lecture audio authentifiée ne constitue pas encore un
+moteur de classement contextuel.
 
 Ajouter ensuite une lecture privée de recommandations contextualisées, avec
 propriétaire issu du JWT, contexte validé côté serveur, pagination et motif de
@@ -89,9 +99,8 @@ Vérifier la disponibilité au démarrage effectif de la lecture avec les chemin
 existants, sans modifier la bibliothèque lors d'une simple suggestion.
 
 Cette tranche demande des décisions produit sur la place de ces suggestions et
-sur la proportion bibliothèque/découvertes/cache commun. Aucun endpoint, table,
-index distant ou nouveau moteur contextuel n'est créé ici. Une éventuelle migration
-distante devra être nommée, autorisée et vérifiée selon les règles du projet.
+sur la proportion bibliothèque/découvertes/cache commun. Le catalogue audio et
+son GET sont livrés séparément ; le classement contextuel reste à implémenter.
 
 ## Périmètre du contrôle
 
