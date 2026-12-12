@@ -75,10 +75,26 @@ la sauvegarde de configuration qui peut contenir des secrets.
 Validation Linux :667 tests réussis, aucun ignoré, Python3.12 ;3 tests Windows
 ciblés finaux réussis. Image candidate vérifiée :
 `sha256:c4b98d8b6a003f5c32a4c8f0b725bf4c82ad22887c5aa13008dd4d70234d445b`.
-Activation à confirmer par le reçu de ce lot.
+Activée le2026-12-12T23:33:57+01:00 sur `aura-api`, source du correctif
+`a58d24bcd9d03ea4299a2372b0cac5906cd94a1d`. Empreintes des67 modules actifs
+identiques au candidat. Aucun téléchargement queued/running avant l'arrêt,
+arrêt gracieux confirmé ; configuration, montages et autres conteneurs comparés
+et conservés. Santé publique200, cinq routes privées/procédures401 sans session.
+Descripteur OTA et empreinte d'APK publics inchangés : Android0.14.0/code22,
+SHA-256 `d5ab727900352880d537af6d848e61558acba3222ee98ebaa2abb47bd6e698b3`.
+Les mix déjà prêts n'ont pas été renouvelés pour ce contrôle : l'essai de nouvelle
+génération sous ce correctif est celui du banc isolé, pas une nouvelle écoute
+physique après déploiement. Les prochains passages/reprises/renouvellements
+utilisent le correctif ; les quotas restent des cibles souples si les sources
+valides manquent après épuisement de la collecte.
+
+Reçus locaux `candidate.json`, `deployment.json`, `source-commit.json` dans
+`scratch/artist-exploration-resume-deploy/`. Conserver le staging VPS :
+`compose.artist-exploration.json` est un override actif. La sauvegarde
+`previous-compose.json` reste exclusivement sur le VPS et ne doit pas être publiée.
 
 ## Actions requises
 
-Redéploiement backend en préparation ; aucune migration, configuration ou mise
-à jour Android n'est nécessaire. Le moteur de recommandations contextuelles
+Backend déployé. Aucune action externe requise : aucune migration, configuration
+ou mise à jour Android. Le moteur de recommandations contextuelles
 reste une évolution ultérieure ; ce lot en documente les données disponibles.
