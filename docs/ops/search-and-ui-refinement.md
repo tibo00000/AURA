@@ -23,6 +23,10 @@ code était de4dp, avec un fond peu distinct et une progression nulle affichée0
 
 ## Changements
 
+Les essais physiques ont aussi montré une correction clavier « angele » →
+« unable » à la validation. Le champ désactive maintenant l'autocorrection du
+clavier pour préserver les noms musicaux ; les suggestions de la bibliothèque restent.
+
 - Recherche : état immuable capturé pour la liste différée et suppression des
   assertions nullables dans le branchement des résultats ; clés stables des blocs.
 - Classement d'affichage : titre/nom exact, préfixe, présence du libellé et couverture

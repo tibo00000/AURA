@@ -651,6 +651,7 @@ internal fun SearchBarInput(
         ),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Text,
+            autoCorrectEnabled = false,
             imeAction = ImeAction.Search
         ),
         keyboardActions = KeyboardActions(

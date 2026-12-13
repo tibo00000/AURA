@@ -4,6 +4,7 @@
 Une recherche globale présente dans un même défilement les résultats de la bibliothèque et du catalogue AURA. Aucun onglet de source ni filtre par type. Le backend reste l'unique accès Android aux fournisseurs ; les contrats d'acquisition et de métadonnées sont conservés.
 
 ## Avant et pendant la saisie
+- Autocorrection du clavier désactivée pour conserver les noms d'artistes et titres saisis ; les suggestions musicales de la page restent disponibles.
 - Champ compact, raccourci de suivi des téléchargements et recherches récentes en lignes simples lorsque le champ est vide.
 - À partir de trois caractères : cinq suggestions locales au maximum, directement sous le champ, jamais dans une bande au-dessus du clavier. Aucun appel fournisseur pendant la frappe.
 - Après une recherche complète, modifier la requête réaffiche ces suggestions et masque les résultats de l'ancienne requête.
