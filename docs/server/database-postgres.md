@@ -441,3 +441,15 @@ validée, RLS tracks/playlist_items conservée, refresh inaccessible à anon et
 autorisé à authenticated. Normalisation et conservation en conflit vérifiées
 sans écriture de données utilisateur ; le canal REST backend voit la colonne.
 Aucun enrichissement global SQL, aucune fusion, suppression ou migration L5.
+
+## Horodatage des acquisitions cloud
+
+Migration locale préparée `20261213132426_cloud_acquisition_recency.sql` :
+`user_audio_catalogue_assets.cloud_acquired_at` nullable et index partiel
+`(user_id, cloud_acquired_at DESC, track_id)` sur les audios disponibles et datés.
+ISRC devient nullable pour indexer aussi l’audio acquis non identifié ; le CHECK
+ISRC et la route `/imports` identifiée sont conservés. La RPC de synchronisation
+transmet la date prouvée du sidecar personnel et conserve son contrôle de fraîcheur
+et l’atomicité par lot. Aucune date de migration ne remplit les anciens fichiers.
+RLS propriétaire, interdiction d’écriture client, SECURITY INVOKER et exécution
+service_role restent identiques. Accord nominatif reçu « Oui, appliquer et activer pour le test » ; migration appliquée à AURA production sous `20261213135319/cloud_acquisition_recency`. Colonne, nullabilité, index, RLS et privilèges contrôlés conformes.

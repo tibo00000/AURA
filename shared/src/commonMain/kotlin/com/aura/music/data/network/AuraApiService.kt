@@ -7,6 +7,7 @@ import io.ktor.client.statement.HttpResponse
  * Defines all public catalog, download, resolve, and sync endpoints.
  */
 interface AuraApiService {
+    suspend fun recentCloudAudio(token: String): AuraResponse<RecentCloudAudio> = error("Cloud recency unsupported")
     suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
     suspend fun registerExplorationMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
     suspend fun explorationProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Artist exploration unsupported")

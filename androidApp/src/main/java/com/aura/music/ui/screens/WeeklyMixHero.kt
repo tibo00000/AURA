@@ -35,6 +35,7 @@ internal fun WeeklyMixHero(
     onOpen: () -> Unit, onRenew: () -> Unit, onRetry: () -> Unit,
     onPlay: (Boolean) -> Unit, onProcedure: () -> Unit,
     title: String? = null,
+    playEnabled: Boolean = true, availability: String? = null,
 ) {
     val ready = connected && mixReady(data)
     val failed = data?.status == "failed"
@@ -55,8 +56,8 @@ internal fun WeeklyMixHero(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)
-                    .clickable(enabled = ready && !busy, onClickLabel = openLabel, onClick = onOpen)
-                    .semantics { if (ready) contentDescription = openLabel },
+                    .clickable(enabled = connected && data != null && !busy, onClickLabel = openLabel, onClick = onOpen)
+                    .semantics { if (connected && data != null) contentDescription = openLabel },
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DiscoveryIndicator()
                     Text(title ?: when {
@@ -88,19 +89,20 @@ internal fun WeeklyMixHero(
                     }
                 }
             }
+            availability?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
             if (ready) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledIconButton(onClick = { onPlay(false) }, enabled = !busy,
+                    FilledIconButton(onClick = { onPlay(false) }, enabled = !busy && playEnabled,
                         modifier = Modifier.size(52.dp), shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = BlazeOrange, contentColor = TextOnAccent)) {
                         Icon(Icons.Rounded.PlayArrow, "Écouter le mix", Modifier.size(28.dp))
                     }
-                    TextButton(onClick = { onPlay(true) }, enabled = !busy,
+                    TextButton(onClick = { onPlay(true) }, enabled = !busy && playEnabled,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp), tint = BlazeOrange)
+                        Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp), tint = if (playEnabled && !busy) BlazeOrange else TextSecondary)
                         Spacer(Modifier.width(8.dp))
-                        Text("Avec mes favoris", color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+                        Text("Avec mes favoris", color = if (playEnabled && !busy) TextPrimary else TextSecondary, style = MaterialTheme.typography.labelLarge)
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreHoriz, "Options du mix", tint = TextSecondary) }

@@ -14,6 +14,16 @@ service = AudioCatalogue(get_settings().sync_files_dir, download_service.supabas
 personal_service = PersonalAudioCatalogue(get_settings().sync_files_dir, download_service.supabase)
 
 
+@router.get('/recent')
+async def recent_audio(user: AuthenticatedUser = Depends(get_current_user),
+    limit: int = Query(4,ge=1,le=20)):
+    try:
+        db=get_user_supabase_client(user.token)
+        return ResponseEnvelope(data=await blocking(personal_service.recent,user.id,db,limit))
+    except Exception:
+        raise HTTPException(503,'Acquisitions cloud temporairement indisponibles.') from None
+
+
 @router.get('/imports')
 async def available_imports(user: AuthenticatedUser = Depends(get_current_user),
     cursor: str | None = Query(None,max_length=1000),limit: int = Query(50,ge=1,le=100)):

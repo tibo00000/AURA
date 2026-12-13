@@ -76,3 +76,14 @@ changements sont entretenus automatiquement. Voir le reçu opérationnel dans
 Migration `20261212224125_audio_backed_catalogue.sql`, remplissage contrôlé
 des audios vérifiés existants et déploiement du backend effectués après
 autorisation nominative. Android0.14.0/code22 et Room14 conservés.
+
+## Dates d’acquisition et audio sans ISRC
+
+L’extension `20261213132426_cloud_acquisition_recency.sql` rend l’ISRC facultatif
+dans l’index privé afin de conserver tout audio présent. `/imports` garde son
+filtre ISRC, le catalogue commun et ses règles de promotion ne changent pas.
+`cloud_acquired_at` désigne la publication audio native personnelle, distincte
+de l’actualisation de l’index et des corrections de métadonnées. Les notifications
+sont traitées toutes les3 secondes ; la vérification exhaustive horaire reste
+conservée. La date n’est ni inventée ni copiée depuis le cache global.
+Voir `home-state-and-cloud-recency.md` pour la lecture récente et sa disponibilité.

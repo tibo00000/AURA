@@ -1093,3 +1093,22 @@ GET `/me/weekly-mix/procedure` (JWT obligatoire) renvoie `available`, `week`,
 téléchargement n'est déclenché. Les traces anciennes absentes sont signalées ;
 aucune reconstitution. Budgets : 160 événements, 250 références par événement,
 chaînes de trace limitées à 250 caractères. Pas de secrets, URL audio ou source_hint.
+
+## Accueil : disponibilité des mix et acquisitions cloud
+
+Les GET des deux mix ajoutent `generation_id`, `verified_at` et `valid_until`
+(lundi06:00 Europe/Paris, décalage été/hiver compris). Le compteur contrôle les
+fichiers personnels réels, une seule fois par identifiant. Un ancien mix passe
+à `pending`, compteur0, sans titres ; un état enregistré prêt avec fichier absent
+expose `incomplete`, son compteur réel et aucun titre. Le worker conserve sa
+réparation/gestion d’échec. Ces ajouts sont tolérés par les clients précédents.
+
+`GET /me/catalogue/audio/recent?limit=4` (1..20, JWT obligatoire) lit l’index privé
+avec le client utilisateur, filtre la bibliothèque visible et une acquisition
+datée. Réponse `data.items` : `id`, `title`, `artist_name`, `album_title`,
+`artist_id`, `album_id`, `duration_ms`, `cover_uri`, `isrc` nullable et
+`cloud_acquired_at` ISO8601. Ordre décroissant par acquisition puis ID stable.
+Les fichiers manquants/modifiés, dates non prouvées et découvertes masquées sont
+exclus. Lecture bornée à100 candidats SQL, aucune acquisition/synchronisation
+complète. Échec503 local à la section ; aucun repli sur `tracks.updated_at`.
+Contrat détaillé : `docs/architecture/home-state-and-cloud-recency.md`.

@@ -36,8 +36,8 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 - une erreur de connexion reste locale à cette section, sans bloquer la bibliothèque
 - contrat et limites : `docs/architecture/weekly-discovery.md`
 - Exploration artistes possède sa commande de renouvellement, sa procédure et ses
-  avis. Sa page affiche la couverture du catalogue et les raisons de choix ;
-  l'avis positif est annulable sans retrait de bibliothèque. Le lecteur choisit
+  avis. La couverture du catalogue et les raisons de choix restent dans la préparation ;
+  la page principale reste compacte et l'avis positif est annulable sans retrait de bibliothèque. Le lecteur choisit
   les avis du bon mix depuis le contexte de file. Les deux restent inaccessibles
   avant trente titres prêts. Contrat : `docs/architecture/artist-exploration.md`.
 
@@ -72,3 +72,7 @@ mélangés par cycles si nécessaire ; le shuffle global est désactivé au lanc
 « Voir la préparation du mix » ouvre les graines, radios, décisions et titres
 retenus. Disponible aussi pendant la préparation ; « Actualiser » ne renouvelle
 pas le mix et ne crée aucune acquisition. Les anciens mix sans trace le signalent.
+
+## Conservation et fraîcheur
+
+Contrat canonique : `docs/architecture/home-state-and-cloud-recency.md`. Les sections restent visibles entre les visites ; une vérification en cours ne devient pas une erreur après un délai arbitraire. Les quatre titres récents sont des acquisitions cloud datées et visibles, sans recours à la date de modification Room.

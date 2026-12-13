@@ -45,17 +45,24 @@ class Database:
         assert name=='user_audio_catalogue_assets'
         db=self
         class Query:
-            def __init__(self):self.filters={};self.start=0;self.maximum=1000;self.after=None
+            def __init__(self):self.filters={};self.start=0;self.maximum=1000;self.after=None;self.nonnull=[];self.orders=[]
             def select(self,fields):return self
-            def order(self,field):return self
+            def order(self,field,desc=False):self.orders.append((field,desc));return self
+            @property
+            def not_(self):return self
+            def is_(self,field,value):assert value=='null';self.nonnull.append(field);return self
             def eq(self,field,value):self.filters[field]=value;db.filters.append((field,value));return self
             def range(self,start,end):self.start=start;self.maximum=end-start+1;return self
             def limit(self,maximum):self.maximum=maximum;return self
             def gt(self,field,value):assert field=='track_id';self.after=value;return self
             def execute(self):
+                def value(row,k):
+                    if k=='metadata->>library_visible':return str(row['metadata']['library_visible']).lower()
+                    return row.get(k)
                 rows=[r for _,r in sorted(db.rows.items())
-                    if all(r.get(k)==v for k,v in self.filters.items())
+                    if all(value(r,k)==v for k,v in self.filters.items()) and all(r.get(k) is not None for k in self.nonnull)
                     and (self.after is None or r['track_id']>self.after)]
+                for field,desc in reversed(self.orders):rows.sort(key=lambda r:r.get(field) or '',reverse=desc)
                 return SimpleNamespace(data=rows[self.start:self.start+self.maximum])
         return Query()
 
@@ -81,10 +88,39 @@ def test_snapshot_requires_owner_audio_and_stored_isrc_without_global_identity(t
     (tmp_path/'_catalogue_v1'/'metadata-only.json').write_text('{"isrc":"FRABC2600001"}')
     service=PersonalAudioCatalogue(tmp_path,Database())
     rows=service.snapshot(A)
-    assert len(rows)==1 and rows[0]['track_id']=='track:local:42'
+    assert len(rows)==2 and rows[0]['track_id']=='track:local:42'
     assert rows[0]['metadata']['title']=='Imported'
     assert 'private-secret' not in str(rows) and 'user_id' not in rows[0]
     assert not list(tmp_path.glob('_audio_cache*'))
+    service.sync(A,force=True)
+    assert len(service.available(A,service.db)['items'])==1  # /imports still requires ISRC.
+
+
+def native(base,owner,identifier,date,**overrides):
+    import hashlib
+    path=imported(base,owner,identifier,cloud_acquired_at=date,cache_origin='native_v1',**overrides)
+    data=json.loads(path.read_text());data['cache_sha256']=hashlib.sha256(path.with_suffix('.audio').read_bytes()).hexdigest()
+    path.write_text(json.dumps(data));return path
+
+
+def test_recents_use_own_acquisition_date_not_metadata_updates_and_skip_hidden_or_missing(tmp_path):
+    old=native(tmp_path,A,'old','2026-01-01T10:00:00+00:00')
+    native(tmp_path,A,'new','2026-01-02T10:00:00+00:00',isrc=None)
+    native(tmp_path,A,'hidden','2026-01-03T10:00:00+00:00',library_visible=False)
+    missing=native(tmp_path,A,'missing','2026-01-04T10:00:00+00:00')
+    imported(tmp_path,A,'private-upload',cloud_acquired_at='2026-01-05T10:00:00+00:00')
+    native(tmp_path,B,'other-owner','2026-01-06T10:00:00+00:00')
+    imported(tmp_path,A,'undated')
+    db=Database();service=PersonalAudioCatalogue(tmp_path,db);service.sync(A,force=True);service.sync(B,force=True)
+    missing.with_suffix('.audio').unlink()
+    data=json.loads(old.read_text());data.update(isrc='FRABC2600002',updated_at='2026-02-01T00:00:00Z');old.write_text(json.dumps(data))
+    service.sync(A,force=True)
+    result=service.recent(A,db)
+    assert [r['id'] for r in result['items']]==['new','old']
+    assert result['items'][1]['cloud_acquired_at']=='2026-01-01T10:00:00+00:00'
+    assert all(term not in str(result) for term in ('sha256','source_hint',A,B,'private-secret'))
+    old.with_suffix('.audio').write_bytes(b'changed')
+    assert [r['id'] for r in service.recent(A,db)['items']]==['new']
 
 
 def test_owner_scope_retries_and_revokes_deleted_or_changed_audio(tmp_path):
@@ -160,3 +196,28 @@ def test_imports_api_requires_jwt_owner_filter_and_safe_projection(tmp_path,monk
         assert len(data['items'])==1 and ('user_id',A) in db.filters
         assert data['items'][0]['title']=='Imported'
         assert all(term not in str(data) for term in ('Never disclose','sha256','source_hint',A,B))
+
+
+def test_recents_api_uses_jwt_scoped_client_and_handles_failure(tmp_path,monkeypatch):
+    from app.api.routes import audio_catalogue as routes
+    native(tmp_path,A,'mine','2026-01-02T00:00:00Z')
+    native(tmp_path,B,'other','2026-01-03T00:00:00Z')
+    db=Database();service=PersonalAudioCatalogue(tmp_path,db)
+    service.sync(A,force=True);service.sync(B,force=True)
+    monkeypatch.setattr(routes,'personal_service',service)
+    def client(token):
+        assert token=='synthetic-verified-token'
+        return db
+    monkeypatch.setattr(routes,'get_user_supabase_client',client)
+    app=FastAPI();app.include_router(routes.router)
+    with TestClient(app) as http:
+        assert http.get('/me/catalogue/audio/recent').status_code==401
+        app.dependency_overrides[get_current_user]=lambda:AuthenticatedUser(id=A,token='synthetic-verified-token')
+        result=http.get('/me/catalogue/audio/recent?limit=1')
+        assert result.status_code==200
+        assert [r['id'] for r in result.json()['data']['items']]==['mine']
+        assert ('user_id',A) in db.filters
+        assert http.get('/me/catalogue/audio/recent?limit=1000').status_code==422
+        monkeypatch.setattr(service,'recent',lambda *args:(_ for _ in ()).throw(RuntimeError('private-secret')))
+        error=http.get('/me/catalogue/audio/recent')
+        assert error.status_code==503 and 'private-secret' not in error.text

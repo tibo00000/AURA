@@ -44,7 +44,7 @@ def notify_personal(base,owner,identifier):
         log.warning('Personal audio catalogue notification deferred')
 
 
-def verified_personal(base,owner,identifier):
+def verified_personal(base,owner,identifier,*,require_isrc=True):
     root=owner_directory(base,owner)
     metadata_path=root/(key(identifier)+'.json');audio=metadata_path.with_suffix('.audio')
     with STORAGE_LOCK:
@@ -53,7 +53,7 @@ def verified_personal(base,owner,identifier):
             raw=metadata_path.read_bytes();meta=json.loads(raw)
             if not isinstance(meta,dict):return None
             code=target_isrc(meta)
-            if meta.get('track_id')!=identifier or code is None:return None
+            if meta.get('track_id')!=identifier or (require_isrc and code is None):return None
             before=audio.stat()
             if before.st_size<=0:return None
             with audio.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -61,12 +61,19 @@ def verified_personal(base,owner,identifier):
             signature=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns)
             if signature(before)!=signature(after) or metadata_path.read_bytes()!=raw:return None
         except (OSError,ValueError,TypeError):return None
-        labels={name:text(meta.get(name)) or None for name in ('title','artist_name','album_title','artist_id','album_id')}
+        labels={name:text(meta.get(name)) or None for name in ('title','artist_name','album_title','artist_id','album_id','cover_uri')}
         labels['title']=labels['title'] or 'Sans titre'
         labels['duration_ms']=meta.get('duration_ms') if isinstance(meta.get('duration_ms'),int) else None
         labels['library_visible']=meta.get('library_visible') is not False
+        acquired = None
+        if meta.get('cache_origin') == 'native_v1' and meta.get('cache_sha256') == digest:
+            try:
+                date = datetime.fromisoformat(meta.get('cloud_acquired_at') or '')
+                if date.tzinfo and date <= datetime.now(timezone.utc):
+                    acquired = date.astimezone(timezone.utc).isoformat()
+            except (ValueError,TypeError):pass
         return dict(track_id=identifier,isrc=code,audio_sha256=digest,size_bytes=after.st_size,
-            verified_at=datetime.now(timezone.utc).isoformat(),metadata=labels)
+            verified_at=datetime.now(timezone.utc).isoformat(),cloud_acquired_at=acquired,metadata=labels)
 
 
 class PersonalAudioCatalogue:
@@ -83,8 +90,8 @@ class PersonalAudioCatalogue:
             except json.JSONDecodeError:continue
             if not isinstance(meta,dict):continue
             identifier=meta.get('track_id')
-            if not isinstance(identifier,str) or key(identifier)!=path.stem or target_isrc(meta) is None:continue
-            row=verified_personal(self.base,owner,identifier)
+            if not isinstance(identifier,str) or key(identifier)!=path.stem:continue
+            row=verified_personal(self.base,owner,identifier,require_isrc=False)
             if row:rows.append(row)
         return rows
 
@@ -122,7 +129,7 @@ class PersonalAudioCatalogue:
                 rows=[];missing=[]
                 for _,_,e in events:
                     if e['user_id']!=user:continue
-                    row=verified_personal(self.base,user,e['track_id'])
+                    row=verified_personal(self.base,user,e['track_id'],require_isrc=False)
                     if row:rows.append(row)
                     else:missing.append(e['track_id'])
             for index in range(0,max(len(rows),len(missing)),100):
@@ -137,7 +144,7 @@ class PersonalAudioCatalogue:
         return dict(owners=len(owners),verified=count,full=full)
 
     def available(self,owner,user_db,cursor=None,limit=50):
-        query=user_db.table('user_audio_catalogue_assets').select('track_id,isrc,audio_sha256').eq('user_id',owner).eq('available',True).order('track_id')
+        query=user_db.table('user_audio_catalogue_assets').select('track_id,isrc,audio_sha256').eq('user_id',owner).eq('available',True).not_.is_('isrc','null').order('track_id')
         if cursor:query=query.gt('track_id',cursor)
         rows=query.limit(limit).execute().data
         if not isinstance(rows,list):raise ValueError('Personal catalogue unavailable')
@@ -148,10 +155,31 @@ class PersonalAudioCatalogue:
                 items.append(dict(id=row['track_id'],isrc=actual['isrc'],source='personal_cloud',**actual['metadata']))
         return dict(items=items,next_cursor=rows[-1]['track_id'] if rows and len(rows)==limit else None)
 
+    def recent(self,owner,user_db,limit=4):
+        query=(user_db.table('user_audio_catalogue_assets')
+            .select('track_id,audio_sha256,cloud_acquired_at').eq('user_id',owner).eq('available',True)
+            .eq('metadata->>library_visible','true').not_.is_('cloud_acquired_at','null')
+            .order('cloud_acquired_at',desc=True).order('track_id'))
+        items=[]
+        # Bounded pagination skips stale files without scanning the full cloud.
+        for offset in range(0,100,20):
+            rows=query.range(offset,offset+19).execute().data
+            if not isinstance(rows,list):raise ValueError('Recent cloud catalogue unavailable')
+            for row in rows:
+                actual=verified_personal(self.base,owner,row['track_id'],require_isrc=False)
+                if (actual and actual['audio_sha256']==row['audio_sha256']
+                    and actual['cloud_acquired_at'] and actual['metadata']['library_visible']
+                    and datetime.fromisoformat(actual['cloud_acquired_at'])==datetime.fromisoformat(row['cloud_acquired_at'])):
+                    items.append(dict(id=row['track_id'],isrc=actual['isrc'],
+                        cloud_acquired_at=actual['cloud_acquired_at'],**actual['metadata']))
+                    if len(items)==limit:return dict(items=items)
+            if len(rows)<20:break
+        return dict(items=items)
+
     async def run(self):
         while not self.stopping.is_set():
             try:await blocking(self.sync)
             except asyncio.CancelledError:raise
             except Exception:log.warning('Personal audio SQL catalogue reconciliation deferred')
-            try:await asyncio.wait_for(self.stopping.wait(),timeout=20)
+            try:await asyncio.wait_for(self.stopping.wait(),timeout=3)
             except TimeoutError:pass

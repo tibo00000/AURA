@@ -65,3 +65,13 @@ Les deux cartes réutilisent les mêmes composants Android. Exploration artistes
 ajoute ses API et son catalogue durable ; le mix hebdomadaire conserve sa sélection.
 Desktop Tauri/JVM gardent leurs comportements. Version de développement inchangée ;
 installation de test distincte d’une publication OTA.
+
+## Retour sur l’accueil et vérification
+
+Le cache du compte conserve chaque section hors de la composition. Une carte
+connue reste affichée pendant « Vérification en cours… », avec lecture désactivée
+jusqu’à confirmation ou preuve locale des trente audios. Ce contrôle n’a aucun
+seuil UI d’échec. Les erreurs réelles donnent Réessayer. Le titre reste ouvrable
+pendant la préparation ; les titres restent masqués avant disponibilité.
+« Téléchargés récemment » repose sur les acquisitions cloud datées, sans imports
+uniquement présents sur le téléphone ni tri par modification de métadonnées.

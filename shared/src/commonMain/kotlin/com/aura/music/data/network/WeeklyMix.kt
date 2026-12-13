@@ -33,6 +33,26 @@ data class WeeklyMixData(
     val coverage: List<ArtistCoverage> = emptyList(),
     val quotas: Map<String, Int> = emptyMap(),
     @SerialName("target_quotas") val targetQuotas: Map<String, Int> = emptyMap(),
+    @SerialName("generation_id") val generationId: String? = null,
+    @SerialName("verified_at") val verifiedAt: String? = null,
+    @SerialName("valid_until") val validUntil: String? = null,
+)
+
+@Serializable
+data class RecentCloudAudio(val items: List<RecentCloudTrack> = emptyList())
+
+@Serializable
+data class RecentCloudTrack(
+    val id: String,
+    val title: String? = null,
+    @SerialName("artist_name") val artistName: String? = null,
+    @SerialName("album_title") val albumTitle: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+    @SerialName("album_id") val albumId: String? = null,
+    @SerialName("cover_uri") val coverUri: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("cloud_acquired_at") val acquiredAt: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable

@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.aura.music.domain.search.LocalSearchEngine
@@ -84,17 +86,86 @@ class LocalLibraryRepository(
     private val cloudFileRepositoryProvider: (() -> CloudFileRepository)? = null,
     private val apiService: AuraApiService,
     private val context: android.content.Context,
+    private val authSessionManagerProvider: () -> com.aura.music.core.AuthSessionManager = { com.aura.music.core.AuthSessionManager.getInstance(context) },
 ) {
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    internal val weeklyMixSession get() = com.aura.music.core.AuthSessionManager.getInstance(context)
+    internal val weeklyMixSession get() = authSessionManagerProvider()
+    private val mixProfileMutex = Mutex()
+    private var profileOwner: com.aura.music.core.AuthSessionManager.Scope? = null
+    private val sentProfiles = mutableMapOf<Boolean, com.aura.music.data.network.WeeklyProfile>()
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    internal val homeState by lazy {
+        com.aura.music.data.repository.HomeStateStore(object : com.aura.music.data.repository.HomeDataSource {
+            override suspend fun resume() = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val playlists = async { getPlaylists(8).map { playlist ->
+                        async { ResumeItem.Playlist(playlist, getPlaylistCoverPreviews(playlist.id)) }
+                    }.map { it.await() } }
+                    val albums = async { getBrowseAlbums(8) }
+                    val artists = async { getBrowseArtists(8) }
+                    buildList {
+                        add(ResumeItem.Favorites); addAll(playlists.await())
+                        albums.await().forEach { add(ResumeItem.Album(it)) }
+                        artists.await().forEach { add(ResumeItem.Artist(it)) }
+                    }
+                }
+            }
+            override suspend fun likedCount() = getLikedTrackCount()
+            override suspend fun recent() = recentCloudTracks()
+            override suspend fun mix(exploration: Boolean, renew: Boolean): com.aura.music.data.network.WeeklyMixData {
+                if (!NetworkPolicyChecker.isConnected(context)) throw java.io.IOException("Offline")
+                return loadWeeklyMix(register = renew, refresh = renew, exploration = exploration)
+            }
+            override suspend fun localReady(mix: com.aura.music.data.network.WeeklyMixData) = localMixAvailable(mix)
+            override suspend fun profiles() {
+                for (exploration in listOf(false, true)) loadWeeklyMix(register = true, exploration = exploration)
+            }
+        }, weeklyMixSession.sessionScope, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { store ->
+            repositoryScope.launch {
+                searchIndexRevision.drop(1).debounce(1_500).collect {
+                    withContext(Dispatchers.Main.immediate) { store.refreshLocal(changed = true); store.updateProfiles() }
+                }
+            }
+        }
+    }
+
+    private suspend fun recentCloudTracks() = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = apiService.recentCloudAudio(lease.bearer)
+        check(weeklyMixSession.isCurrent(owner))
+        val items = response.data?.takeIf { response.error == null }?.items ?: error("Acquisitions indisponibles")
+        items.distinctBy { it.id }.take(4).map { item ->
+            val local = database.trackDao().getTrackById(item.id)
+            TrackListRow(item.id, item.artistId ?: local?.artistId, item.albumId ?: local?.albumId,
+                item.title ?: local?.title ?: "Titre inconnu", item.artistName ?: local?.artistName ?: "Artiste inconnu",
+                item.albumTitle ?: local?.albumTitle, local?.contentUri, item.durationMs ?: local?.durationMs,
+                item.coverUri ?: local?.coverUri, local?.isLiked == true, isrc = item.isrc ?: local?.isrc)
+        }.also { check(weeklyMixSession.isCurrent(owner)) }
+    }
+
+    internal suspend fun localMixAvailable(mix: com.aura.music.data.network.WeeklyMixData): Boolean = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.sessionScope.value ?: return@withContext false
+        if (mix.status != "ready" || mix.tracks.size != 30 || mix.tracks.map { it.id }.distinct().size != 30) return@withContext false
+        val readable = mix.tracks.all { track ->
+            val uri = database.trackDao().getTrackById(track.id)?.contentUri ?: return@all false
+            localUriReadable(uri)
+        }
+        readable && weeklyMixSession.isCurrent(owner)
+    }
+
+    private fun localUriReadable(uri: String?): Boolean = try {
+        uri != null && context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.read() != -1 } == true
+    } catch (_: Exception) { false }
 
     suspend fun loadWeeklyMix(register: Boolean = false, refresh: Boolean = false, exploration: Boolean = false): com.aura.music.data.network.WeeklyMixData = withContext(Dispatchers.IO) {
         val auth = weeklyMixSession
         val owner = auth.captureScope()
         val lease = auth.validSession(scope = owner)
-        val response = if (register || refresh) {
+        val response = if (register || refresh) mixProfileMutex.withLock {
             // Apply the server's discovery visibility before building library exclusions.
-            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles()?.getOrThrow()
+            check(auth.isCurrent(owner))
             val all = database.trackDao().getAllTracks()
             check(all.size <= 50000) { "Bibliothèque trop grande pour ce premier mix expérimental." }
             val liked = database.trackDao().getLikedTracks()
@@ -121,8 +192,15 @@ class LocalLibraryRepository(
                 all.mapNotNull { track -> normalizeIsrc(track.isrc)?.let { code ->
                     com.aura.music.data.network.WeeklyKnownTrack(track.id, track.title.take(250), code)
                 } }.take(50000))
-            if (exploration) apiService.registerExplorationMix(lease.bearer, profile, refresh)
-            else apiService.registerWeeklyMix(lease.bearer, profile, refresh)
+            if (profileOwner != owner) { sentProfiles.clear(); profileOwner = owner }
+            if (!refresh && sentProfiles[exploration] == profile) {
+                if (exploration) apiService.explorationMix(lease.bearer) else apiService.weeklyMix(lease.bearer)
+            } else {
+                val result = if (exploration) apiService.registerExplorationMix(lease.bearer, profile, refresh)
+                    else apiService.registerWeeklyMix(lease.bearer, profile, refresh)
+                if (result.error == null && result.data != null && auth.isCurrent(owner)) sentProfiles[exploration] = profile
+                result
+            }
         } else if (exploration) apiService.explorationMix(lease.bearer) else apiService.weeklyMix(lease.bearer)
         if (!auth.isCurrent(owner)) throw com.aura.music.core.SessionUnavailableException()
         response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
@@ -154,14 +232,31 @@ class LocalLibraryRepository(
 
     suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean, exploration: Boolean = false): List<TrackListRow> = withContext(Dispatchers.IO) {
         val owner = weeklyMixSession.captureScope()
-        val current = loadWeeklyMix(exploration = exploration)
-        check(current.status == "ready" && current.week == mix.week && current.tracks.map { it.id } == mix.tracks.map { it.id }) { "Le mix est en préparation." }
-        cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        var offline = !NetworkPolicyChecker.isConnected(context)
+        val current = if (offline) {
+            check(localMixAvailable(mix)) { "Connexion nécessaire pour écouter ce mix." }
+            mix
+        } else (try { loadWeeklyMix(exploration = exploration) }
+            catch (e: java.io.IOException) {
+                if (!localMixAvailable(mix)) throw e
+                offline = true
+                mix
+            }).also {
+            check(it.status == "ready" && it.week == mix.week &&
+                (mix.generationId == null || it.generationId == mix.generationId) &&
+                it.tracks.map { t -> t.id } == mix.tracks.map { t -> t.id }) { "Le mix est en préparation." }
+        }
+        // Full reconciliation is needed only for a newly prepared mix that Room
+        // has not seen yet, never on every play or Home visit.
+        if (current.tracks.any { database.trackDao().getTrackById(it.id) == null })
+            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
         check(weeklyMixSession.isCurrent(owner))
         val rows = current.tracks.filter { it.feedback != -1 }.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
         check(rows.isNotEmpty())
         val queue = if (withFavorites) {
-            val favorites = database.trackDao().getLikedTracks()
+            val favorites = database.trackDao().getLikedTracks().let { rows ->
+                if (offline) rows.filter { localUriReadable(it.contentUri) } else rows
+            }
             val favoriteIds = favorites.mapTo(hashSetOf()) { it.id }
             val distinct = com.aura.music.domain.identity.distinctMusicalRepresentatives(favorites + rows, { it.id }, { it.isrc })
             com.aura.music.domain.player.discoverySequence(distinct.filter { it.id !in favoriteIds }, distinct.filter { it.id in favoriteIds })

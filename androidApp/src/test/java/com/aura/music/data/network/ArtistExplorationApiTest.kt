@@ -13,6 +13,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ArtistExplorationApiTest {
+    @Test fun recentCloudAndMixVerificationDecodeWithoutInventingMetadata() = runBlocking {
+        val client = HttpClient(MockEngine { request ->
+            assertEquals("Bearer synthetic", request.headers[HttpHeaders.Authorization])
+            val data = if (request.url.encodedPath == "/me/catalogue/audio/recent")
+                """{"items":[{"id":"track:one","cloud_acquired_at":"2026-12-13T10:00:00Z","isrc":null}]}"""
+                else """{"status":"ready","week":"2026-12-07","generation_id":"one","verified_at":"2026-12-13T10:00:00Z","valid_until":"2026-12-14T06:00:00+01:00"}"""
+            respond("""{"data":$data}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+        try {
+            val api = KtorAuraApiService(client, "https://synthetic.invalid")
+            val recent = api.recentCloudAudio("Bearer synthetic").data!!.items.single()
+            assertNull(recent.title); assertNull(recent.isrc); assertEquals("2026-12-13T10:00:00Z", recent.acquiredAt)
+            val mix = api.weeklyMix("Bearer synthetic").data!!
+            assertEquals("one", mix.generationId); assertEquals("2026-12-14T06:00:00+01:00", mix.validUntil)
+        } finally { client.close() }
+    }
     @Test fun endpointsAndBearerStaySeparateAndWeightedProfileIsTransmitted() = runBlocking {
         val paths = mutableListOf<String>()
         var postedWeight: Double? = null

@@ -22,31 +22,16 @@ import androidx.compose.ui.unit.sp
 import com.aura.music.data.local.*
 import com.aura.music.data.repository.AddToPlaylistResult
 import com.aura.music.data.repository.LocalLibraryRepository
+import com.aura.music.data.repository.ResumeItem
 import com.aura.music.ui.RouteScaffold
 import com.aura.music.ui.components.AuraLazyColumn
 import com.aura.music.ui.components.ShimmerCard
 import com.aura.music.ui.components.ShimmerTrackList
 import com.aura.music.ui.components.rememberShimmerBrush
 import com.aura.music.ui.theme.*
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-sealed interface ResumeItem {
-    object Favorites : ResumeItem
-    data class Playlist(val playlist: PlaylistListRow, val covers: List<String> = emptyList()) : ResumeItem
-    data class Album(val album: AlbumBrowseRow) : ResumeItem
-    data class Artist(val artist: ArtistBrowseRow) : ResumeItem
-}
-
-@Immutable
-private data class HomeScreenData(
-    val resumeItems: List<ResumeItem>, val likedCount: Int, val recentDownloadedTracks: List<TrackListRow>,
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,35 +47,27 @@ fun HomeScreen(
     onOpenExploration: () -> Unit = {},
 ) {
     val owner by repository.weeklyMixSession.sessionScope.collectAsState()
-    var revision by remember(owner) { mutableIntStateOf(0) }
+    val store = repository.homeState
+    val cached by store.local.collectAsState()
+    val home = cached.takeIf { it.owner == owner }
     var playlistTrack by remember(owner) { mutableStateOf<TrackListRow?>(null) }
     var duplicate by remember(owner) { mutableStateOf<AddToPlaylistResult.AlreadyExists?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val hasAudioPermission = remember(repository, refreshToken) { repository.hasAudioPermission() }
-    val homeData by produceState<HomeScreenData?>(null, repository, owner, refreshToken, revision) {
-        value = withContext(Dispatchers.IO) {
-            coroutineScope {
-                val playlists = async {
-                    repository.getPlaylists(limit = 8).map { playlist ->
-                        async { ResumeItem.Playlist(playlist, repository.getPlaylistCoverPreviews(playlist.id)) }
-                    }.awaitAll()
-                }
-                val albums = async { repository.getBrowseAlbums(limit = 8) }
-                val artists = async { repository.getBrowseArtists(limit = 8) }
-                val liked = async { repository.getLikedTrackCount() }
-                val recent = async { repository.getRecentDownloadedTracks(limit = 4) }
-                HomeScreenData(buildList {
-                    add(ResumeItem.Favorites); addAll(playlists.await())
-                    albums.await().forEach { add(ResumeItem.Album(it)) }
-                    artists.await().forEach { add(ResumeItem.Artist(it)) }
-                }, liked.await(), recent.await())
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(store, lifecycle, owner, refreshToken) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                store.refreshLocal()
+                store.ensureProfiles()
+                kotlinx.coroutines.delay(30_000)
             }
         }
     }
     fun mutate(action: suspend () -> Unit) {
         scope.launch {
-            try { action(); revision++ }
+            try { action(); store.refreshLocal(changed = true); store.updateProfiles() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { snackbar.showSnackbar("Cette action n’a pas abouti. Réessaie dans un instant.") }
         }
@@ -113,8 +90,11 @@ fun HomeScreen(
                     }
                 }
                 item("resume") {
-                    ResumeRail(homeData?.resumeItems.orEmpty(), homeData?.likedCount ?: 0, homeData == null,
+                    ResumeRail(home?.resume.orEmpty(), home?.likedCount ?: 0, home?.resume == null && home?.resumeError == null,
                         onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFavorites)
+                    home?.resumeError?.let { TextButton(onClick = { store.refreshLocal(changed = true) }, modifier = Modifier.padding(horizontal = 20.dp)) {
+                        Text("Réessayer la bibliothèque")
+                    } }
                 }
                 item("weekly-discovery") {
                     WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, onOpenMix = onOpenMix)
@@ -124,11 +104,14 @@ fun HomeScreen(
                         onOpenMix = onOpenExploration, exploration = true)
                 }
                 item("recent") {
-                    RecentTracksSection(homeData?.recentDownloadedTracks, onPlayTrackInList,
+                    RecentTracksSection(if (owner == null) emptyList() else home?.recent, onPlayTrackInList,
                         onToggleLike = { track -> mutate {
-                            repository.toggleLike(track.id, track.isLiked, "recent_downloads", isrc = track.isrc)
+                            repository.toggleLike(track.id, track.isLiked, "recent_downloads", isrc = track.isrc,
+                                title = track.title, artistName = track.artistName, albumTitle = track.albumTitle,
+                                durationMs = track.durationMs, coverUri = track.coverUri)
                         } }, onAddToQueue = onAddToQueue, onAddToPlaylist = { playlistTrack = it },
-                        onOpenArtist = onOpenArtist, onOpenAlbum = onOpenAlbum)
+                        onOpenArtist = onOpenArtist, onOpenAlbum = onOpenAlbum,
+                        error = home?.recentError, onRetry = { store.refreshLocal(changed = true) })
                 }
                 item("bottom-space") { Spacer(Modifier.height(24.dp)) }
             }
@@ -217,11 +200,17 @@ internal fun RecentTracksSection(
     tracks: List<TrackListRow>?, onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit,
     onToggleLike: (TrackListRow) -> Unit, onAddToQueue: ((TrackListRow) -> Unit)?,
     onAddToPlaylist: (TrackListRow) -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String) -> Unit,
+    error: String? = null, onRetry: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Téléchargés récemment", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             color = TextPrimary, modifier = Modifier.padding(horizontal = 20.dp))
-        if (tracks == null) ShimmerTrackList(count = 3, modifier = Modifier.padding(horizontal = 20.dp))
+        if (error != null) Column(Modifier.padding(horizontal = 20.dp)) {
+            Text(error, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            TextButton(onClick = onRetry) { Text("Réessayer") }
+        }
+        if (tracks == null && error == null) ShimmerTrackList(count = 3, modifier = Modifier.padding(horizontal = 20.dp))
+        else if (tracks == null) Unit
         else if (tracks.isEmpty()) Text("Vos téléchargements récents apparaîtront ici.",
             style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(horizontal = 20.dp))
         else {

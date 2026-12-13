@@ -39,6 +39,7 @@ internal enum class MixPageStatus { Loading, Preparing, Ready, Unavailable }
     val status: MixPageStatus, val tracks: List<MixPageTrack>,
     val readyCount: Int = 0, val targetCount: Int = 30, val message: String? = null,
     val canRenew: Boolean = true,
+    val playEnabled: Boolean = true, val availability: String? = null,
     val details: List<String> = emptyList(), val reversibleFeedback: Boolean = false,
 )
 
@@ -123,11 +124,11 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                     if (ready || preparing) {
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledIconButton(onClick = { onPlay(false) }, enabled = ready && !busy, modifier = Modifier.size(54.dp), shape = CircleShape,
+                            FilledIconButton(onClick = { onPlay(false) }, enabled = ready && model.playEnabled && !busy, modifier = Modifier.size(54.dp), shape = CircleShape,
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = BlazeOrange, contentColor = TextOnAccent)) {
                                 Icon(Icons.Rounded.PlayArrow, "Écouter le mix", Modifier.size(28.dp))
                             }
-                            FilledTonalButton(onClick = { onPlay(true) }, enabled = ready && !busy,
+                            FilledTonalButton(onClick = { onPlay(true) }, enabled = ready && model.playEnabled && !busy,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = ElevatedGraphite, contentColor = TextPrimary)) {
@@ -142,14 +143,15 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                         Spacer(Modifier.width(8.dp)); Text("Voir la préparation", color = TextSecondary)
                         Icon(Icons.Rounded.ChevronRight, null, tint = TextSecondary)
                     }
+                    model.availability?.let { Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall) }
                     model.message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                    if (model.status == MixPageStatus.Unavailable) {
+                    if (model.status == MixPageStatus.Unavailable || model.message != null) {
                         TextButton(onClick = onRetry, enabled = !busy) { Text("Réessayer") }
                     }
                 }
             }
             if (ready) items(model.tracks, key = { "mix:track:${it.id}" }) { track ->
-                MixPageTrackRow(track, busy, onAddToLibrary, onPlayTrack, onFeedback, onViewArtist, onViewAlbum, model.reversibleFeedback)
+                MixPageTrackRow(track, busy || !model.playEnabled, onAddToLibrary, onPlayTrack, onFeedback, onViewArtist, onViewAlbum, model.reversibleFeedback)
             }
             if (model.status == MixPageStatus.Loading || preparing) item("mix:skeleton") { ShimmerTrackList(count = 3) }
         }

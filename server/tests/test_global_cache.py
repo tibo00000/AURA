@@ -55,6 +55,20 @@ class TestGlobalTrackCache(unittest.TestCase):
         expected = hashlib.sha256(track_id.encode("utf-8")).hexdigest()
         self.assertEqual(_get_track_key(track_id), expected)
 
+    def test_acquisition_date_is_personal_and_metadata_relinks_preserve_it(self):
+        audio=self.test_dir/'native.mp3';audio.write_bytes(b'ACTUAL_SYNTHETIC_AUDIO_BYTES')
+        identifier='track:deezer:123'
+        self.assertTrue(_auto_register_in_sync_files('owner-a',identifier,audio,title='First title'))
+        path=self.test_dir/hashlib.sha256(b'owner-a').hexdigest()/(_get_track_key(identifier)+'.json')
+        own=json.loads(path.read_text());date=own['cloud_acquired_at']
+        cached,metadata=_find_globally_cached_track(identifier)
+        self.assertTrue(_link_cached_track_to_user('owner-a',identifier,cached,metadata,{'title':'Retagged','cloud_acquired_at':'2000-01-01T00:00:00Z'}))
+        self.assertEqual(json.loads(path.read_text())['cloud_acquired_at'],date)
+        # Undated legacy audio is not artificially acquired by a metadata refresh.
+        own=json.loads(path.read_text());own.pop('cloud_acquired_at');path.write_text(json.dumps(own))
+        self.assertTrue(_link_cached_track_to_user('owner-a',identifier,cached,metadata))
+        self.assertNotIn('cloud_acquired_at',json.loads(path.read_text()))
+
     def test_cache_miss_then_hit(self):
         """Vérifie le passage de Cache Miss à Cache Hit après enregistrement."""
         track_id = "trk_deezer_99999"

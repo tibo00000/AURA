@@ -1,5 +1,8 @@
 AURA Documentation Index
 
+- `docs/architecture/home-state-and-cloud-recency.md`: cache de session de l’accueil, disponibilité vérifiée des mix et vraies acquisitions cloud.
+- `docs/ops/home-cache-cloud-recents.md`: vérifications, migration préparée et étapes de mise en service de l’accueil conservé.
+
 - `docs/ops/search-and-ui-refinement.md`: diagnostic du crash d'historique, tri mixte, progression des téléchargements et simplification Exploration/ISRC.
 
 - `docs/architecture/audio-backed-catalogue.md`: catalogue SQL alimenté par les audios natifs vérifiés, reprise, disponibilités et lecture authentifiée.

@@ -249,6 +249,13 @@ def _link_cached_track_to_user(
                              mime_type=metadata.get('mime_type') or 'audio/mpeg')
             if not existing:
                 user_meta['uploaded_at'] = now
+            # Only a personal audio publication is an acquisition. Never inherit
+            # another owner's/global-cache date or date a metadata-only relink.
+            user_meta.pop('cloud_acquired_at', None)
+            if not keep_audio:
+                user_meta['cloud_acquired_at'] = now
+            elif existing and existing.get('cloud_acquired_at'):
+                user_meta['cloud_acquired_at'] = existing['cloud_acquired_at']
             if keep_audio and user_meta == existing:
                 from app.services.personal_audio_catalogue import notify_personal
                 notify_personal(_get_sync_base(),user_id,track_id)

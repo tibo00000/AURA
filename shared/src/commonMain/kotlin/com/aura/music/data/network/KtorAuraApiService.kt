@@ -31,6 +31,9 @@ class KtorAuraApiService(
 
     private val cleanBaseUrl = baseUrl.removeSuffix("/")
 
+    override suspend fun recentCloudAudio(token: String): AuraResponse<RecentCloudAudio> =
+        client.get("$cleanBaseUrl/me/catalogue/audio/recent") { header("Authorization", token) }.body()
+
     override suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> =
         client.get("$cleanBaseUrl/me/artist-exploration") { header("Authorization", token) }.body()
 

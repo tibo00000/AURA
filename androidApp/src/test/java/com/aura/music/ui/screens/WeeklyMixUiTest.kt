@@ -35,6 +35,25 @@ class WeeklyMixUiTest {
     private val ready = WeeklyMixData(status = "ready", readyCount = 30,
         tracks = (1..30).map { WeeklyMixTrack("track-$it", "Découverte $it", "Artiste · Invité") })
 
+    @Test fun cachedMixKeepsItsCardWhileVerificationDisablesPlaybackWithoutDeadline() {
+        var plays = 0
+        var confirmed by mutableStateOf(false)
+        compose.setContent { AuraTheme { Box(Modifier.fillMaxSize().background(DeepBlack)) {
+            WeeklyMixContent(ready, true, null, false, false, {}, {}, {}, {}, { plays++ },
+                playEnabled = confirmed, availability = if (confirmed) null else "Vérification en cours…")
+        } } }
+        compose.onNodeWithContentDescription("Chargement du mix").assertDoesNotExist()
+        compose.onNodeWithText("Vérification en cours…").assertExists()
+        compose.onNodeWithContentDescription("Écouter le mix").assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(15_000)
+        compose.onNodeWithText("Vérification en cours…").assertExists()
+        compose.onNodeWithText("Réessayer").assertDoesNotExist()
+        capture("verifying")
+        compose.runOnIdle { confirmed = true }
+        compose.onNodeWithContentDescription("Écouter le mix").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, plays) }
+    }
+
     @Test fun procedureShowsRealStagesExpandsRadiosAndRefreshesWithoutPlayback() {
         var refreshes = 0
         val procedure = WeeklyProcedureData(true, "2026-11-30", "ready", events = listOf(

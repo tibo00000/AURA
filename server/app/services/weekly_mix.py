@@ -4,7 +4,7 @@ from app.domain.isrc import normalize_isrc
 from app.domain.musical_identity import MusicalPresenceIndex, MusicalComparison
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
@@ -28,6 +28,11 @@ def week_key(now=None):
     # Monday morning leaves time for Friday's catalogue/source availability.
     local -= timedelta(hours=6)
     return (local.date() - timedelta(days=local.weekday())).isoformat()
+
+
+def validity_end(week):
+    start = datetime.fromisoformat(week).replace(tzinfo=ZoneInfo('Europe/Paris'), hour=6)
+    return (start + timedelta(days=7)).isoformat()
 
 
 def label(value):
@@ -126,18 +131,26 @@ class WeeklyMix:
 
     async def public(self, data):
         tracks = data.get('tracks', [])
+        current_week = data['week'] == week_key()
+        # Flags persisted during acquisition are not proof that the files still
+        # exist. One bounded disk pass also makes the progress count truthful.
+        available = await blocking(lambda: {
+            t['id'] for t in tracks if self.playable(data['owner'], t['id'])
+        }) if current_week else set()
         ready = data['status'] == 'ready' and len(tracks) == 30 and len({t['id'] for t in tracks}) == 30
-        ready = ready and data['week'] == week_key()
-        if ready:
-            ready = all([await blocking(self.playable, data['owner'], t['id']) for t in tracks])
+        ready = ready and current_week and len(available) == 30
         exposed = [project_isrc({key: t.get(key) for key in ('id','title','artist_name','album_title','duration_ms','cover_uri','isrc')})
                    for t in tracks] if ready else []
         for track in exposed:
             track['library_visible'] = await blocking(library_visible, data['owner'], track['id'])
             track['feedback'] = data.get('feedback', {}).get(track['id'], {}).get('value', 0)
-        return dict(status='ready' if ready else ('preparing' if data['status']=='ready' else data['status']),
-                    ready_count=sum(t.get('available', False) for t in tracks), total=30,
-                    week=data['week'], message=data.get('message'), tracks=exposed)
+        status = 'ready' if ready else ('pending' if not current_week else
+            ('incomplete' if data['status'] == 'ready' else data['status']))
+        generation = hashlib.sha256(json.dumps([data['week'], data.get('requested_at', 0)], separators=(',', ':')).encode()).hexdigest()
+        return dict(status=status, ready_count=len(available), total=30,
+                    week=data['week'], message=data.get('message'), tracks=exposed,
+                    generation_id=generation, verified_at=datetime.now(timezone.utc).isoformat(),
+                    valid_until=validity_end(data['week']) if data['week'] else None)
 
     async def add_to_library(self, owner, identifier):
         from fastapi import HTTPException

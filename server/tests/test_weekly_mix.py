@@ -46,6 +46,24 @@ def test_title_exclusions_are_conservative_not_recording_merges():
     assert title_key('Song feat. Guest')==title_key('Song')
 
 
+def test_public_counts_actual_files_and_invalidates_previous_period(mix,monkeypatch):
+    data=state(mix,count=30,status='ready')
+    monkeypatch.setattr(mix,'playable',lambda owner,identifier:identifier!='track:deezer:2')
+    current=asyncio.run(mix.public(data))
+    assert current['status']=='incomplete' and current['ready_count']==29 and current['tracks']==[]
+    assert current['generation_id'] and current['verified_at'] and current['valid_until']
+    data['week']='2026-01-05'
+    previous=asyncio.run(mix.public(data))
+    assert previous['status']=='pending' and previous['ready_count']==0
+    assert previous['generation_id']!=current['generation_id']
+
+
+def test_week_validity_keeps_six_am_across_dst():
+    from app.services.weekly_mix import validity_end
+    assert validity_end('2026-03-23')=='2026-03-30T06:00:00+02:00'
+    assert validity_end('2026-10-19')=='2026-10-26T06:00:00+01:00'
+
+
 @pytest.mark.parametrize('count,status,exists,ready',[(29,'ready',True,False),(30,'preparing',True,False),
     (30,'ready',False,False),(30,'ready',True,True)])
 def test_only_thirty_physically_playable_tracks_are_exposed(mix,monkeypatch,count,status,exists,ready):
