@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AlbumDetailsResponse,
   AppConfigInput,
+  AppVersionInfo,
   ArtistDetailsResponse,
   AuraUiError,
   CacheStats,
@@ -17,11 +18,16 @@ import type {
   MixProcedureData,
   MixProfileRequest,
   PlaybackSnapshot,
+  PlaylistItem,
   PreparedStream,
   ProcessMemoryStats,
   PublicAppConfig,
+  ReassignAudioInput,
   SearchResponseData,
   SessionStatus,
+  UpdateCheckResult,
+  UpdateTrackMetadataInput,
+  YtmCandidate,
 } from "../types";
 import { previewBridge } from "./previewFallback";
 
@@ -210,4 +216,97 @@ export async function requestTrackDownload(
 export async function getListeningHistory(limit = 50): Promise<HistoryItem[]> {
   if (!isTauriRuntime()) return previewBridge.getListeningHistory(limit);
   return invoke<HistoryItem[]>("get_listening_history", { limit });
+}
+
+export async function checkAppUpdate(): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) return previewBridge.checkAppUpdate();
+  return invoke<UpdateCheckResult>("check_app_update");
+}
+
+export async function downloadAndInstallUpdate(update: AppVersionInfo): Promise<void> {
+  if (!isTauriRuntime()) return previewBridge.downloadAndInstallUpdate(update);
+  await invoke("download_and_install_update", { update });
+}
+
+export async function uploadYoutubeCookies(cookiesText: string): Promise<void> {
+  if (!isTauriRuntime()) return previewBridge.uploadYoutubeCookies(cookiesText);
+  await invoke("upload_youtube_cookies", { cookiesText });
+}
+
+export async function addTrackToPlaylist(
+  playlistId: string,
+  trackId: string,
+  position: number,
+  contextType?: string | null,
+  contextId?: string | null,
+): Promise<PlaylistItem> {
+  if (!isTauriRuntime()) {
+    return previewBridge.addTrackToPlaylist(
+      playlistId,
+      trackId,
+      position,
+      contextType ?? null,
+      contextId ?? null,
+    );
+  }
+  return invoke<PlaylistItem>("add_track_to_playlist", {
+    playlistId,
+    trackId,
+    position,
+    contextType: contextType ?? null,
+    contextId: contextId ?? null,
+  });
+}
+
+export async function removeTrackFromPlaylist(
+  playlistId: string,
+  trackId: string,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    return previewBridge.removeTrackFromPlaylist(playlistId, trackId);
+  }
+  await invoke("remove_track_from_playlist", { playlistId, trackId });
+}
+
+export async function updateTrackMetadata(
+  trackId: string,
+  input: UpdateTrackMetadataInput,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    return previewBridge.updateTrackMetadata(trackId, input);
+  }
+  await invoke("update_track_metadata", { trackId, input });
+}
+
+export async function deleteCloudTrack(trackId: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return previewBridge.deleteCloudTrack(trackId);
+  }
+  await invoke("delete_cloud_track", { trackId });
+}
+
+export async function getAudioCandidates(
+  artist?: string | null,
+  title?: string | null,
+  query?: string | null,
+  limit = 10,
+): Promise<YtmCandidate[]> {
+  if (!isTauriRuntime()) {
+    return previewBridge.getAudioCandidates(artist, title, query, limit);
+  }
+  return invoke<YtmCandidate[]>("get_audio_candidates", {
+    artist: artist ?? null,
+    title: title ?? null,
+    query: query ?? null,
+    limit,
+  });
+}
+
+export async function reassignTrackAudio(
+  input: ReassignAudioInput,
+): Promise<DownloadCreateResponse> {
+  if (!isTauriRuntime()) {
+    return previewBridge.reassignTrackAudio(input);
+  }
+  return invoke<DownloadCreateResponse>("reassign_track_audio", { input });
 }

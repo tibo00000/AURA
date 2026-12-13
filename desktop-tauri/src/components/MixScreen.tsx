@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   FileSearch,
   Heart,
-  ListPlus,
+  MoreHorizontal,
   Pause,
   Play,
   RefreshCw,
@@ -11,6 +11,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import type {
+  ArtistCredit,
   CloudTrack,
   DesktopRoute,
   MixData,
@@ -26,6 +27,12 @@ import {
   getHeroTint,
 } from "../utils/libraryCatalog";
 import { CoverArt, MosaicCover } from "./CoverArt";
+import {
+  computeTrackMenuContext,
+  TrackContextMenu,
+  type TrackContextMenuState,
+  type TrackMenuActions,
+} from "./TrackContextMenu";
 
 interface MixScreenProps {
   mixKind: MixKind;
@@ -37,6 +44,7 @@ interface MixScreenProps {
   activeContextType: string | null;
   activeContextId: string | null;
   isPlaying: boolean;
+  menuActions?: TrackMenuActions;
   onRefreshState: () => void;
   onRenewMix: () => void;
   onPlayMix: (startIndex?: number) => void;
@@ -92,6 +100,7 @@ export function MixScreen({
   activeContextType,
   activeContextId,
   isPlaying,
+  menuActions,
   onRefreshState,
   onRenewMix,
   onPlayMix,
@@ -104,6 +113,7 @@ export function MixScreen({
   onNavigate,
 }: MixScreenProps) {
   const [openFeedbackTrackId, setOpenFeedbackTrackId] = useState<string | null>(null);
+  const [menuState, setMenuState] = useState<TrackContextMenuState | null>(null);
   const meta = getMixDisplayMeta(mixKind);
   const ready = isMixReady(mix);
   const isPreparing =
@@ -358,6 +368,18 @@ export function MixScreen({
                   key={mixTrack.id}
                   className="aura-mix-row"
                   onDoubleClick={() => onPlayMix(idx)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenuState({
+                      track: cloudTrack,
+                      x: e.clientX,
+                      y: e.clientY,
+                      context: computeTrackMenuContext(cloudTrack, {
+                        inCloud: true,
+                        isMixContext: true,
+                      }),
+                    });
+                  }}
                 >
                   <div
                     className="aura-tabular"
@@ -541,11 +563,23 @@ export function MixScreen({
                       type="button"
                       className="aura-row-hover aura-subtle-icon-btn"
                       style={{ width: 26, height: 26 }}
-                      title="Lire ensuite dans la file d'attente"
-                      aria-label="Lire ensuite dans la file d'attente"
-                      onClick={() => onEnqueueNext(cloudTrack)}
+                      title={`Plus d'options pour ${cloudTrack.title}`}
+                      aria-label={`Plus d'options pour ${cloudTrack.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setMenuState({
+                          track: cloudTrack,
+                          x: rect.right - 210,
+                          y: rect.bottom + 4,
+                          context: computeTrackMenuContext(cloudTrack, {
+                            inCloud: true,
+                            isMixContext: true,
+                          }),
+                        });
+                      }}
                     >
-                      <ListPlus size={14} />
+                      <MoreHorizontal size={15} />
                     </button>
                   </div>
                 </div>
@@ -554,6 +588,33 @@ export function MixScreen({
           </div>
         </div>
       )}
+
+      <TrackContextMenu
+        menu={menuState}
+        onClose={() => setMenuState(null)}
+        onEnqueueNext={onEnqueueNext}
+        onOpenArtist={(trk, credit?: ArtistCredit) => {
+          const targetName = credit?.name || trk.artist_name;
+          onNavigate({
+            kind: "artist",
+            artistKey: credit?.id || trk.artist_id || `artist::${targetName.toLowerCase()}`,
+            artistName: targetName,
+            coverUri: credit?.picture_uri ?? trk.cover_uri,
+          });
+        }}
+        onOpenAlbum={(trk) =>
+          onNavigate({
+            kind: "album",
+            albumKey:
+              trk.album_id ||
+              `album::${trk.album_title.toLowerCase()}::${trk.artist_name.toLowerCase()}`,
+            albumTitle: trk.album_title,
+            artistName: trk.artist_name,
+            coverUri: trk.cover_uri,
+          })
+        }
+        actions={menuActions}
+      />
     </div>
   );
 }

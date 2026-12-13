@@ -9,9 +9,17 @@ import { PlayerBar } from "./components/PlayerBar";
 import { QueuePanel } from "./components/QueuePanel";
 import { SearchScreen } from "./components/SearchScreen";
 import { ServerStatusBanner } from "./components/ServerStatusBanner";
-import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsScreen, type SettingsUpdateState } from "./components/SettingsScreen";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
+import {
+  AddToPlaylistModal,
+  DeleteCloudTrackModal,
+  EditTrackMetadataModal,
+  ReassignAudioModal,
+} from "./components/TrackActionModals";
+import type { TrackMenuActions } from "./components/TrackContextMenu";
+import { UpdateModal } from "./components/UpdateModal";
 import {
   buildInterleavedMixQueue,
   buildQueueFromContext,
@@ -31,13 +39,13 @@ import {
   type QueueState,
 } from "./state/queueManager";
 import type {
-  AppConfigInput,
   ArtistCredit,
   AuraUiError,
   CacheStats,
   CloudTrack,
   DesktopRoute,
   HealthStatus,
+  HistoryItem,
   MixData,
   MixKind,
   MixProcedureData,
@@ -46,6 +54,9 @@ import type {
   RepeatMode,
   SessionStatus,
   TrackSummary,
+  UpdateProgressEvent,
+  UpdateTrackMetadataInput,
+  YtmCandidate,
 } from "./types";
 import {
   buildMixProfile,
@@ -86,6 +97,7 @@ export function App() {
 
   const [queueOpen, setQueueOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchSubmitTick, setSearchSubmitTick] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [config, setConfig] = useState<PublicAppConfig | null>(null);
@@ -93,6 +105,7 @@ export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [tracks, setTracks] = useState<CloudTrack[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [listeningHistory, setListeningHistory] = useState<HistoryItem[]>([]);
   const [likedAtByTrackId, setLikedAtByTrackId] = useState<Map<string, string>>(
     () => new Map(),
   );
@@ -112,6 +125,23 @@ export function App() {
   const [requestedDownloadIds, setRequestedDownloadIds] = useState<Set<string>>(
     () => new Set(),
   );
+
+  const [updateState, setUpdateState] = useState<SettingsUpdateState>({
+    checking: false,
+    checkResult: null,
+    checkedOnce: false,
+    error: null,
+  });
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateDownloading, setUpdateDownloading] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [updateInstallError, setUpdateInstallError] = useState<string | null>(null);
+
+  const [playlistModalTrack, setPlaylistModalTrack] = useState<CloudTrack | null>(null);
+  const [editMetaModalTrack, setEditMetaModalTrack] = useState<CloudTrack | null>(null);
+  const [reassignModalTrack, setReassignModalTrack] = useState<CloudTrack | null>(null);
+  const [deleteCloudModalTrack, setDeleteCloudModalTrack] = useState<CloudTrack | null>(null);
+  const [trackActionBusy, setTrackActionBusy] = useState(false);
 
   const [queue, setQueue] = useState<QueueState>(() => createInitialQueueState());
   const [isPlaying, setIsPlaying] = useState(false);
@@ -149,6 +179,20 @@ export function App() {
     () => tracks.filter((t) => t.is_liked).length,
     [tracks],
   );
+
+  const recentlyPlayedTracks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: CloudTrack[] = [];
+    for (const item of listeningHistory) {
+      if (seen.has(item.track_id)) continue;
+      const track = trackById.get(item.track_id);
+      if (!track || track.library_visible === false) continue;
+      seen.add(item.track_id);
+      out.push(track);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [listeningHistory, trackById]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -267,6 +311,11 @@ export function App() {
       setMuted(boot.preferences.muted);
       setBannerError(null);
 
+      void api
+        .getListeningHistory(40)
+        .then((items) => setListeningHistory(items))
+        .catch(() => {});
+
       if (boot.snapshot?.current_track_id && !queueRef.current.currentInternalId) {
         const snapshotTracks = resolveSnapshotContextTracks(
           boot.tracks,
@@ -317,10 +366,57 @@ export function App() {
     }
   }, []);
 
+  const checkUpdates = useCallback(
+    async (manual: boolean) => {
+      setUpdateState((prev) => ({ ...prev, checking: true, error: null }));
+      try {
+        const res = await api.checkAppUpdate();
+        setUpdateState({
+          checking: false,
+          checkResult: res,
+          checkedOnce: true,
+          error: null,
+        });
+        if (res.update_available && res.latest) {
+          setUpdateInstallError(null);
+          setUpdateModalOpen(true);
+        } else if (manual) {
+          showToast("AURA est à jour");
+        }
+      } catch (err) {
+        const msg = api.normalizeInvokeError(err).message;
+        setUpdateState((prev) => ({
+          ...prev,
+          checking: false,
+          checkedOnce: true,
+          error: manual ? msg : prev.error,
+        }));
+      }
+    },
+    [showToast],
+  );
+
+  const handleStartUpdateInstall = useCallback(async () => {
+    const latest = updateState.checkResult?.latest;
+    if (!latest || updateDownloading) return;
+    setUpdateDownloading(true);
+    setUpdateInstallError(null);
+    setUpdateProgress({ downloaded_bytes: 0, total_bytes: null, progress: 0 });
+    try {
+      await api.downloadAndInstallUpdate(latest);
+    } catch (err) {
+      setUpdateInstallError(api.normalizeInvokeError(err).message);
+      setUpdateDownloading(false);
+    }
+  }, [updateState.checkResult, updateDownloading]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const init = await refreshHealthAndSession();
+      if (!cancelled) {
+        void checkUpdates(false);
+      }
       if (!cancelled && init?.sess.is_authenticated) {
         await loadLibrary();
       }
@@ -328,7 +424,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [refreshHealthAndSession, loadLibrary]);
+  }, [refreshHealthAndSession, loadLibrary, checkUpdates]);
 
   useEffect(() => {
     const audio = new Audio();
@@ -438,10 +534,17 @@ export function App() {
     const unlistenQuit = listen("aura://app-quitting", () => {
       void flushPlaybackSnapshot();
     });
+    const unlistenUpdateProgress = listen<UpdateProgressEvent>(
+      "aura://update-progress",
+      (event) => {
+        setUpdateProgress(event.payload);
+      },
+    );
     return () => {
       unlistenVis.then((fn) => fn()).catch(() => {});
       unlistenTrayToggle.then((fn) => fn()).catch(() => {});
       unlistenQuit.then((fn) => fn()).catch(() => {});
+      unlistenUpdateProgress.then((fn) => fn()).catch(() => {});
     };
   }, [flushPlaybackSnapshot]);
 
@@ -469,6 +572,18 @@ export function App() {
         }
         const stats = await api.getCacheStats().catch(() => null);
         if (stats) setCacheStats(stats);
+        setListeningHistory((prev) => [
+          {
+            id: `local_${Date.now()}_${track.id}`,
+            track_id: track.id,
+            played_at: new Date().toISOString(),
+            completion_percent: null,
+            was_skipped: false,
+            source_context_type: null,
+            source_context_id: null,
+          },
+          ...prev.filter((item) => item.track_id !== track.id),
+        ]);
         scheduleSnapshotSync();
       } catch (err) {
         setIsBuffering(false);
@@ -639,29 +754,22 @@ export function App() {
     setQueue(createInitialQueueState());
     setTracks([]);
     setPlaylists([]);
+    setListeningHistory([]);
     setLikedAtByTrackId(new Map());
     setWeeklyMix(null);
     setArtistExplorationMix(null);
     setMixProcedures({ weekly: null, artist_exploration: null });
     setRequestedDownloadIds(new Set());
+    setPlaylistModalTrack(null);
+    setEditMetaModalTrack(null);
+    setReassignModalTrack(null);
+    setDeleteCloudModalTrack(null);
     await api.logout();
     const sess = await api.getSessionStatus().catch(() => null);
     setSession(sess);
     setCacheStats(null);
     navigate({ kind: "home" });
   }, [navigate]);
-
-  const handleSaveConfig = useCallback(async (input: AppConfigInput) => {
-    try {
-      const saved = await api.saveAppConfig(input);
-      setConfig(saved);
-      const h = await api.checkServerHealth();
-      setHealth(h);
-      setBannerError(null);
-    } catch (err) {
-      setBannerError(api.normalizeInvokeError(err));
-    }
-  }, []);
 
   const handleVolumeChange = useCallback((nextVolume: number) => {
     setVolume(nextVolume);
@@ -736,6 +844,7 @@ export function App() {
     if (queue.contextType === "FAVORITES") return "Titres likes";
     if (queue.contextType === "LIBRARY") return "Tous les titres";
     if (queue.contextType === "HOME_RECENT") return "Accueil";
+    if (queue.contextType === "RECENTLY_PLAYED") return "Écoutés récemment";
     if (queue.contextType === "SEARCH") return "Recherche";
     if (queue.contextType === "WEEKLY_MIX") return "Ta découverte de la semaine";
     if (queue.contextType === "ARTIST_EXPLORATION") return "Exploration artistes";
@@ -997,6 +1106,189 @@ export function App() {
     [showToast],
   );
 
+  const handleAddTrackToPlaylistConfirm = useCallback(
+    async (playlistId: string, track: CloudTrack) => {
+      const playlist = playlists.find((p) => p.id === playlistId);
+      const nextPos = playlist
+        ? playlist.items.reduce((acc, item) => Math.max(acc, item.position + 1), 0)
+        : 0;
+      setTrackActionBusy(true);
+      try {
+        const added = await api.addTrackToPlaylist(
+          playlistId,
+          track.id,
+          nextPos,
+          queue.contextType,
+          queue.contextId,
+        );
+        setPlaylists((prev) =>
+          prev.map((p) =>
+            p.id === playlistId ? { ...p, items: [...p.items, added] } : p,
+          ),
+        );
+        setPlaylistModalTrack(null);
+        showToast(
+          `« ${track.title} » ajouté à « ${playlist?.name ?? "Playlist"} »`,
+        );
+      } catch (err) {
+        setBannerError(api.normalizeInvokeError(err));
+      } finally {
+        setTrackActionBusy(false);
+      }
+    },
+    [playlists, queue.contextType, queue.contextId, showToast],
+  );
+
+  const handleRemoveFromPlaylist = useCallback(
+    async (playlistId: string, track: CloudTrack) => {
+      try {
+        await api.removeTrackFromPlaylist(playlistId, track.id);
+        setPlaylists((prev) =>
+          prev.map((p) =>
+            p.id === playlistId
+              ? { ...p, items: p.items.filter((i) => i.track_id !== track.id) }
+              : p,
+          ),
+        );
+        showToast(`« ${track.title} » retiré de la playlist`);
+      } catch (err) {
+        setBannerError(api.normalizeInvokeError(err));
+      }
+    },
+    [showToast],
+  );
+
+  const handleSaveTrackMetadata = useCallback(
+    async (trackId: string, input: UpdateTrackMetadataInput) => {
+      setTrackActionBusy(true);
+      try {
+        await api.updateTrackMetadata(trackId, input);
+        setTracks((prev) =>
+          prev.map((t) =>
+            t.id === trackId
+              ? {
+                  ...t,
+                  title: input.title,
+                  artist_name: input.artist_name,
+                  album_title: input.album_title,
+                }
+              : t,
+          ),
+        );
+        setQueue((prev) => ({
+          ...prev,
+          items: prev.items.map((item) =>
+            item.track.id === trackId
+              ? {
+                  ...item,
+                  track: {
+                    ...item.track,
+                    title: input.title,
+                    artist_name: input.artist_name,
+                    album_title: input.album_title,
+                  },
+                }
+              : item,
+          ),
+          canonicalOrder: prev.canonicalOrder.map((item) =>
+            item.track.id === trackId
+              ? {
+                  ...item,
+                  track: {
+                    ...item.track,
+                    title: input.title,
+                    artist_name: input.artist_name,
+                    album_title: input.album_title,
+                  },
+                }
+              : item,
+          ),
+        }));
+        setEditMetaModalTrack(null);
+        showToast("Informations du titre mises à jour");
+      } finally {
+        setTrackActionBusy(false);
+      }
+    },
+    [showToast],
+  );
+
+  const handleSelectAudioCandidate = useCallback(
+    async (track: CloudTrack, candidate: YtmCandidate) => {
+      setTrackActionBusy(true);
+      try {
+        await api.reassignTrackAudio({
+          track_id: track.id,
+          video_id: candidate.video_id,
+          source_hint: {
+            provider_name: "youtube",
+            provider_track_id: candidate.video_id,
+            title: track.title,
+            artist_name: track.artist_name,
+            album_title: track.album_title,
+            cover_uri: track.cover_uri,
+            isrc: track.isrc ?? null,
+            artists: track.artists ?? [],
+          },
+          reason: "wrong_version",
+        });
+        setReassignModalTrack(null);
+        showToast(`Nouvelle version audio en file pour « ${track.title} »`);
+      } catch (err) {
+        setBannerError(api.normalizeInvokeError(err));
+      } finally {
+        setTrackActionBusy(false);
+      }
+    },
+    [showToast],
+  );
+
+  const handleConfirmDeleteCloudTrack = useCallback(
+    async (track: CloudTrack) => {
+      setTrackActionBusy(true);
+      try {
+        await api.deleteCloudTrack(track.id);
+        setTracks((prev) => prev.filter((t) => t.id !== track.id));
+        setQueue((prev) => {
+          const matching = prev.items.filter((item) => item.track.id === track.id);
+          let next = prev;
+          for (const item of matching) {
+            next = removeByInternalId(next, item.internalId);
+          }
+          return next;
+        });
+        if (loadedTrackIdRef.current === track.id) {
+          if (audioRef.current) {
+            audioRef.current.pause();
+            audioRef.current.src = "";
+          }
+          loadedTrackIdRef.current = null;
+          setIsPlaying(false);
+        }
+        setDeleteCloudModalTrack(null);
+        showToast(`« ${track.title} » supprimé du Cloud`);
+      } catch (err) {
+        setBannerError(api.normalizeInvokeError(err));
+      } finally {
+        setTrackActionBusy(false);
+      }
+    },
+    [showToast],
+  );
+
+  const trackMenuActions = useMemo<TrackMenuActions>(
+    () => ({
+      onAddToPlaylist: (track) => setPlaylistModalTrack(track),
+      onRemoveFromPlaylist: (playlistId, track) =>
+        void handleRemoveFromPlaylist(playlistId, track),
+      onEditMetadata: (track) => setEditMetaModalTrack(track),
+      onReassignAudio: (track) => setReassignModalTrack(track),
+      onDeleteFromCloud: (track) => setDeleteCloudModalTrack(track),
+      onRequestDownload: (summary) => void handleRequestDownload(summary),
+    }),
+    [handleRemoveFromPlaylist, handleRequestDownload],
+  );
+
   const handleEnqueueLast = useCallback(
     (track: CloudTrack) => {
       setQueue((prev) => enqueueLast(prev, track));
@@ -1023,6 +1315,12 @@ export function App() {
         onGoForward={goForward}
         onSearchChange={(val) => {
           setSearchQuery(val);
+          if (currentRoute.kind !== "search") {
+            navigate({ kind: "search" });
+          }
+        }}
+        onSearchSubmit={() => {
+          setSearchSubmitTick((n) => n + 1);
           if (currentRoute.kind !== "search") {
             navigate({ kind: "search" });
           }
@@ -1075,6 +1373,7 @@ export function App() {
             <HomeScreen
               session={session}
               tracks={libraryTracks}
+              recentlyPlayedTracks={recentlyPlayedTracks}
               playlists={playlists}
               trackById={trackById}
               likedCount={likedCount}
@@ -1086,6 +1385,7 @@ export function App() {
               activeContextType={queue.contextType}
               activeContextId={queue.contextId}
               isPlaying={isPlaying}
+              menuActions={trackMenuActions}
               onNavigate={navigate}
               onPlayContext={playFromContext}
               onPlayMix={(kind) => handlePlayMix(kind)}
@@ -1115,6 +1415,7 @@ export function App() {
               isPlaying={isPlaying}
               shuffleEnabled={queue.shuffleEnabled}
               requestedDownloadIds={requestedDownloadIds}
+              menuActions={trackMenuActions}
               onRefresh={() => void loadLibrary()}
               onPlayContext={playFromContext}
               onTogglePlay={handleTogglePlay}
@@ -1142,6 +1443,7 @@ export function App() {
               activeContextType={queue.contextType}
               activeContextId={queue.contextId}
               isPlaying={isPlaying}
+              menuActions={trackMenuActions}
               onRefreshState={() =>
                 void handleRefreshSingleMix(currentRoute.mixKind)
               }
@@ -1191,6 +1493,7 @@ export function App() {
               activeContextId={queue.contextId}
               isPlaying={isPlaying}
               shuffleEnabled={queue.shuffleEnabled}
+              menuActions={trackMenuActions}
               onPlayContext={playFromContext}
               onTogglePlay={handleTogglePlay}
               onToggleShuffle={handleToggleShuffle}
@@ -1204,12 +1507,14 @@ export function App() {
           {currentRoute.kind === "search" && (
             <SearchScreen
               query={searchQuery}
+              searchSubmitTick={searchSubmitTick}
               cloudTracks={libraryTracks}
               albums={albums}
               artists={artists}
               activeTrackId={activeTrack?.id ?? null}
               isPlaying={isPlaying}
               requestedDownloadIds={requestedDownloadIds}
+              menuActions={trackMenuActions}
               onQueryChange={(val) => setSearchQuery(val)}
               onSearch={async (q) => {
                 try {
@@ -1235,7 +1540,9 @@ export function App() {
               health={health}
               cacheStats={cacheStats}
               authBusy={authBusy}
-              onSaveConfig={handleSaveConfig}
+              syncingLibrary={loadingLibrary}
+              updateState={updateState}
+              onRefreshLibrary={() => loadLibrary()}
               onCheckHealth={async () => {
                 const h = await api.checkServerHealth().catch(() => null);
                 if (h) setHealth(h);
@@ -1249,6 +1556,15 @@ export function App() {
                 const stats = await api.getCacheStats().catch(() => null);
                 if (stats) setCacheStats(stats);
                 showToast("Cache audio vidé");
+              }}
+              onCheckUpdate={() => checkUpdates(true)}
+              onOpenUpdateModal={() => {
+                setUpdateInstallError(null);
+                setUpdateModalOpen(true);
+              }}
+              onUploadYoutubeCookies={async (cookiesText) => {
+                await api.uploadYoutubeCookies(cookiesText);
+                showToast("Session YouTube mise à jour");
               }}
             />
           )}
@@ -1328,6 +1644,45 @@ export function App() {
         onToggleMute={handleToggleMute}
         onOpenAlbum={openAlbumForTrack}
         onOpenArtist={openArtistForTrack}
+      />
+
+      <UpdateModal
+        open={updateModalOpen}
+        checkResult={updateState.checkResult}
+        downloading={updateDownloading}
+        progress={updateProgress}
+        errorMessage={updateInstallError}
+        onStartInstall={() => void handleStartUpdateInstall()}
+        onDismiss={() => setUpdateModalOpen(false)}
+      />
+
+      <AddToPlaylistModal
+        track={playlistModalTrack}
+        playlists={playlists}
+        busy={trackActionBusy}
+        onAdd={handleAddTrackToPlaylistConfirm}
+        onClose={() => setPlaylistModalTrack(null)}
+      />
+
+      <EditTrackMetadataModal
+        track={editMetaModalTrack}
+        busy={trackActionBusy}
+        onSave={handleSaveTrackMetadata}
+        onClose={() => setEditMetaModalTrack(null)}
+      />
+
+      <ReassignAudioModal
+        track={reassignModalTrack}
+        busy={trackActionBusy}
+        onSelectCandidate={handleSelectAudioCandidate}
+        onClose={() => setReassignModalTrack(null)}
+      />
+
+      <DeleteCloudTrackModal
+        track={deleteCloudModalTrack}
+        busy={trackActionBusy}
+        onConfirm={handleConfirmDeleteCloudTrack}
+        onClose={() => setDeleteCloudModalTrack(null)}
       />
     </div>
   );

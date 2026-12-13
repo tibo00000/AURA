@@ -352,6 +352,51 @@ export interface ProcessMemoryStats {
   active_tickets: number;
 }
 
+export interface AppVersionInfo {
+  version_code: number;
+  version_name: string;
+  download_url: string;
+  sha256: string;
+  release_notes?: string | null;
+  min_supported_version: number;
+}
+
+export interface UpdateCheckResult {
+  current_version_code: number;
+  current_version_name: string;
+  update_available: boolean;
+  is_mandatory: boolean;
+  latest: AppVersionInfo | null;
+}
+
+export interface UpdateProgressEvent {
+  downloaded_bytes: number;
+  total_bytes: number | null;
+  progress: number;
+}
+
+export interface YtmCandidate {
+  video_id: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  duration?: string | null;
+  cover_uri?: string | null;
+}
+
+export interface UpdateTrackMetadataInput {
+  title: string;
+  artist_name: string;
+  album_title: string;
+}
+
+export interface ReassignAudioInput {
+  track_id: string;
+  video_id: string;
+  source_hint?: DownloadSourceHint | null;
+  reason?: string | null;
+}
+
 export type DesktopNavTab =
   | "home"
   | "library"

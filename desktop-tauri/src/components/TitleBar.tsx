@@ -25,6 +25,7 @@ interface TitleBarProps {
   onGoBack: () => void;
   onGoForward: () => void;
   onSearchChange: (value: string) => void;
+  onSearchSubmit?: (value: string) => void;
   onSearchFocus: () => void;
   onClearSearch: () => void;
 }
@@ -42,6 +43,7 @@ export function TitleBar({
   onGoBack,
   onGoForward,
   onSearchChange,
+  onSearchSubmit,
   onSearchFocus,
   onClearSearch,
 }: TitleBarProps) {
@@ -131,6 +133,11 @@ export function TitleBar({
             value={searchQuery}
             onFocus={onSearchFocus}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && searchQuery.trim()) {
+                onSearchSubmit?.(searchQuery.trim());
+              }
+            }}
           />
           {searchQuery ? (
             <button

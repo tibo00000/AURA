@@ -350,6 +350,17 @@ export function moveQueueItemByInternalId(
   };
 }
 
+export function computeDropTargetIndex(
+  fromIdx: number,
+  slotIdx: number,
+  length: number,
+): number {
+  if (length <= 0) return 0;
+  const clampedSlot = Math.max(0, Math.min(slotIdx, length));
+  const target = clampedSlot > fromIdx ? clampedSlot - 1 : clampedSlot;
+  return Math.max(0, Math.min(target, length - 1));
+}
+
 export function updateTrackLikeInQueue(
   state: QueueState,
   trackId: string,

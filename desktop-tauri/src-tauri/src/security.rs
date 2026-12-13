@@ -124,6 +124,17 @@ pub fn default_cache_root() -> PathBuf {
         .join("streams")
 }
 
+pub fn default_updates_dir() -> PathBuf {
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        return PathBuf::from(local_app_data)
+            .join("com.aura.music.desktop.tauri")
+            .join("updates");
+    }
+    std::env::temp_dir()
+        .join("aura-desktop-tauri-preview")
+        .join("updates")
+}
+
 #[derive(Debug, Clone)]
 pub struct SecureVaultStore {
     path: PathBuf,
@@ -207,51 +218,120 @@ impl SecureVaultStore {
     }
 }
 
+#[derive(Default)]
+pub struct BuildEmbeddedConfig<'a> {
+    pub api_base_url: Option<&'a str>,
+    pub supabase_url: Option<&'a str>,
+    pub supabase_anon_key: Option<&'a str>,
+}
+
 pub fn resolve_runtime_config(vault: &VaultData) -> ResolvedRuntimeConfig {
-    let mut api_base_url = vault.api_base_url.clone().unwrap_or_default();
-    let mut supabase_url = vault.supabase_url.clone().unwrap_or_default();
-    let mut supabase_anon_key = vault.supabase_anon_key.clone().unwrap_or_default();
-    let mut source = if !api_base_url.is_empty() && !supabase_url.is_empty() && !supabase_anon_key.is_empty() {
+    let env_api = std::env::var("AURA_API_BASE_URL").ok();
+    let env_supa = std::env::var("SUPABASE_URL").ok();
+    let env_anon = std::env::var("SUPABASE_ANON_KEY").ok();
+    let embedded = BuildEmbeddedConfig {
+        api_base_url: option_env!("AURA_BUILD_API_BASE_URL"),
+        supabase_url: option_env!("AURA_BUILD_SUPABASE_URL"),
+        supabase_anon_key: option_env!("AURA_BUILD_SUPABASE_ANON_KEY"),
+    };
+    let dev_props = load_dev_local_properties();
+    resolve_config_with_fallbacks(
+        vault,
+        env_api.as_deref(),
+        env_supa.as_deref(),
+        env_anon.as_deref(),
+        &embedded,
+        dev_props.as_ref(),
+    )
+}
+
+fn pick_non_empty(val: Option<&str>, strip_slash: bool) -> Option<String> {
+    val.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if strip_slash {
+                s.trim_end_matches('/').to_string()
+            } else {
+                s.to_string()
+            }
+        })
+}
+
+pub fn resolve_config_with_fallbacks(
+    vault: &VaultData,
+    env_api_base_url: Option<&str>,
+    env_supabase_url: Option<&str>,
+    env_supabase_anon_key: Option<&str>,
+    embedded: &BuildEmbeddedConfig<'_>,
+    dev_props: Option<&DevLocalProps>,
+) -> ResolvedRuntimeConfig {
+    let mut api_base_url = pick_non_empty(vault.api_base_url.as_deref(), true).unwrap_or_default();
+    let mut supabase_url = pick_non_empty(vault.supabase_url.as_deref(), true).unwrap_or_default();
+    let mut supabase_anon_key =
+        pick_non_empty(vault.supabase_anon_key.as_deref(), false).unwrap_or_default();
+    let mut source = if !api_base_url.is_empty()
+        && !supabase_url.is_empty()
+        && !supabase_anon_key.is_empty()
+    {
         "vault".to_string()
     } else {
         String::new()
     };
 
     if api_base_url.is_empty() {
-        if let Ok(v) = std::env::var("AURA_API_BASE_URL") {
-            if !v.trim().is_empty() {
-                api_base_url = v.trim().trim_end_matches('/').to_string();
-                if source.is_empty() {
-                    source = "env".to_string();
-                }
+        if let Some(v) = pick_non_empty(env_api_base_url, true) {
+            api_base_url = v;
+            if source.is_empty() {
+                source = "env".to_string();
             }
         }
     }
     if supabase_url.is_empty() {
-        if let Ok(v) = std::env::var("SUPABASE_URL") {
-            if !v.trim().is_empty() {
-                supabase_url = v.trim().trim_end_matches('/').to_string();
-                if source.is_empty() {
-                    source = "env".to_string();
-                }
+        if let Some(v) = pick_non_empty(env_supabase_url, true) {
+            supabase_url = v;
+            if source.is_empty() {
+                source = "env".to_string();
             }
         }
     }
     if supabase_anon_key.is_empty() {
-        if let Ok(v) = std::env::var("SUPABASE_ANON_KEY") {
-            if !v.trim().is_empty() {
-                supabase_anon_key = v.trim().to_string();
-                if source.is_empty() {
-                    source = "env".to_string();
-                }
+        if let Some(v) = pick_non_empty(env_supabase_anon_key, false) {
+            supabase_anon_key = v;
+            if source.is_empty() {
+                source = "env".to_string();
+            }
+        }
+    }
+
+    if api_base_url.is_empty() {
+        if let Some(v) = pick_non_empty(embedded.api_base_url, true) {
+            api_base_url = v;
+            if source.is_empty() {
+                source = "embedded".to_string();
+            }
+        }
+    }
+    if supabase_url.is_empty() {
+        if let Some(v) = pick_non_empty(embedded.supabase_url, true) {
+            supabase_url = v;
+            if source.is_empty() {
+                source = "embedded".to_string();
+            }
+        }
+    }
+    if supabase_anon_key.is_empty() {
+        if let Some(v) = pick_non_empty(embedded.supabase_anon_key, false) {
+            supabase_anon_key = v;
+            if source.is_empty() {
+                source = "embedded".to_string();
             }
         }
     }
 
     if api_base_url.is_empty() || supabase_url.is_empty() || supabase_anon_key.is_empty() {
-        if let Some(props) = load_dev_local_properties() {
+        if let Some(props) = dev_props {
             if api_base_url.is_empty() {
-                if let Some(v) = props.api_base_url {
+                if let Some(v) = pick_non_empty(props.api_base_url.as_deref(), true) {
                     api_base_url = v;
                     if source.is_empty() {
                         source = "local.properties".to_string();
@@ -259,7 +339,7 @@ pub fn resolve_runtime_config(vault: &VaultData) -> ResolvedRuntimeConfig {
                 }
             }
             if supabase_url.is_empty() {
-                if let Some(v) = props.supabase_url {
+                if let Some(v) = pick_non_empty(props.supabase_url.as_deref(), true) {
                     supabase_url = v;
                     if source.is_empty() {
                         source = "local.properties".to_string();
@@ -267,7 +347,7 @@ pub fn resolve_runtime_config(vault: &VaultData) -> ResolvedRuntimeConfig {
                 }
             }
             if supabase_anon_key.is_empty() {
-                if let Some(v) = props.supabase_anon_key {
+                if let Some(v) = pick_non_empty(props.supabase_anon_key.as_deref(), false) {
                     supabase_anon_key = v;
                     if source.is_empty() {
                         source = "local.properties".to_string();
@@ -282,9 +362,9 @@ pub fn resolve_runtime_config(vault: &VaultData) -> ResolvedRuntimeConfig {
     }
 
     ResolvedRuntimeConfig {
-        api_base_url: api_base_url.trim().trim_end_matches('/').to_string(),
-        supabase_url: supabase_url.trim().trim_end_matches('/').to_string(),
-        supabase_anon_key: supabase_anon_key.trim().to_string(),
+        api_base_url,
+        supabase_url,
+        supabase_anon_key,
         config_source: source,
     }
 }
@@ -318,10 +398,10 @@ pub fn to_session_status(session: Option<&StoredSession>, auth_reason: Option<St
 }
 
 #[derive(Default)]
-struct DevLocalProps {
-    api_base_url: Option<String>,
-    supabase_url: Option<String>,
-    supabase_anon_key: Option<String>,
+pub struct DevLocalProps {
+    pub api_base_url: Option<String>,
+    pub supabase_url: Option<String>,
+    pub supabase_anon_key: Option<String>,
 }
 
 fn load_dev_local_properties() -> Option<DevLocalProps> {
@@ -528,5 +608,48 @@ mod tests {
         assert!(normalize_base_url("https://aura.example.com/").is_ok());
         assert!(normalize_base_url("http://127.0.0.1:8000").is_ok());
         assert!(normalize_base_url("http://remote-server.com").is_err());
+    }
+
+    #[test]
+    fn resolve_config_respects_vault_over_env_over_embedded() {
+        let embedded = BuildEmbeddedConfig {
+            api_base_url: Some("https://embedded-api.example/"),
+            supabase_url: Some("https://embedded-supa.example/"),
+            supabase_anon_key: Some("embedded-anon-key"),
+        };
+
+        let from_embedded =
+            resolve_config_with_fallbacks(&VaultData::default(), None, None, None, &embedded, None);
+        assert_eq!(from_embedded.config_source, "embedded");
+        assert_eq!(from_embedded.api_base_url, "https://embedded-api.example");
+        assert_eq!(from_embedded.supabase_url, "https://embedded-supa.example");
+        assert_eq!(from_embedded.supabase_anon_key, "embedded-anon-key");
+
+        let from_env = resolve_config_with_fallbacks(
+            &VaultData::default(),
+            Some("https://env-api.example/"),
+            Some("https://env-supa.example"),
+            Some("env-anon-key"),
+            &embedded,
+            None,
+        );
+        assert_eq!(from_env.config_source, "env");
+        assert_eq!(from_env.api_base_url, "https://env-api.example");
+
+        let from_vault = resolve_config_with_fallbacks(
+            &VaultData {
+                api_base_url: Some("https://vault-api.example/".to_string()),
+                supabase_url: Some("https://vault-supa.example".to_string()),
+                supabase_anon_key: Some("vault-anon-key".to_string()),
+                ..Default::default()
+            },
+            Some("https://env-api.example"),
+            Some("https://env-supa.example"),
+            Some("env-anon-key"),
+            &embedded,
+            None,
+        );
+        assert_eq!(from_vault.config_source, "vault");
+        assert_eq!(from_vault.api_base_url, "https://vault-api.example");
     }
 }

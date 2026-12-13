@@ -641,3 +641,72 @@ pub struct ProcessMemoryStats {
     pub stream_cache_files: usize,
     pub active_tickets: usize,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppVersionInfo {
+    pub version_code: u32,
+    pub version_name: String,
+    pub download_url: String,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub release_notes: Option<String>,
+    #[serde(default = "default_min_supported_version")]
+    pub min_supported_version: u32,
+}
+
+fn default_min_supported_version() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateCheckResult {
+    pub current_version_code: u32,
+    pub current_version_name: String,
+    pub update_available: bool,
+    pub is_mandatory: bool,
+    pub latest: Option<AppVersionInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateProgressEvent {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub progress: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct YtmCandidate {
+    pub video_id: String,
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub album: Option<String>,
+    #[serde(default)]
+    pub duration: Option<String>,
+    #[serde(default)]
+    pub cover_uri: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CandidatesQueryResponse {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub items: Vec<YtmCandidate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateTrackMetadataInput {
+    pub title: String,
+    pub artist_name: String,
+    pub album_title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReassignAudioInput {
+    pub track_id: String,
+    pub video_id: String,
+    #[serde(default)]
+    pub source_hint: Option<DownloadSourceHint>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}

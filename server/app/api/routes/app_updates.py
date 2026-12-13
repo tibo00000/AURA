@@ -114,7 +114,7 @@ def get_app_version(
         default_version = AppVersionResponse(
             version_code=1,
             version_name="1.0.0",
-            download_url="/app/updates/desktop/latest.msi",
+            download_url="/app/updates/desktop/latest-setup.exe",
             sha256="",
             release_notes="Aucune mise à jour disponible.",
             min_supported_version=1,

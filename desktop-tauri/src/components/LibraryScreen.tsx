@@ -30,6 +30,12 @@ import {
   sortByStrictAddedDesc,
 } from "../utils/libraryCatalog";
 import { CoverArt, MosaicCover } from "./CoverArt";
+import {
+  computeTrackMenuContext,
+  TrackContextMenu,
+  type TrackContextMenuState,
+  type TrackMenuActions,
+} from "./TrackContextMenu";
 import { TrackTable } from "./TrackRow";
 
 function summaryToCloudTrack(item: TrackSummary): CloudTrack {
@@ -77,6 +83,10 @@ interface HeroDetailScreenProps {
   extraContent?: ReactNode;
   filterValue?: string;
   onFilterChange?: (val: string) => void;
+  playlistId?: string | null;
+  currentArtistKey?: string | null;
+  currentAlbumKey?: string | null;
+  menuActions?: TrackMenuActions;
   onPlayContext: (
     tracks: CloudTrack[],
     index: number,
@@ -114,6 +124,10 @@ export function HeroDetailScreen({
   extraContent,
   filterValue,
   onFilterChange,
+  playlistId,
+  currentArtistKey,
+  currentAlbumKey,
+  menuActions,
   onPlayContext,
   onTogglePlay,
   onToggleShuffle,
@@ -300,6 +314,10 @@ export function HeroDetailScreen({
           showDate={showDate}
           contextType={contextType}
           contextId={contextId}
+          playlistId={playlistId}
+          currentArtistKey={currentArtistKey}
+          currentAlbumKey={currentAlbumKey}
+          menuActions={menuActions}
           onPlayContext={onPlayContext}
           onEnqueueNext={onEnqueueNext}
           onToggleLike={onToggleLike}
@@ -327,6 +345,7 @@ interface LibraryScreenProps {
   isPlaying: boolean;
   shuffleEnabled: boolean;
   requestedDownloadIds?: Set<string>;
+  menuActions?: TrackMenuActions;
   onRefresh: () => void;
   onPlayContext: (
     tracks: CloudTrack[],
@@ -357,6 +376,7 @@ export function LibraryScreen({
   isPlaying,
   shuffleEnabled,
   requestedDownloadIds,
+  menuActions,
   onRefresh,
   onPlayContext,
   onTogglePlay,
@@ -370,6 +390,7 @@ export function LibraryScreen({
   const [filterText, setFilterText] = useState("");
   const [artistDetails, setArtistDetails] = useState<ArtistDetailsResponse | null>(null);
   const [albumDetails, setAlbumDetails] = useState<AlbumDetailsResponse | null>(null);
+  const [catalogMenuState, setCatalogMenuState] = useState<TrackContextMenuState | null>(null);
 
   const artistRouteKey = route.kind === "artist" ? route.artistKey : null;
   const albumRouteKey = route.kind === "album" ? route.albumKey : null;
@@ -474,6 +495,8 @@ export function LibraryScreen({
         shuffleEnabled={shuffleEnabled}
         showDate
         loading={loading}
+        playlistId={playlist.id}
+        menuActions={menuActions}
         emptyMessage="Cette playlist ne contient aucun morceau disponible en streaming."
         onPlayContext={onPlayContext}
         onTogglePlay={onTogglePlay}
@@ -530,6 +553,8 @@ export function LibraryScreen({
         shuffleEnabled={shuffleEnabled}
         showDate={false}
         loading={loading}
+        currentAlbumKey={route.albumKey}
+        menuActions={menuActions}
         emptyMessage={
           onlineMissingTracks.length > 0
             ? "Aucune piste de cet album n'est encore dans votre Cloud. Utilisez la liste catalogue ci-dessous."
@@ -560,7 +585,21 @@ export function LibraryScreen({
                       style={{
                         minHeight: 46,
                         padding: "4px 8px",
-                        gridTemplateColumns: "36px minmax(0, 1fr) auto 46px",
+                        gridTemplateColumns: "36px minmax(0, 1fr) auto 46px 26px",
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setCatalogMenuState({
+                          track: cloudTrack,
+                          x: e.clientX,
+                          y: e.clientY,
+                          context: computeTrackMenuContext(cloudTrack, {
+                            inCloud: Boolean(item.is_available_in_cloud),
+                            summary: item,
+                            isDownloadRequested: requested,
+                            currentAlbumKey: route.albumKey,
+                          }),
+                        });
                       }}
                     >
                       <CoverArt
@@ -608,10 +647,58 @@ export function LibraryScreen({
                       <span className="aura-tabular" style={{ fontSize: 12, color: "var(--aura-text-secondary)", textAlign: "right" }}>
                         {formatDurationMs(item.duration_ms ?? 0)}
                       </span>
+                      <button
+                        type="button"
+                        className="aura-row-hover aura-subtle-icon-btn"
+                        style={{ width: 24, height: 24 }}
+                        title={`Plus d'options pour ${item.title}`}
+                        aria-label={`Plus d'options pour ${item.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setCatalogMenuState({
+                            track: cloudTrack,
+                            x: rect.right - 210,
+                            y: rect.bottom + 4,
+                            context: computeTrackMenuContext(cloudTrack, {
+                              inCloud: Boolean(item.is_available_in_cloud),
+                              summary: item,
+                              isDownloadRequested: requested,
+                              currentAlbumKey: route.albumKey,
+                            }),
+                          });
+                        }}
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
                     </div>
                   );
                 })}
               </div>
+              <TrackContextMenu
+                menu={catalogMenuState}
+                onClose={() => setCatalogMenuState(null)}
+                onEnqueueNext={onEnqueueNext}
+                onOpenArtist={(trk, credit) => {
+                  const targetName = credit?.name || trk.artist_name;
+                  onNavigate({
+                    kind: "artist",
+                    artistKey: credit?.id || trk.artist_id || `artist::${targetName.toLowerCase()}`,
+                    artistName: targetName,
+                    coverUri: credit?.picture_uri ?? trk.cover_uri,
+                  });
+                }}
+                onOpenAlbum={(trk) =>
+                  onNavigate({
+                    kind: "album",
+                    albumKey: trk.album_id || `album::${trk.album_title.toLowerCase()}::${trk.artist_name.toLowerCase()}`,
+                    albumTitle: trk.album_title,
+                    artistName: trk.artist_name,
+                    coverUri: trk.cover_uri,
+                  })
+                }
+                actions={menuActions}
+              />
             </section>
           ) : undefined
         }
@@ -672,6 +759,8 @@ export function LibraryScreen({
         shuffleEnabled={shuffleEnabled}
         showDate={false}
         loading={loading}
+        currentArtistKey={route.artistKey}
+        menuActions={menuActions}
         emptyMessage="Aucun titre de cet artiste n'est encore disponible sur votre Cloud."
         onPlayContext={onPlayContext}
         onTogglePlay={onTogglePlay}
@@ -776,7 +865,21 @@ export function LibraryScreen({
                           style={{
                             minHeight: 46,
                             padding: "4px 8px",
-                            gridTemplateColumns: "36px minmax(0, 1fr) auto 46px",
+                            gridTemplateColumns: "36px minmax(0, 1fr) auto 46px 26px",
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setCatalogMenuState({
+                              track: cloudTrack,
+                              x: e.clientX,
+                              y: e.clientY,
+                              context: computeTrackMenuContext(cloudTrack, {
+                                inCloud: Boolean(item.is_available_in_cloud),
+                                summary: item,
+                                isDownloadRequested: requested,
+                                currentArtistKey: route.artistKey,
+                              }),
+                            });
                           }}
                         >
                           <CoverArt src={item.cover_uri} alt={item.title} seed={item.id} size={36} radius={4} />
@@ -815,10 +918,61 @@ export function LibraryScreen({
                           <span className="aura-tabular" style={{ fontSize: 12, color: "var(--aura-text-secondary)", textAlign: "right" }}>
                             {formatDurationMs(item.duration_ms ?? 0)}
                           </span>
+                          <button
+                            type="button"
+                            className="aura-row-hover aura-subtle-icon-btn"
+                            style={{ width: 24, height: 24 }}
+                            title={`Plus d'options pour ${item.title}`}
+                            aria-label={`Plus d'options pour ${item.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setCatalogMenuState({
+                                track: cloudTrack,
+                                x: rect.right - 210,
+                                y: rect.bottom + 4,
+                                context: computeTrackMenuContext(cloudTrack, {
+                                  inCloud: Boolean(item.is_available_in_cloud),
+                                  summary: item,
+                                  isDownloadRequested: requested,
+                                  currentArtistKey: route.artistKey,
+                                }),
+                              });
+                            }}
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
                         </div>
                       );
                     })}
                   </div>
+                  <TrackContextMenu
+                    menu={catalogMenuState}
+                    onClose={() => setCatalogMenuState(null)}
+                    onEnqueueNext={onEnqueueNext}
+                    onOpenArtist={(trk, credit) => {
+                      const targetName = credit?.name || trk.artist_name;
+                      onNavigate({
+                        kind: "artist",
+                        artistKey:
+                          credit?.id || trk.artist_id || `artist::${targetName.toLowerCase()}`,
+                        artistName: targetName,
+                        coverUri: credit?.picture_uri ?? trk.cover_uri,
+                      });
+                    }}
+                    onOpenAlbum={(trk) =>
+                      onNavigate({
+                        kind: "album",
+                        albumKey:
+                          trk.album_id ||
+                          `album::${trk.album_title.toLowerCase()}::${trk.artist_name.toLowerCase()}`,
+                        albumTitle: trk.album_title,
+                        artistName: trk.artist_name,
+                        coverUri: trk.cover_uri,
+                      })
+                    }
+                    actions={menuActions}
+                  />
                 </section>
               )}
 
@@ -922,6 +1076,7 @@ export function LibraryScreen({
       loading={loading}
       filterValue={filterText}
       onFilterChange={setFilterText}
+      menuActions={menuActions}
       emptyMessage={
         q
           ? `Aucun titre ne correspond à « ${filterText} ».`

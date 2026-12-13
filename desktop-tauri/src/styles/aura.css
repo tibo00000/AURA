@@ -658,17 +658,17 @@ input:focus-visible,
 .aura-quick-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 12px;
 }
 
 .aura-quick-card {
-  height: 50px;
-  border-radius: 5px;
+  height: 68px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-right: 10px;
+  gap: 12px;
+  padding-right: 12px;
   overflow: hidden;
   text-align: left;
   position: relative;
@@ -681,8 +681,8 @@ input:focus-visible,
 
 .aura-quick-play {
   margin-left: auto;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: var(--aura-accent);
   color: var(--aura-on-accent);
@@ -1237,67 +1237,40 @@ input:focus-visible,
   }
 }
 
-/* Responsive conteneur central (quand la file est ouverte en fenêtre 1000px) */
-@container center (max-width: 660px) {
-  .aura-hero-section {
-    padding: 16px 18px 12px;
-    gap: 14px;
-  }
+/* Écoutés récemment (Accueil agrandi) */
+.aura-recent-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
 
-  .aura-hero-cover-box {
-    width: 112px !important;
-    height: 112px !important;
-  }
+.aura-recent-card {
+  padding: 14px;
+  border-radius: 8px;
+}
 
-  .aura-hero-title {
-    font-size: 28px;
-  }
-
-  .aura-play-orange.hero {
-    width: 48px;
-    height: 48px;
-  }
-
-  .aura-quick-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .aura-media-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .aura-col-added {
-    display: none;
-  }
-
-  .aura-track-header,
-  .aura-track-row {
-    grid-template-columns: 28px minmax(0, 1.5fr) minmax(0, 1fr) 28px 44px 28px;
-  }
-
-  .aura-search-top-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .aura-discovery-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.aura-media-card .aura-card-play.aura-recent-play {
+  width: 44px;
+  height: 44px;
+  right: 20px;
+  bottom: 66px;
 }
 
 /* Cartes Découvertes (Accueil) */
 .aura-discovery-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
 .aura-discovery-card {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 6px;
+  gap: 16px;
+  min-height: 112px;
+  padding: 16px 18px;
+  border-radius: 8px;
   background: var(--aura-bg-card);
   cursor: pointer;
   transition: background 110ms ease;
@@ -1308,9 +1281,9 @@ input:focus-visible,
 }
 
 .aura-discovery-icon-tile {
-  width: 56px;
-  height: 56px;
-  border-radius: 5px;
+  width: 88px;
+  height: 88px;
+  border-radius: 6px;
   background: var(--aura-bg-surface);
   display: flex;
   align-items: center;
@@ -1319,8 +1292,8 @@ input:focus-visible,
 }
 
 .aura-discovery-play {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   opacity: 0;
   flex-shrink: 0;
   transition: opacity 110ms ease, transform 110ms ease, background 110ms ease;
@@ -1510,4 +1483,324 @@ input:focus-visible,
 .aura-sidebar-nav-btn.selected {
   background: var(--aura-bg-selected);
   color: var(--aura-text-primary);
+}
+
+/* File d'attente : Drag & Drop */
+body.aura-grabbing,
+body.aura-grabbing * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+.aura-queue-draggable {
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+}
+
+.aura-queue-grip {
+  color: var(--aura-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.45;
+  transition: opacity 100ms ease, color 100ms ease;
+}
+
+.aura-queue-draggable:hover .aura-queue-grip {
+  opacity: 1;
+  color: var(--aura-text-secondary);
+}
+
+.aura-queue-draggable.is-dragging {
+  opacity: 0.4;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.aura-queue-draggable.is-drop-before::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--aura-accent);
+  pointer-events: none;
+}
+
+.aura-queue-draggable.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--aura-accent);
+  pointer-events: none;
+}
+
+/* Menu contextuel TrackRow (Portal) */
+.aura-track-menu {
+  position: fixed;
+  z-index: 120;
+  width: 232px;
+  background: var(--aura-bg-selected);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  padding: 5px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aura-menu-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 3px 6px;
+}
+
+.aura-menu-item.danger {
+  color: #ff8a8a;
+}
+
+.aura-menu-item.danger:hover {
+  background: rgba(255, 82, 82, 0.18);
+  color: #ffd4d4;
+}
+
+/* Modales AURA (OTA, Track actions) */
+.aura-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.aura-modal-card {
+  width: 100%;
+  max-width: 470px;
+  background: var(--aura-bg-card);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.aura-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aura-modal-title {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.aura-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.aura-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.aura-modal-list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  text-align: left;
+  transition: background 100ms ease;
+}
+
+.aura-modal-list-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.aura-modal-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.aura-modal-alert.warn {
+  background: rgba(255, 107, 0, 0.15);
+  color: #ffd8b8;
+}
+
+.aura-modal-alert.error {
+  background: rgba(255, 82, 82, 0.16);
+  color: #ffd4d4;
+}
+
+.aura-update-notes {
+  background: var(--aura-bg-surface);
+  border-radius: 6px;
+  padding: 12px 14px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.aura-pill-btn.danger {
+  background: rgba(255, 82, 82, 0.22);
+  color: #ffd4d4;
+}
+
+.aura-pill-btn.danger:hover:not(:disabled) {
+  background: rgba(255, 82, 82, 0.36);
+}
+
+/* Paramètres diagnostic & icône */
+.aura-diagnostic-details {
+  gap: 0;
+}
+
+.aura-diagnostic-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.aura-diagnostic-summary::-webkit-details-marker {
+  display: none;
+}
+
+@keyframes aura-spin-keyframes {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.aura-spin {
+  animation: aura-spin-keyframes 0.9s linear infinite;
+}
+
+/* Recherches récentes (SearchScreen au repos) */
+.aura-recent-search-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.aura-recent-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--aura-bg-card);
+  border-radius: 6px;
+  padding: 4px 6px 4px 10px;
+  transition: background 100ms ease;
+}
+
+.aura-recent-search-row:hover {
+  background: var(--aura-bg-selected);
+}
+
+.aura-recent-search-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 5px 0;
+  color: var(--aura-text-primary);
+}
+
+.aura-recent-search-remove {
+  opacity: 0;
+  transition: opacity 100ms ease, background 100ms ease;
+}
+
+.aura-recent-search-row:hover .aura-recent-search-remove,
+.aura-recent-search-row:focus-within .aura-recent-search-remove {
+  opacity: 1;
+}
+
+/* Responsive conteneur central (quand la file est ouverte en fenêtre 1000px) */
+@container center (max-width: 660px) {
+  .aura-hero-section {
+    padding: 16px 18px 12px;
+    gap: 14px;
+  }
+
+  .aura-hero-cover-box {
+    width: 112px !important;
+    height: 112px !important;
+  }
+
+  .aura-hero-title {
+    font-size: 28px;
+  }
+
+  .aura-play-orange.hero {
+    width: 48px;
+    height: 48px;
+  }
+
+  .aura-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .aura-media-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .aura-recent-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .aura-recent-search-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aura-col-added {
+    display: none;
+  }
+
+  .aura-track-header,
+  .aura-track-row {
+    grid-template-columns: 28px minmax(0, 1.5fr) minmax(0, 1fr) 28px 44px 28px;
+  }
+
+  .aura-search-top-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aura-discovery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

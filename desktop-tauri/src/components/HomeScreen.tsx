@@ -17,11 +17,18 @@ import {
 } from "../utils/libraryCatalog";
 import { CoverArt, LikedCover, MosaicCover } from "./CoverArt";
 import { getMixStatusLabel } from "./MixScreen";
+import {
+  computeTrackMenuContext,
+  TrackContextMenu,
+  type TrackContextMenuState,
+  type TrackMenuActions,
+} from "./TrackContextMenu";
 import { TrackTable } from "./TrackRow";
 
 interface HomeScreenProps {
   session: SessionStatus | null;
   tracks: CloudTrack[];
+  recentlyPlayedTracks: CloudTrack[];
   playlists: Playlist[];
   trackById: Map<string, CloudTrack>;
   likedCount: number;
@@ -33,6 +40,7 @@ interface HomeScreenProps {
   activeContextType: string | null;
   activeContextId: string | null;
   isPlaying: boolean;
+  menuActions?: TrackMenuActions;
   onNavigate: (route: DesktopRoute) => void;
   onPlayContext: (
     tracks: CloudTrack[],
@@ -51,6 +59,7 @@ interface HomeScreenProps {
 export function HomeScreen({
   session,
   tracks,
+  recentlyPlayedTracks,
   playlists,
   trackById,
   likedCount,
@@ -62,6 +71,7 @@ export function HomeScreen({
   activeContextType,
   activeContextId,
   isPlaying,
+  menuActions,
   onNavigate,
   onPlayContext,
   onPlayMix,
@@ -71,6 +81,8 @@ export function HomeScreen({
   onLogin,
   authBusy,
 }: HomeScreenProps) {
+  const [recentMenuState, setRecentMenuState] = useState<TrackContextMenuState | null>(null);
+
   if (!session?.is_authenticated) {
     return (
       <AuthWelcomeCard
@@ -204,12 +216,12 @@ export function HomeScreen({
                         onClick={() => onNavigate(item.route)}
                       >
                         {item.kind === "liked" ? (
-                          <LikedCover size={50} radius={0} />
+                          <LikedCover size={68} radius={0} />
                         ) : item.kind === "playlist" && !item.coverUri ? (
                           <MosaicCover
                             tracks={item.playTracks}
                             fallbackLabel={item.title}
-                            size={50}
+                            size={68}
                             radius={0}
                           />
                         ) : (
@@ -217,13 +229,13 @@ export function HomeScreen({
                             src={item.coverUri}
                             alt={item.title}
                             seed={item.key}
-                            size={50}
+                            size={68}
                             radius={0}
                           />
                         )}
                         <span
                           className="aura-ellipsis"
-                          style={{ fontWeight: 700, fontSize: 12.5 }}
+                          style={{ fontWeight: 700, fontSize: 14 }}
                         >
                           {item.title}
                         </span>
@@ -246,10 +258,10 @@ export function HomeScreen({
                           }}
                         >
                           {ctxPlaying ? (
-                            <Pause size={13} fill="#000000" stroke="#000000" />
+                            <Pause size={15} fill="#000000" stroke="#000000" />
                           ) : (
                             <Play
-                              size={13}
+                              size={15}
                               fill="#000000"
                               stroke="#000000"
                               style={{ marginLeft: 1.5 }}
@@ -263,9 +275,122 @@ export function HomeScreen({
               </div>
             )}
 
+            {recentlyPlayedTracks.length > 0 && (
+              <section>
+                <div className="aura-section-header">
+                  <h2 className="aura-section-title" style={{ fontSize: 20 }}>
+                    Écoutés récemment
+                  </h2>
+                </div>
+                <div className="aura-recent-grid">
+                  {recentlyPlayedTracks.slice(0, 8).map((track, idx) => {
+                    const trackPlaying = isPlaying && activeTrackId === track.id;
+                    return (
+                      <div
+                        key={`recent-${track.id}-${idx}`}
+                        role="button"
+                        tabIndex={0}
+                        className="aura-media-card aura-recent-card"
+                        onClick={() =>
+                          onPlayContext(
+                            recentlyPlayedTracks,
+                            idx,
+                            "RECENTLY_PLAYED",
+                            null,
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onPlayContext(
+                              recentlyPlayedTracks,
+                              idx,
+                              "RECENTLY_PLAYED",
+                              null,
+                            );
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setRecentMenuState({
+                            track,
+                            x: e.clientX,
+                            y: e.clientY,
+                            context: computeTrackMenuContext(track, { inCloud: true }),
+                          });
+                        }}
+                      >
+                        <div style={{ marginBottom: 12 }}>
+                          <CoverArt
+                            src={track.cover_uri}
+                            alt={track.title}
+                            seed={`${track.album_title}-${track.artist_name}`}
+                            fluid
+                            radius={6}
+                            shadow
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="aura-play-orange aura-card-play aura-recent-play"
+                          title={trackPlaying ? "Pause" : `Lire ${track.title}`}
+                          aria-label={trackPlaying ? "Pause" : `Lire ${track.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPlayContext(
+                              recentlyPlayedTracks,
+                              idx,
+                              "RECENTLY_PLAYED",
+                              null,
+                            );
+                          }}
+                        >
+                          {trackPlaying ? (
+                            <Pause size={17} fill="#000000" stroke="#000000" />
+                          ) : (
+                            <Play
+                              size={17}
+                              fill="#000000"
+                              stroke="#000000"
+                              style={{ marginLeft: 2 }}
+                            />
+                          )}
+                        </button>
+                        <div
+                          className="aura-ellipsis"
+                          style={{
+                            fontWeight: 700,
+                            fontSize: 14.5,
+                            color:
+                              activeTrackId === track.id
+                                ? "var(--aura-accent)"
+                                : "var(--aura-text-primary)",
+                          }}
+                        >
+                          {track.title}
+                        </div>
+                        <div
+                          className="aura-ellipsis"
+                          style={{
+                            fontSize: 12.5,
+                            color: "var(--aura-text-secondary)",
+                            marginTop: 3,
+                          }}
+                        >
+                          {track.artist_name}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             <section>
               <div className="aura-section-header">
-                <h2 className="aura-section-title">Découvertes</h2>
+                <h2 className="aura-section-title" style={{ fontSize: 20 }}>
+                  Découvertes
+                </h2>
               </div>
               <div className="aura-discovery-grid">
                 {discoveryCards.map((card) => {
@@ -298,24 +423,24 @@ export function HomeScreen({
                         <MosaicCover
                           tracks={mixTracks}
                           fallbackLabel={card.title}
-                          size={56}
-                          radius={5}
+                          size={88}
+                          radius={6}
                         />
                       ) : (
                         <div className="aura-discovery-icon-tile">
-                          <Sparkles size={20} color="#FF6B00" />
+                          <Sparkles size={28} color="#FF6B00" />
                         </div>
                       )}
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 13.5 }}>
+                        <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 16.5 }}>
                           {card.title}
                         </div>
                         <div
                           className="aura-ellipsis aura-tabular"
                           style={{
-                            fontSize: 12,
+                            fontSize: 13,
                             color: "var(--aura-text-secondary)",
-                            marginTop: 3,
+                            marginTop: 5,
                           }}
                         >
                           {getMixStatusLabel(card.mix, mixLoading)}
@@ -333,13 +458,13 @@ export function HomeScreen({
                           }}
                         >
                           {ctxPlaying ? (
-                            <Pause size={14} fill="#000000" stroke="#000000" />
+                            <Pause size={17} fill="#000000" stroke="#000000" />
                           ) : (
                             <Play
-                              size={14}
+                              size={17}
                               fill="#000000"
                               stroke="#000000"
-                              style={{ marginLeft: 1.5 }}
+                              style={{ marginLeft: 2 }}
                             />
                           )}
                         </button>
@@ -393,6 +518,7 @@ export function HomeScreen({
                   showDate
                   contextType="HOME_RECENT"
                   contextId={null}
+                  menuActions={menuActions}
                   onPlayContext={onPlayContext}
                   onEnqueueNext={onEnqueueNext}
                   onToggleLike={onToggleLike}
@@ -404,6 +530,15 @@ export function HomeScreen({
           </>
         )}
       </div>
+
+      <TrackContextMenu
+        menu={recentMenuState}
+        onClose={() => setRecentMenuState(null)}
+        onEnqueueNext={onEnqueueNext}
+        onOpenArtist={navigateToTrackArtist}
+        onOpenAlbum={navigateToTrackAlbum}
+        actions={menuActions}
+      />
     </div>
   );
 }
@@ -517,7 +652,7 @@ function AuthWelcomeCard({
               className="aura-pill-btn"
               onClick={onOpenSettings}
             >
-              Serveur
+              Paramètres
             </button>
           </div>
         </form>

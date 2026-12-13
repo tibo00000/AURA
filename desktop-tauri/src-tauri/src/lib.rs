@@ -12,14 +12,16 @@ use tauri::{Emitter, Manager, State, WindowEvent};
 
 use crate::api::{AuraApiClient, SharedApiClient};
 use crate::models::{
-    AlbumDetailsResponse, AppConfigInput, ArtistDetailsResponse, AuraUiError, CacheStats,
-    DesktopPreferences, DownloadCreateResponse, DownloadTrackRequest, ErrorKind, HealthStatus,
-    HistoryItem, LibraryBootstrap, LikeRecord, MixData, MixFeedbackData, MixProcedureData,
-    MixProfileRequest, PlaybackSnapshot, PreparedStream, ProcessMemoryStats, PublicAppConfig,
-    SearchResponseData, SessionStatus,
+    AlbumDetailsResponse, AppConfigInput, AppVersionInfo, ArtistDetailsResponse, AuraUiError,
+    CacheStats, DesktopPreferences, DownloadCreateResponse, DownloadTrackRequest, ErrorKind,
+    HealthStatus, HistoryItem, LibraryBootstrap, LikeRecord, MixData, MixFeedbackData,
+    MixProcedureData, MixProfileRequest, PlaybackSnapshot, PlaylistItem, PreparedStream,
+    ProcessMemoryStats, PublicAppConfig, ReassignAudioInput, SearchResponseData, SessionStatus,
+    UpdateCheckResult, UpdateTrackMetadataInput, YtmCandidate,
 };
 use crate::security::{
-    default_cache_root, default_vault_path, normalize_base_url, to_public_config, SecureVaultStore,
+    default_cache_root, default_updates_dir, default_vault_path, normalize_base_url,
+    to_public_config, SecureVaultStore,
 };
 use crate::stream_proxy::{StreamProxyService, MAX_CACHE_BYTES};
 
@@ -265,6 +267,139 @@ async fn get_listening_history(
     state.api.get_listening_history(limit.unwrap_or(50)).await
 }
 
+#[tauri::command]
+async fn check_app_update(state: State<'_, AppState>) -> Result<UpdateCheckResult, AuraUiError> {
+    state.api.check_app_update().await
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    update: AppVersionInfo,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), AuraUiError> {
+    let target_dir = default_updates_dir();
+    let app_for_emit = app.clone();
+    let installer_path = state
+        .api
+        .download_update_binary(&update, &target_dir, |progress| {
+            let _ = app_for_emit.emit("aura://update-progress", &progress);
+        })
+        .await?;
+
+    let is_msi = installer_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("msi"));
+
+    let spawn_result = if is_msi {
+        std::process::Command::new("msiexec")
+            .arg("/i")
+            .arg(&installer_path)
+            .spawn()
+    } else {
+        std::process::Command::new(&installer_path).spawn()
+    };
+
+    if let Err(e) = spawn_result {
+        return Err(AuraUiError::new(
+            ErrorKind::Storage,
+            "installer_launch_failed",
+            format!("Impossible de lancer l'installeur de mise a jour : {e}"),
+            true,
+        ));
+    }
+
+    let _ = app.emit("aura://app-quitting", ());
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn upload_youtube_cookies(
+    cookies_text: String,
+    state: State<'_, AppState>,
+) -> Result<(), AuraUiError> {
+    state.api.upload_youtube_cookies(&cookies_text).await
+}
+
+#[tauri::command]
+async fn add_track_to_playlist(
+    playlist_id: String,
+    track_id: String,
+    position: i64,
+    context_type: Option<String>,
+    context_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PlaylistItem, AuraUiError> {
+    state
+        .api
+        .add_track_to_playlist(
+            &playlist_id,
+            &track_id,
+            position,
+            context_type.as_deref(),
+            context_id.as_deref(),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn remove_track_from_playlist(
+    playlist_id: String,
+    track_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AuraUiError> {
+    state
+        .api
+        .remove_track_from_playlist(&playlist_id, &track_id)
+        .await
+}
+
+#[tauri::command]
+async fn update_track_metadata(
+    track_id: String,
+    input: UpdateTrackMetadataInput,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, AuraUiError> {
+    state.api.update_track_metadata(&track_id, &input).await
+}
+
+#[tauri::command]
+async fn delete_cloud_track(
+    track_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), AuraUiError> {
+    state.api.delete_cloud_track(&track_id).await
+}
+
+#[tauri::command]
+async fn get_audio_candidates(
+    artist: Option<String>,
+    title: Option<String>,
+    query: Option<String>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<YtmCandidate>, AuraUiError> {
+    state
+        .api
+        .get_audio_candidates(
+            artist.as_deref(),
+            title.as_deref(),
+            query.as_deref(),
+            limit.unwrap_or(10),
+        )
+        .await
+}
+
+#[tauri::command]
+async fn reassign_track_audio(
+    input: ReassignAudioInput,
+    state: State<'_, AppState>,
+) -> Result<DownloadCreateResponse, AuraUiError> {
+    state.api.reassign_track_audio(&input).await
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -378,6 +513,15 @@ pub fn run() {
             get_album_details,
             request_track_download,
             get_listening_history,
+            check_app_update,
+            download_and_install_update,
+            upload_youtube_cookies,
+            add_track_to_playlist,
+            remove_track_from_playlist,
+            update_track_metadata,
+            delete_cloud_track,
+            get_audio_candidates,
+            reassign_track_audio,
         ])
         .run(tauri::generate_context!())
         .expect("Erreur critique lors de l'execution d'AURA Desktop");

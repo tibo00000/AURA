@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildInterleavedMixQueue,
   buildQueueFromContext,
+  computeDropTargetIndex,
   cycleRepeatMode,
   enqueueLast,
   enqueueNext,
@@ -168,5 +169,13 @@ describe("QueueManager invariants (Rule 4)", () => {
     expect(q.items[5].isDiscovery).toBe(true);
     expect(q.items[0].isDiscovery).toBe(false);
     expect(q.items[1].isDiscovery).toBe(false);
+  });
+
+  it("computes pointer drag-and-drop insertion indices cleanly across directions", () => {
+    expect(computeDropTargetIndex(0, 3, 4)).toBe(2);
+    expect(computeDropTargetIndex(0, 4, 4)).toBe(3);
+    expect(computeDropTargetIndex(2, 0, 4)).toBe(0);
+    expect(computeDropTargetIndex(1, 1, 4)).toBe(1);
+    expect(computeDropTargetIndex(1, 2, 4)).toBe(1);
   });
 });

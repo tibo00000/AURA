@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,19 +9,27 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{redirect::Policy, Client, Method, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, RwLock};
+use uuid::Uuid;
 
 use crate::models::{
-    AlbumDetailsResponse, ArtistDetailsResponse, AuraUiError, CloudTrack, DesktopPreferences,
-    DownloadCreateResponse, DownloadTrackRequest, ErrorKind, HealthStatus, HistoryItem,
-    HistoryResponseData, LibraryBootstrap, LikeRecord, MixData, MixFeedbackData, MixProcedureData,
-    MixProfileRequest, PlaybackSnapshot, Playlist, PlaylistSnapshotResponse, ResponseEnvelope,
-    SearchResponseData, SessionStatus, SyncFilesResponse,
+    AlbumDetailsResponse, AppVersionInfo, ArtistDetailsResponse, AuraUiError,
+    CandidatesQueryResponse, CloudTrack, DesktopPreferences, DownloadCreateResponse,
+    DownloadTrackRequest, ErrorKind, HealthStatus, HistoryItem, HistoryResponseData,
+    LibraryBootstrap, LikeRecord, MixData, MixFeedbackData, MixProcedureData, MixProfileRequest,
+    PlaybackSnapshot, Playlist, PlaylistItem, PlaylistSnapshotResponse, ReassignAudioInput,
+    ResponseEnvelope, SearchResponseData, SessionStatus, SyncFilesResponse, UpdateCheckResult,
+    UpdateProgressEvent, UpdateTrackMetadataInput, YtmCandidate,
 };
 use crate::security::{
-    account_scope_hash, epoch_now_s, redact_secrets, resolve_runtime_config, to_session_status,
-    ResolvedRuntimeConfig, SecureVaultStore, StoredSession, VaultData,
+    account_scope_hash, epoch_now_s, normalize_base_url, redact_secrets, resolve_runtime_config,
+    to_session_status, ResolvedRuntimeConfig, SecureVaultStore, StoredSession, VaultData,
 };
+
+pub const DESKTOP_VERSION_CODE: u32 = 1;
+pub const DESKTOP_VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Deserialize)]
 struct SupabaseUserPayload {
@@ -496,6 +505,338 @@ impl AuraApiClient {
             .api_json(Method::GET, "/me/history", None::<&()>)
             .await?;
         Ok(data.items.into_iter().take(clamped).collect())
+    }
+
+    pub async fn check_app_update(&self) -> Result<UpdateCheckResult, AuraUiError> {
+        let cfg = self.resolved_config().await?;
+        if cfg.api_base_url.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "missing_api_url",
+                "URL du backend non configuree.",
+                false,
+            ));
+        }
+        let url = format!("{}/app/version?platform=desktop", cfg.api_base_url);
+        let resp = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[]))?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(parse_http_error(status, &body));
+        }
+        let env: ResponseEnvelope<AppVersionInfo> = serde_json::from_str(&body).map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Unknown,
+                "update_decode_failed",
+                format!("Reponse /app/version invalide : {e}"),
+                false,
+            )
+        })?;
+        if let Some(err) = env.error {
+            return Err(AuraUiError::new(
+                ErrorKind::Unknown,
+                err.code,
+                err.message,
+                err.retryable,
+            ));
+        }
+        let latest = env.data;
+        let (update_available, is_mandatory) = match &latest {
+            Some(info) => (
+                info.version_code > DESKTOP_VERSION_CODE,
+                DESKTOP_VERSION_CODE < info.min_supported_version,
+            ),
+            None => (false, false),
+        };
+        Ok(UpdateCheckResult {
+            current_version_code: DESKTOP_VERSION_CODE,
+            current_version_name: DESKTOP_VERSION_NAME.to_string(),
+            update_available,
+            is_mandatory,
+            latest,
+        })
+    }
+
+    pub async fn download_update_binary<F>(
+        &self,
+        update: &AppVersionInfo,
+        target_dir: &Path,
+        mut on_progress: F,
+    ) -> Result<PathBuf, AuraUiError>
+    where
+        F: FnMut(UpdateProgressEvent),
+    {
+        let expected_sha = update.sha256.trim().to_ascii_lowercase();
+        if expected_sha.is_empty() || expected_sha == "auto" {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "missing_update_sha256",
+                "Empreinte SHA-256 absente pour le package de mise a jour.",
+                false,
+            ));
+        }
+
+        let cfg = self.resolved_config().await?;
+        let raw_url = update.download_url.trim();
+        let resolved_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+            normalize_base_url(raw_url)?
+        } else {
+            if cfg.api_base_url.is_empty() {
+                return Err(AuraUiError::new(
+                    ErrorKind::Validation,
+                    "missing_api_url",
+                    "URL du backend non configuree.",
+                    false,
+                ));
+            }
+            let rel = raw_url.trim_start_matches('/');
+            format!("{}/{rel}", cfg.api_base_url)
+        };
+
+        let ext = if resolved_url.to_ascii_lowercase().contains(".msi") {
+            "msi"
+        } else {
+            "exe"
+        };
+        std::fs::create_dir_all(target_dir).map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Storage,
+                "update_dir_failed",
+                format!("Impossible de creer le dossier de mise a jour : {e}"),
+                false,
+            )
+        })?;
+        let target_path = target_dir.join(format!("aura-update.{ext}"));
+        if target_path.exists() {
+            let _ = std::fs::remove_file(&target_path);
+        }
+
+        let mut resp = self
+            .stream_http
+            .get(&resolved_url)
+            .send()
+            .await
+            .map_err(|e| map_reqwest_error(&e, &[]))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(AuraUiError::new(
+                ErrorKind::ServerUnavailable,
+                format!("http_{}", status.as_u16()),
+                format!("Echec du telechargement de la mise a jour (HTTP {status})."),
+                status.is_server_error(),
+            ));
+        }
+
+        let total_bytes = resp.content_length();
+        let mut file = tokio::fs::File::create(&target_path).await.map_err(|e| {
+            AuraUiError::new(
+                ErrorKind::Storage,
+                "update_file_create_failed",
+                format!("Impossible d'ecrire l'installeur : {e}"),
+                false,
+            )
+        })?;
+
+        let mut hasher = Sha256::new();
+        let mut downloaded_bytes: u64 = 0;
+        let mut last_emit = Instant::now();
+
+        on_progress(UpdateProgressEvent {
+            downloaded_bytes: 0,
+            total_bytes,
+            progress: 0.0,
+        });
+
+        while let Some(chunk) = resp.chunk().await.map_err(|e| {
+            let _ = std::fs::remove_file(&target_path);
+            AuraUiError::new(
+                ErrorKind::ServerUnavailable,
+                "update_stream_failed",
+                format!("Telechargement interrompu : {e}"),
+                true,
+            )
+        })? {
+            if let Err(e) = file.write_all(&chunk).await {
+                let _ = std::fs::remove_file(&target_path);
+                return Err(AuraUiError::new(
+                    ErrorKind::Storage,
+                    "update_write_failed",
+                    format!("Erreur d'ecriture disque : {e}"),
+                    false,
+                ));
+            }
+            hasher.update(&chunk);
+            downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+
+            if last_emit.elapsed().as_millis() >= 100
+                || total_bytes.is_some_and(|total| downloaded_bytes >= total)
+            {
+                last_emit = Instant::now();
+                let progress = match total_bytes {
+                    Some(total) if total > 0 => {
+                        (downloaded_bytes as f32 / total as f32).clamp(0.0, 1.0)
+                    }
+                    _ => 0.0,
+                };
+                on_progress(UpdateProgressEvent {
+                    downloaded_bytes,
+                    total_bytes,
+                    progress,
+                });
+            }
+        }
+
+        file.flush().await.map_err(|e| {
+            let _ = std::fs::remove_file(&target_path);
+            AuraUiError::new(
+                ErrorKind::Storage,
+                "update_flush_failed",
+                format!("Impossible de finaliser le fichier : {e}"),
+                false,
+            )
+        })?;
+        drop(file);
+
+        let actual_sha = hex::encode(hasher.finalize());
+        if actual_sha != expected_sha {
+            let _ = std::fs::remove_file(&target_path);
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "sha256_mismatch",
+                "Verification SHA-256 echouee : fichier supprime par securite.",
+                true,
+            ));
+        }
+
+        on_progress(UpdateProgressEvent {
+            downloaded_bytes,
+            total_bytes: total_bytes.or(Some(downloaded_bytes)),
+            progress: 1.0,
+        });
+
+        Ok(target_path)
+    }
+
+    pub async fn upload_youtube_cookies(&self, cookies_text: &str) -> Result<(), AuraUiError> {
+        let trimmed = cookies_text.trim();
+        if trimmed.is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "empty_cookies",
+                "Collez une session YouTube au format Netscape avant l'envoi.",
+                false,
+            ));
+        }
+        let body = serde_json::json!({ "cookies_text": trimmed });
+        let _: serde_json::Value = self
+            .api_json(Method::POST, "/me/settings/cookies", Some(&body))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn add_track_to_playlist(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+        position: i64,
+        context_type: Option<&str>,
+        context_id: Option<&str>,
+    ) -> Result<PlaylistItem, AuraUiError> {
+        let path = format!("/me/playlists/{}/tracks", url_encode_segment(playlist_id));
+        let body = serde_json::json!({
+            "id": Uuid::new_v4().to_string(),
+            "track_id": track_id,
+            "position": position,
+            "added_from_context_type": context_type,
+            "added_from_context_id": context_id,
+        });
+        self.api_json(Method::POST, &path, Some(&body)).await
+    }
+
+    pub async fn remove_track_from_playlist(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+    ) -> Result<(), AuraUiError> {
+        let path = format!(
+            "/me/playlists/{}/tracks/{}",
+            url_encode_segment(playlist_id),
+            url_encode_segment(track_id)
+        );
+        let _: serde_json::Value = self.api_json(Method::DELETE, &path, None::<&()>).await?;
+        Ok(())
+    }
+
+    pub async fn update_track_metadata(
+        &self,
+        track_id: &str,
+        input: &UpdateTrackMetadataInput,
+    ) -> Result<serde_json::Value, AuraUiError> {
+        if input.title.trim().is_empty() || input.artist_name.trim().is_empty() {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "invalid_metadata",
+                "Le titre et l'artiste sont requis.",
+                false,
+            ));
+        }
+        let path = format!("/me/sync/files/{}/metadata", url_encode_segment(track_id));
+        self.api_json(Method::PUT, &path, Some(input)).await
+    }
+
+    pub async fn delete_cloud_track(&self, track_id: &str) -> Result<(), AuraUiError> {
+        let path = format!("/me/sync/files/{}", url_encode_segment(track_id));
+        let _: serde_json::Value = self.api_json(Method::DELETE, &path, None::<&()>).await?;
+        Ok(())
+    }
+
+    pub async fn get_audio_candidates(
+        &self,
+        artist: Option<&str>,
+        title: Option<&str>,
+        query: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<YtmCandidate>, AuraUiError> {
+        let mut params: Vec<(&str, String)> = vec![("limit", limit.clamp(1, 20).to_string())];
+        if let Some(a) = artist.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("artist", a.to_string()));
+        }
+        if let Some(t) = title.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("title", t.to_string()));
+        }
+        if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("query", q.to_string()));
+        }
+        let encoded_url = url::Url::parse_with_params("https://placeholder.local/downloads/candidates", &params)
+            .map_err(|e| {
+                AuraUiError::new(
+                    ErrorKind::Validation,
+                    "invalid_candidates_query",
+                    format!("Parametres de recherche invalides : {e}"),
+                    false,
+                )
+            })?;
+        let path_with_query = format!(
+            "/downloads/candidates?{}",
+            encoded_url.query().unwrap_or_default()
+        );
+        let resp: CandidatesQueryResponse = self
+            .api_json(Method::GET, &path_with_query, None::<&()>)
+            .await?;
+        Ok(resp.items)
+    }
+
+    pub async fn reassign_track_audio(
+        &self,
+        input: &ReassignAudioInput,
+    ) -> Result<DownloadCreateResponse, AuraUiError> {
+        self.api_json(Method::POST, "/downloads/reassign", Some(input))
+            .await
     }
 
     pub async fn search_online(&self, query: String) -> Result<SearchResponseData, AuraUiError> {
@@ -1510,5 +1851,217 @@ mod tests {
             .unwrap();
         assert!(fb.eligible);
         assert_eq!(fb.value, 1);
+    }
+
+    #[tokio::test]
+    async fn ota_update_check_and_binary_sha256_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+        let payload_bytes: &'static [u8] = b"AURA-MOCK-NSIS-SETUP-PAYLOAD";
+        let valid_sha = hex::encode(Sha256::digest(payload_bytes));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base_url = format!("http://127.0.0.1:{}", addr.port());
+        let valid_sha_srv = valid_sha.clone();
+        tokio::spawn(async move {
+            for _ in 0..8 {
+                if let Ok((mut socket, _)) = listener.accept().await {
+                    let mut buf = vec![0u8; 8192];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let first_line = req.lines().next().unwrap_or("");
+                    if first_line.starts_with("GET /app/version?platform=desktop") {
+                        let body = serde_json::json!({
+                            "data": {
+                                "version_code": 5,
+                                "version_name": "0.5.0",
+                                "download_url": "/app/updates/desktop/AURA_0.5.0_x64-setup.exe",
+                                "sha256": valid_sha_srv,
+                                "release_notes": "Nouvelles fonctionnalites Desktop.",
+                                "min_supported_version": 3
+                            },
+                            "error": null
+                        })
+                        .to_string();
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else if first_line.starts_with("GET /app/updates/desktop/AURA_0.5.0_x64-setup.exe") {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            payload_bytes.len()
+                        );
+                        let _ = socket.write_all(header.as_bytes()).await;
+                        let _ = socket.write_all(payload_bytes).await;
+                    } else {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                    }
+                }
+            }
+        });
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url),
+                supabase_anon_key: Some("anon".to_string()),
+                session: None,
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        let check = client.check_app_update().await.unwrap();
+        assert!(check.update_available);
+        assert!(check.is_mandatory);
+        let latest = check.latest.clone().unwrap();
+        assert_eq!(latest.version_name, "0.5.0");
+
+        let mut progress_events = Vec::new();
+        let downloaded = client
+            .download_update_binary(&latest, dir.path(), |ev| progress_events.push(ev))
+            .await
+            .unwrap();
+        assert!(downloaded.exists());
+        assert_eq!(std::fs::read(&downloaded).unwrap(), payload_bytes);
+        assert!(!progress_events.is_empty());
+        assert_eq!(progress_events.last().unwrap().progress, 1.0);
+
+        let mut tampered = latest.clone();
+        tampered.sha256 = "0".repeat(64);
+        let err = client
+            .download_update_binary(&tampered, dir.path(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "sha256_mismatch");
+        assert!(!dir.path().join("aura-update.exe").exists());
+    }
+
+    #[tokio::test]
+    async fn track_menu_playlist_metadata_candidates_and_cookies_endpoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+
+        let (base_url, _server) = spawn_mock_server(|req| {
+            let first_line = req.lines().next().unwrap_or("");
+            let json_resp = |body: String| {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            };
+            if first_line.starts_with("POST /me/settings/cookies") {
+                json_resp(r#"{"data":{"success":true},"error":null}"#.to_string())
+            } else if first_line.starts_with("POST /me/playlists/pl-1/tracks") {
+                json_resp(
+                    serde_json::json!({
+                        "data": {
+                            "id": "pi-new",
+                            "playlist_id": "pl-1",
+                            "track_id": "trk-1",
+                            "position": 0,
+                            "added_at": "2026-12-13T10:00:00Z"
+                        },
+                        "error": null
+                    })
+                    .to_string(),
+                )
+            } else if first_line.starts_with("DELETE /me/playlists/pl-1/tracks/trk-1") {
+                json_resp(r#"{"data":[],"error":null}"#.to_string())
+            } else if first_line.starts_with("PUT /me/sync/files/trk-1/metadata") {
+                json_resp(r#"{"data":{"track_id":"trk-1"},"error":null}"#.to_string())
+            } else if first_line.starts_with("DELETE /me/sync/files/trk-1") {
+                json_resp(r#"{"data":{"deleted":true},"error":null}"#.to_string())
+            } else if first_line.starts_with("GET /downloads/candidates") {
+                json_resp(
+                    serde_json::json!({
+                        "data": {
+                            "items": [{
+                                "video_id": "yt123",
+                                "title": "Midnight Pulse",
+                                "artist": "Lumen",
+                                "album": "Horizon",
+                                "duration": "3:15",
+                                "cover_uri": null
+                            }]
+                        },
+                        "error": null
+                    })
+                    .to_string(),
+                )
+            } else if first_line.starts_with("POST /downloads/reassign") {
+                json_resp(
+                    r#"{"data":{"job_id":"job-99","track_id":"trk-1","status":"queued"},"error":null}"#
+                        .to_string(),
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_string()
+            }
+        })
+        .await;
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url),
+                supabase_anon_key: Some("anon".to_string()),
+                session: Some(StoredSession {
+                    access_token: "jwt-ok".to_string(),
+                    refresh_token: "ref".to_string(),
+                    user_id: "user-1".to_string(),
+                    email: None,
+                    expires_at_epoch_s: None,
+                }),
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        client
+            .upload_youtube_cookies("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tval")
+            .await
+            .unwrap();
+        let item = client
+            .add_track_to_playlist("pl-1", "trk-1", 0, Some("LIBRARY"), None)
+            .await
+            .unwrap();
+        assert_eq!(item.id, "pi-new");
+        client.remove_track_from_playlist("pl-1", "trk-1").await.unwrap();
+        client
+            .update_track_metadata(
+                "trk-1",
+                &UpdateTrackMetadataInput {
+                    title: "Midnight Pulse".to_string(),
+                    artist_name: "Lumen".to_string(),
+                    album_title: "Horizon".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        let candidates = client
+            .get_audio_candidates(Some("Lumen"), Some("Midnight Pulse"), None, 5)
+            .await
+            .unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].video_id, "yt123");
+        let job = client
+            .reassign_track_audio(&ReassignAudioInput {
+                track_id: "trk-1".to_string(),
+                video_id: "yt123".to_string(),
+                source_hint: None,
+                reason: Some("wrong_version".to_string()),
+            })
+            .await
+            .unwrap();
+        assert_eq!(job.job_id, "job-99");
+        client.delete_cloud_track("trk-1").await.unwrap();
     }
 }

@@ -1,5 +1,7 @@
-import { ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { GripVertical, Sparkles, X } from "lucide-react";
 import {
+  computeDropTargetIndex,
   getActiveIndex,
   getActiveItem,
   type QueueState,
@@ -15,6 +17,14 @@ interface QueuePanelProps {
   onRemove: (internalId: string) => void;
 }
 
+interface DragState {
+  activeId: string;
+  fromIdx: number;
+  startY: number;
+  dragging: boolean;
+  dropSlot: number | null;
+}
+
 export function QueuePanel({
   queue,
   contextTitle,
@@ -27,6 +37,87 @@ export function QueuePanel({
   const activeItem = getActiveItem(queue);
   const upcomingItems =
     activeIndex >= 0 ? queue.items.slice(activeIndex + 1) : queue.items;
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const dragStateRef = useRef<DragState | null>(null);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+
+  const upcomingRef = useRef(upcomingItems);
+  upcomingRef.current = upcomingItems;
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+
+  useEffect(() => {
+    const computeSlot = (clientY: number): number => {
+      const container = listRef.current;
+      if (!container) return 0;
+      const rows = Array.from(
+        container.querySelectorAll<HTMLElement>("[data-queue-upcoming='true']"),
+      );
+      for (let i = 0; i < rows.length; i += 1) {
+        const rect = rows[i].getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) {
+          return i;
+        }
+      }
+      return rows.length;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const current = dragStateRef.current;
+      if (!current) return;
+      const deltaY = Math.abs(e.clientY - current.startY);
+      const dragging = current.dragging || deltaY >= 5;
+      if (!dragging) return;
+
+      suppressNextClickRef.current = true;
+      const dropSlot = computeSlot(e.clientY);
+      const next: DragState = { ...current, dragging: true, dropSlot };
+      dragStateRef.current = next;
+      setDragState(next);
+    };
+
+    const finishDrag = () => {
+      const current = dragStateRef.current;
+      if (!current) return;
+      dragStateRef.current = null;
+      setDragState(null);
+      document.body.classList.remove("aura-grabbing");
+
+      const items = upcomingRef.current;
+      if (current.dragging && current.dropSlot !== null && items.length > 1) {
+        const targetIdx = computeDropTargetIndex(
+          current.fromIdx,
+          current.dropSlot,
+          items.length,
+        );
+        if (targetIdx !== current.fromIdx) {
+          const sourceItem = items[current.fromIdx];
+          const targetItem = items[targetIdx];
+          if (sourceItem && targetItem) {
+            onMoveRef.current(sourceItem.internalId, targetItem.internalId);
+          }
+        }
+      }
+
+      if (current.dragging) {
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 60);
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      document.body.classList.remove("aura-grabbing");
+    };
+  }, []);
 
   return (
     <aside className="aura-island aura-right-island" aria-label="File d'attente">
@@ -109,101 +200,125 @@ export function QueuePanel({
                 Fin de la file d&apos;attente.
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {upcomingItems.map((item, relIdx) => (
-                  <div key={item.internalId} className="aura-queue-item">
-                    <button
-                      type="button"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                        flex: 1,
-                        minWidth: 0,
-                        textAlign: "left",
+              <div
+                ref={listRef}
+                style={{ display: "flex", flexDirection: "column", gap: 2 }}
+              >
+                {upcomingItems.map((item, relIdx) => {
+                  const isDragging =
+                    dragState?.dragging && dragState.activeId === item.internalId;
+                  const dropBefore =
+                    dragState?.dragging && dragState.dropSlot === relIdx;
+                  const dropAfter =
+                    dragState?.dragging &&
+                    relIdx === upcomingItems.length - 1 &&
+                    dragState.dropSlot === upcomingItems.length;
+
+                  return (
+                    <div
+                      key={item.internalId}
+                      data-queue-upcoming="true"
+                      data-queue-id={item.internalId}
+                      className={`aura-queue-item aura-queue-draggable ${isDragging ? "is-dragging" : ""} ${dropBefore ? "is-drop-before" : ""} ${dropAfter ? "is-drop-after" : ""}`}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        if (
+                          (e.target as HTMLElement).closest(
+                            "[data-queue-remove='true']",
+                          )
+                        ) {
+                          return;
+                        }
+                        suppressNextClickRef.current = false;
+                        const next: DragState = {
+                          activeId: item.internalId,
+                          fromIdx: relIdx,
+                          startY: e.clientY,
+                          dragging: false,
+                          dropSlot: null,
+                        };
+                        dragStateRef.current = next;
+                        setDragState(next);
+                        document.body.classList.add("aura-grabbing");
                       }}
-                      onClick={() => onJump(item.internalId)}
                     >
-                      <CoverArt
-                        src={item.track.cover_uri}
-                        alt={item.track.title}
-                        seed={`${item.track.album_title}-${item.track.artist_name}`}
-                        size={38}
-                        radius={4}
-                      />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                          {item.isDiscovery && (
-                            <Sparkles size={11} color="#FF6B00" style={{ flexShrink: 0 }} />
-                          )}
+                      <span
+                        className="aura-queue-grip"
+                        title="Glisser pour réorganiser"
+                        aria-hidden="true"
+                      >
+                        <GripVertical size={14} />
+                      </span>
+
+                      <button
+                        type="button"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: "left",
+                          cursor: "inherit",
+                        }}
+                        onClick={() => {
+                          if (suppressNextClickRef.current) return;
+                          onJump(item.internalId);
+                        }}
+                      >
+                        <CoverArt
+                          src={item.track.cover_uri}
+                          alt={item.track.title}
+                          seed={`${item.track.album_title}-${item.track.artist_name}`}
+                          size={38}
+                          radius={4}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                            {item.isDiscovery && (
+                              <Sparkles size={11} color="#FF6B00" style={{ flexShrink: 0 }} />
+                            )}
+                            <div
+                              className="aura-ellipsis"
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 500,
+                                color: "var(--aura-text-primary)",
+                              }}
+                            >
+                              {item.track.title}
+                            </div>
+                          </div>
                           <div
                             className="aura-ellipsis"
                             style={{
-                              fontSize: 13,
-                              fontWeight: 500,
-                              color: "var(--aura-text-primary)",
+                              fontSize: 12,
+                              color: "var(--aura-text-secondary)",
                             }}
                           >
-                            {item.track.title}
+                            {item.track.artist_name}
                           </div>
                         </div>
-                        <div
-                          className="aura-ellipsis"
-                          style={{
-                            fontSize: 12,
-                            color: "var(--aura-text-secondary)",
+                      </button>
+
+                      <div className="aura-queue-hover-actions">
+                        <button
+                          type="button"
+                          data-queue-remove="true"
+                          className="aura-queue-mini-btn"
+                          title="Retirer de la file"
+                          aria-label={`Retirer ${item.track.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemove(item.internalId);
                           }}
                         >
-                          {item.track.artist_name}
-                        </div>
+                          <X size={13} />
+                        </button>
                       </div>
-                    </button>
-
-                    <div className="aura-queue-hover-actions">
-                      {relIdx > 0 && (
-                        <button
-                          type="button"
-                          className="aura-queue-mini-btn"
-                          title="Monter"
-                          aria-label={`Monter ${item.track.title}`}
-                          onClick={() =>
-                            onMove(
-                              item.internalId,
-                              upcomingItems[relIdx - 1].internalId,
-                            )
-                          }
-                        >
-                          <ChevronUp size={13} />
-                        </button>
-                      )}
-                      {relIdx + 1 < upcomingItems.length && (
-                        <button
-                          type="button"
-                          className="aura-queue-mini-btn"
-                          title="Descendre"
-                          aria-label={`Descendre ${item.track.title}`}
-                          onClick={() =>
-                            onMove(
-                              item.internalId,
-                              upcomingItems[relIdx + 1].internalId,
-                            )
-                          }
-                        >
-                          <ChevronDown size={13} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="aura-queue-mini-btn"
-                        title="Retirer de la file"
-                        aria-label={`Retirer ${item.track.title}`}
-                        onClick={() => onRemove(item.internalId)}
-                      >
-                        <X size={13} />
-                      </button>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

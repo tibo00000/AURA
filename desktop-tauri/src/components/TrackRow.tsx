@@ -1,9 +1,15 @@
 import { useMemo, useState } from "react";
-import { Clock3, Heart, ListPlus, Pause, Play } from "lucide-react";
+import { Clock3, Heart, MoreHorizontal, Pause, Play } from "lucide-react";
 import type { ArtistCredit, CloudTrack, TrackSortField } from "../types";
 import { formatDurationMs } from "../utils/formatters";
 import { formatAddedDate } from "../utils/libraryCatalog";
 import { CoverArt } from "./CoverArt";
+import {
+  computeTrackMenuContext,
+  TrackContextMenu,
+  type TrackContextMenuState,
+  type TrackMenuActions,
+} from "./TrackContextMenu";
 
 interface TrackRowProps {
   index: number;
@@ -13,7 +19,7 @@ interface TrackRowProps {
   showDate: boolean;
   addedAt?: string | null;
   onPlay: () => void;
-  onEnqueueNext: () => void;
+  onOpenMenu: (x: number, y: number) => void;
   onToggleLike: () => void;
   onOpenArtist?: (track: CloudTrack, credit?: ArtistCredit) => void;
   onOpenAlbum?: (track: CloudTrack) => void;
@@ -27,7 +33,7 @@ export function TrackRow({
   showDate,
   addedAt,
   onPlay,
-  onEnqueueNext,
+  onOpenMenu,
   onToggleLike,
   onOpenArtist,
   onOpenAlbum,
@@ -36,6 +42,10 @@ export function TrackRow({
     <div
       className={`aura-track-row ${showDate ? "" : "no-date"}`}
       onDoubleClick={onPlay}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenMenu(e.clientX, e.clientY);
+      }}
     >
       <div
         className="aura-tabular"
@@ -191,11 +201,15 @@ export function TrackRow({
           type="button"
           className="aura-row-hover aura-subtle-icon-btn"
           style={{ width: 26, height: 26 }}
-          title="Lire ensuite dans la file d'attente"
-          aria-label="Lire ensuite dans la file d'attente"
-          onClick={onEnqueueNext}
+          title={`Plus d'options pour ${track.title}`}
+          aria-label={`Plus d'options pour ${track.title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            onOpenMenu(rect.right - 210, rect.bottom + 4);
+          }}
         >
-          <ListPlus size={14} />
+          <MoreHorizontal size={15} />
         </button>
       </div>
     </div>
@@ -211,6 +225,10 @@ interface TrackTableProps {
   sortable?: boolean;
   contextType: string;
   contextId: string | null;
+  playlistId?: string | null;
+  currentArtistKey?: string | null;
+  currentAlbumKey?: string | null;
+  menuActions?: TrackMenuActions;
   onPlayContext: (
     tracks: CloudTrack[],
     index: number,
@@ -232,6 +250,10 @@ export function TrackTable({
   sortable = true,
   contextType,
   contextId,
+  playlistId,
+  currentArtistKey,
+  currentAlbumKey,
+  menuActions,
   onPlayContext,
   onEnqueueNext,
   onToggleLike,
@@ -240,6 +262,7 @@ export function TrackTable({
 }: TrackTableProps) {
   const [sortField, setSortField] = useState<TrackSortField>("default");
   const [sortAsc, setSortAsc] = useState(true);
+  const [menuState, setMenuState] = useState<TrackContextMenuState | null>(null);
 
   const toggleSort = (field: TrackSortField) => {
     if (!sortable) return;
@@ -336,13 +359,34 @@ export function TrackTable({
             showDate={showDate}
             addedAt={addedAtByTrackId?.get(track.id)}
             onPlay={() => onPlayContext(sortedTracks, idx, contextType, contextId)}
-            onEnqueueNext={() => onEnqueueNext(track)}
+            onOpenMenu={(x, y) =>
+              setMenuState({
+                track,
+                x,
+                y,
+                context: computeTrackMenuContext(track, {
+                  inCloud: true,
+                  playlistId,
+                  currentArtistKey,
+                  currentAlbumKey,
+                }),
+              })
+            }
             onToggleLike={() => onToggleLike(track)}
             onOpenArtist={onOpenArtist}
             onOpenAlbum={onOpenAlbum}
           />
         ))}
       </div>
+
+      <TrackContextMenu
+        menu={menuState}
+        onClose={() => setMenuState(null)}
+        onEnqueueNext={onEnqueueNext}
+        onOpenArtist={onOpenArtist}
+        onOpenAlbum={onOpenAlbum}
+        actions={menuActions}
+      />
     </div>
   );
 }

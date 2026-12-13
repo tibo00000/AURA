@@ -125,7 +125,7 @@ class TestAppUpdates(unittest.TestCase):
         data = response.json()["data"]
         self.assertEqual(data["version_code"], 1)
         self.assertEqual(data["version_name"], "1.0.0")
-        self.assertEqual(data["download_url"], "/app/updates/desktop/latest.msi")
+        self.assertEqual(data["download_url"], "/app/updates/desktop/latest-setup.exe")
 
     def test_get_version_desktop_nominal_with_auto_sha256_and_cache(self):
         """Vérifie le chargement de desktop/version.json et le cache SHA-256 pour un MSI."""

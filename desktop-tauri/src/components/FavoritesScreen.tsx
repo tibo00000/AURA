@@ -2,6 +2,7 @@ import type { CloudTrack, DesktopRoute } from "../types";
 import { formatCollectionDuration, formatTrackCount } from "../utils/libraryCatalog";
 import { LikedCover } from "./CoverArt";
 import { HeroDetailScreen } from "./LibraryScreen";
+import type { TrackMenuActions } from "./TrackContextMenu";
 
 interface FavoritesScreenProps {
   tracks: CloudTrack[];
@@ -12,6 +13,7 @@ interface FavoritesScreenProps {
   activeContextId: string | null;
   isPlaying: boolean;
   shuffleEnabled: boolean;
+  menuActions?: TrackMenuActions;
   onPlayContext: (
     tracks: CloudTrack[],
     index: number,
@@ -35,6 +37,7 @@ export function FavoritesScreen({
   activeContextId,
   isPlaying,
   shuffleEnabled,
+  menuActions,
   onPlayContext,
   onTogglePlay,
   onToggleShuffle,
@@ -77,6 +80,7 @@ export function FavoritesScreen({
       shuffleEnabled={shuffleEnabled}
       showDate
       emptyMessage="Aucun favori disponible dans vos fichiers Cloud synchronises."
+      menuActions={menuActions}
       onPlayContext={onPlayContext}
       onTogglePlay={onTogglePlay}
       onToggleShuffle={onToggleShuffle}

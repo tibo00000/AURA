@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-import { Check, CloudDownload, Heart, ListPlus, Pause, Play, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Clock,
+  CloudDownload,
+  Heart,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Search,
+  X,
+} from "lucide-react";
 import type {
+  ArtistCredit,
   CloudTrack,
   DerivedAlbum,
   DerivedArtist,
@@ -11,30 +22,19 @@ import type {
 import { formatDurationMs, normalizeSearchText } from "../utils/formatters";
 import { normalizeIsrc } from "../utils/isrc";
 import { getDeterministicPalette } from "../utils/libraryCatalog";
+import {
+  addRecentSearchTerm,
+  loadRecentSearches,
+  removeRecentSearchTerm,
+  saveRecentSearches,
+} from "../utils/recentSearches";
 import { CoverArt } from "./CoverArt";
-
-const RECENT_STORAGE_KEY = "aura_desktop_recent_searches_v1";
-
-function loadRecentSearches(): string[] {
-  try {
-    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string").slice(0, 8)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecentSearches(items: string[]): void {
-  try {
-    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(items.slice(0, 8)));
-  } catch {
-    // Ignore storage unavailability cleanly.
-  }
-}
+import {
+  computeTrackMenuContext,
+  TrackContextMenu,
+  type TrackContextMenuState,
+  type TrackMenuActions,
+} from "./TrackContextMenu";
 
 function computeSearchRank(
   normalizedQuery: string,
@@ -64,12 +64,14 @@ function computeSearchRank(
 
 interface SearchScreenProps {
   query: string;
+  searchSubmitTick?: number;
   cloudTracks: CloudTrack[];
   albums: DerivedAlbum[];
   artists: DerivedArtist[];
   activeTrackId: string | null;
   isPlaying: boolean;
   requestedDownloadIds?: Set<string>;
+  menuActions?: TrackMenuActions;
   onQueryChange: (query: string) => void;
   onSearch: (query: string) => Promise<SearchResponseData | null>;
   onPlayContext: (
@@ -86,12 +88,14 @@ interface SearchScreenProps {
 
 export function SearchScreen({
   query,
+  searchSubmitTick = 0,
   cloudTracks,
   albums,
   artists,
   activeTrackId,
   isPlaying,
   requestedDownloadIds,
+  menuActions,
   onQueryChange,
   onSearch,
   onPlayContext,
@@ -103,6 +107,17 @@ export function SearchScreen({
   const [searching, setSearching] = useState(false);
   const [onlineResult, setOnlineResult] = useState<SearchResponseData | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(loadRecentSearches);
+  const [menuState, setMenuState] = useState<TrackContextMenuState | null>(null);
+
+  const recordSearchTerm = useCallback((term: string) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setRecentSearches((prev) => {
+      const next = addRecentSearchTerm(prev, clean);
+      saveRecentSearches(next);
+      return next;
+    });
+  }, []);
 
   const { cloudById, uniqueIsrcToCloud } = useMemo(() => {
     const byId = new Map<string, CloudTrack>();
@@ -124,6 +139,12 @@ export function SearchScreen({
   const trimmed = query.trim();
 
   useEffect(() => {
+    if (searchSubmitTick > 0 && trimmed) {
+      recordSearchTerm(trimmed);
+    }
+  }, [searchSubmitTick, trimmed, recordSearchTerm]);
+
+  useEffect(() => {
     if (trimmed.length < 3) {
       setOnlineResult(null);
       setSearching(false);
@@ -137,14 +158,7 @@ export function SearchScreen({
         .then((data) => {
           if (!cancelled) {
             setOnlineResult(data);
-            setRecentSearches((prev) => {
-              const next = [
-                trimmed,
-                ...prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase()),
-              ].slice(0, 8);
-              saveRecentSearches(next);
-              return next;
-            });
+            recordSearchTerm(trimmed);
           }
         })
         .finally(() => {
@@ -156,7 +170,7 @@ export function SearchScreen({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [trimmed, onSearch]);
+  }, [trimmed, onSearch, recordSearchTerm]);
 
   const normalizedQuery = normalizeSearchText(trimmed);
 
@@ -332,38 +346,54 @@ export function SearchScreen({
     return list.sort((a, b) => b.rank - a.rank);
   }, [localTracks, onlineResult, cloudById, uniqueIsrcToCloud, normalizedQuery]);
 
-  const browseQuickEntries = useMemo(() => {
-    const cards: Array<{ label: string; sub: string; seed: string }> = [];
-    for (const art of artists.slice(0, 4)) {
-      cards.push({ label: art.name, sub: "Artiste Cloud", seed: art.key });
+  const quickSuggestionLabels = useMemo(() => {
+    const out: string[] = [];
+    for (const a of artists.slice(0, 4)) out.push(a.name);
+    for (const al of albums.slice(0, 4)) {
+      if (out.length >= 6) break;
+      if (!out.includes(al.title)) out.push(al.title);
     }
-    if (cards.length < 4) {
-      for (const alb of albums) {
-        if (cards.length >= 4) break;
-        cards.push({ label: alb.title, sub: alb.artistName, seed: alb.key });
-      }
+    return out;
+  }, [artists, albums]);
+
+  const browseCards = useMemo(() => {
+    const items: Array<
+      | { kind: "artist"; key: string; title: string; sub: string; coverUri: string | null; artist: DerivedArtist }
+      | { kind: "album"; key: string; title: string; sub: string; coverUri: string | null; album: DerivedAlbum }
+    > = [];
+    for (const artist of artists.slice(0, 4)) {
+      items.push({
+        kind: "artist",
+        key: `art-${artist.key}`,
+        title: artist.name,
+        sub: "Artiste Cloud",
+        coverUri: artist.coverUri,
+        artist,
+      });
     }
-    if (cards.length === 0) {
-      cards.push(
-        { label: "Rap FR", sub: "Explorer le catalogue", seed: "cat-rap" },
-        { label: "Electro & Synth", sub: "Explorer le catalogue", seed: "cat-synth" },
-        { label: "Focus Deep", sub: "Musique instrumentale", seed: "cat-focus" },
-        { label: "Ambient Nocturne", sub: "Sessions longues", seed: "cat-ambient" },
-      );
+    for (const album of albums.slice(0, 4)) {
+      items.push({
+        kind: "album",
+        key: `alb-${album.key}`,
+        title: album.title,
+        sub: album.artistName,
+        coverUri: album.coverUri,
+        album,
+      });
     }
-    return cards;
+    return items.slice(0, 8);
   }, [artists, albums]);
 
   if (!trimmed) {
     return (
       <div className="aura-center-scroll aura-scroll">
         <div className="aura-search-body">
-          {recentSearches.length > 0 && (
-            <section>
-              <div className="aura-section-header">
-                <h2 className="aura-section-title" style={{ fontSize: 16 }}>
-                  Recherches récentes
-                </h2>
+          <section>
+            <div className="aura-section-header">
+              <h2 className="aura-section-title" style={{ fontSize: 18 }}>
+                Recherches récentes
+              </h2>
+              {recentSearches.length > 0 && (
                 <button
                   type="button"
                   style={{ fontSize: 12, color: "var(--aura-text-secondary)" }}
@@ -374,78 +404,213 @@ export function SearchScreen({
                 >
                   Tout effacer
                 </button>
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              )}
+            </div>
+
+            {recentSearches.length > 0 ? (
+              <div className="aura-recent-search-grid">
                 {recentSearches.map((term) => (
-                  <div
-                    key={term}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      background: "var(--aura-bg-chip)",
-                      borderRadius: 999,
-                      paddingRight: 6,
-                    }}
-                  >
+                  <div key={term} className="aura-recent-search-row">
                     <button
                       type="button"
-                      className="aura-pill-btn"
+                      className="aura-recent-search-trigger"
                       onClick={() => onQueryChange(term)}
                     >
-                      {term}
+                      <Clock size={14} color="#949494" style={{ flexShrink: 0 }} />
+                      <span className="aura-ellipsis">{term}</span>
                     </button>
                     <button
                       type="button"
-                      className="aura-subtle-icon-btn"
-                      style={{ width: 20, height: 20 }}
+                      className="aura-subtle-icon-btn aura-recent-search-remove"
+                      style={{ width: 24, height: 24, flexShrink: 0 }}
                       title={`Retirer ${term}`}
                       aria-label={`Retirer ${term}`}
                       onClick={() => {
-                        const next = recentSearches.filter((x) => x !== term);
+                        const next = removeRecentSearchTerm(recentSearches, term);
                         setRecentSearches(next);
                         saveRecentSearches(next);
                       }}
                     >
-                      <X size={11} />
+                      <X size={12} />
                     </button>
                   </div>
                 ))}
               </div>
-            </section>
-          )}
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ fontSize: 13, color: "var(--aura-text-secondary)" }}>
+                  Vos recherches récentes apparaîtront ici.
+                </div>
+                {quickSuggestionLabels.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {quickSuggestionLabels.map((label) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="aura-pill-btn"
+                        onClick={() => {
+                          recordSearchTerm(label);
+                          onQueryChange(label);
+                        }}
+                      >
+                        <Search size={12} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
 
           <section>
             <div className="aura-section-header">
-              <h2 className="aura-section-title" style={{ fontSize: 16 }}>
+              <h2 className="aura-section-title" style={{ fontSize: 18 }}>
                 Parcourir votre Cloud
               </h2>
             </div>
-            <div className="aura-browse-grid">
-              {browseQuickEntries.map((item) => (
-                <button
-                  key={item.seed}
-                  type="button"
-                  className="aura-browse-tile"
-                  style={{ background: getDeterministicPalette(item.seed) }}
-                  onClick={() => onQueryChange(item.label)}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div className="aura-ellipsis">{item.label}</div>
+            {browseCards.length > 0 ? (
+              <div className="aura-media-grid">
+                {browseCards.map((entry) => (
+                  <div
+                    key={entry.key}
+                    role="button"
+                    tabIndex={0}
+                    className="aura-media-card"
+                    onClick={() => {
+                      if (entry.kind === "artist") {
+                        onNavigate({
+                          kind: "artist",
+                          artistKey: entry.artist.key,
+                          artistName: entry.artist.name,
+                          coverUri: entry.artist.coverUri,
+                        });
+                      } else {
+                        onNavigate({
+                          kind: "album",
+                          albumKey: entry.album.key,
+                          albumTitle: entry.album.title,
+                          artistName: entry.album.artistName,
+                          coverUri: entry.album.coverUri,
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        if (entry.kind === "artist") {
+                          onNavigate({
+                            kind: "artist",
+                            artistKey: entry.artist.key,
+                            artistName: entry.artist.name,
+                            coverUri: entry.artist.coverUri,
+                          });
+                        } else {
+                          onNavigate({
+                            kind: "album",
+                            albumKey: entry.album.key,
+                            albumTitle: entry.album.title,
+                            artistName: entry.album.artistName,
+                            coverUri: entry.album.coverUri,
+                          });
+                        }
+                      }
+                    }}
+                  >
+                    <div style={{ marginBottom: 9 }}>
+                      <CoverArt
+                        src={entry.coverUri}
+                        alt={entry.title}
+                        seed={entry.key}
+                        fluid
+                        round={entry.kind === "artist"}
+                        radius={6}
+                        shadow
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="aura-play-orange aura-card-play"
+                      title={`Lire ${entry.title}`}
+                      aria-label={`Lire ${entry.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (entry.kind === "artist") {
+                          onPlayContext(
+                            entry.artist.tracks,
+                            0,
+                            "ARTIST",
+                            entry.artist.key,
+                          );
+                        } else {
+                          onPlayContext(
+                            entry.album.tracks,
+                            0,
+                            "ALBUM",
+                            entry.album.key,
+                          );
+                        }
+                      }}
+                    >
+                      <Play
+                        size={15}
+                        fill="#000000"
+                        stroke="#000000"
+                        style={{ marginLeft: 2 }}
+                      />
+                    </button>
+                    <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 13.5 }}>
+                      {entry.title}
+                    </div>
                     <div
                       className="aura-ellipsis"
                       style={{
-                        fontSize: 11.5,
-                        fontWeight: 500,
-                        color: "rgba(255,255,255,0.72)",
-                        marginTop: 4,
+                        fontSize: 12,
+                        color: "var(--aura-text-secondary)",
+                        marginTop: 2,
                       }}
                     >
-                      {item.sub}
+                      {entry.sub}
                     </div>
                   </div>
-                </button>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="aura-browse-grid">
+                {[
+                  { label: "Rap FR", sub: "Explorer le catalogue", seed: "cat-rap" },
+                  { label: "Electro & Synth", sub: "Explorer le catalogue", seed: "cat-synth" },
+                  { label: "Focus Deep", sub: "Musique instrumentale", seed: "cat-focus" },
+                  { label: "Ambient Nocturne", sub: "Sessions longues", seed: "cat-ambient" },
+                ].map((item) => (
+                  <button
+                    key={item.seed}
+                    type="button"
+                    className="aura-browse-tile"
+                    style={{ background: getDeterministicPalette(item.seed) }}
+                    onClick={() => {
+                      recordSearchTerm(item.label);
+                      onQueryChange(item.label);
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="aura-ellipsis">{item.label}</div>
+                      <div
+                        className="aura-ellipsis"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 500,
+                          color: "rgba(255,255,255,0.72)",
+                          marginTop: 4,
+                        }}
+                      >
+                        {item.sub}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       </div>
@@ -699,6 +864,11 @@ export function SearchScreen({
                   {mergedTracks.slice(0, 8).map(({ track, summary, playable }) => {
                     const active = activeTrackId === track.id;
                     const requested = requestedDownloadIds?.has(track.id) ?? false;
+                    const menuCtx = computeTrackMenuContext(track, {
+                      inCloud: playable,
+                      summary,
+                      isDownloadRequested: requested,
+                    });
                     return (
                       <div
                         key={track.id}
@@ -708,11 +878,23 @@ export function SearchScreen({
                           padding: "4px 8px",
                           gridTemplateColumns: playable
                             ? "36px minmax(0, 1fr) 26px 46px 26px"
-                            : "36px minmax(0, 1fr) auto 46px",
+                            : "36px minmax(0, 1fr) auto 46px 26px",
                           opacity: playable ? 1 : 0.85,
                         }}
                         onDoubleClick={() => {
-                          if (playable) onPlayContext([track], 0, "SEARCH", null);
+                          if (playable) {
+                            recordSearchTerm(trimmed);
+                            onPlayContext([track], 0, "SEARCH", null);
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenuState({
+                            track,
+                            x: e.clientX,
+                            y: e.clientY,
+                            context: menuCtx,
+                          });
                         }}
                       >
                         <button
@@ -721,7 +903,10 @@ export function SearchScreen({
                           title={playable ? `Lire ${track.title}` : "Disponible via Cloud"}
                           aria-label={playable ? `Lire ${track.title}` : `${track.title} non synchronisé`}
                           onClick={() => {
-                            if (playable) onPlayContext([track], 0, "SEARCH", null);
+                            if (playable) {
+                              recordSearchTerm(trimmed);
+                              onPlayContext([track], 0, "SEARCH", null);
+                            }
                           }}
                         >
                           <CoverArt
@@ -791,7 +976,10 @@ export function SearchScreen({
                             style={{ padding: "3px 9px", fontSize: 11 }}
                             title="Télécharger dans le Cloud"
                             aria-label={`Télécharger ${track.title} dans le Cloud`}
-                            onClick={() => onRequestDownload?.(summary)}
+                            onClick={() => {
+                              recordSearchTerm(trimmed);
+                              onRequestDownload?.(summary);
+                            }}
                           >
                             <CloudDownload size={12} />
                             Cloud
@@ -811,18 +999,25 @@ export function SearchScreen({
                           {formatDurationMs(track.duration_ms)}
                         </span>
 
-                        {playable && (
-                          <button
-                            type="button"
-                            className="aura-row-hover aura-subtle-icon-btn"
-                            style={{ width: 24, height: 24 }}
-                            title="Lire ensuite dans la file d'attente"
-                            aria-label="Lire ensuite dans la file d'attente"
-                            onClick={() => onEnqueueNext(track)}
-                          >
-                            <ListPlus size={14} />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="aura-row-hover aura-subtle-icon-btn"
+                          style={{ width: 24, height: 24 }}
+                          title={`Plus d'options pour ${track.title}`}
+                          aria-label={`Plus d'options pour ${track.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setMenuState({
+                              track,
+                              x: rect.right - 210,
+                              y: rect.bottom + 4,
+                              context: menuCtx,
+                            });
+                          }}
+                        >
+                          <MoreHorizontal size={14} />
+                        </button>
                       </div>
                     );
                   })}
@@ -998,6 +1193,33 @@ export function SearchScreen({
           </>
         )}
       </div>
+
+      <TrackContextMenu
+        menu={menuState}
+        onClose={() => setMenuState(null)}
+        onEnqueueNext={onEnqueueNext}
+        onOpenArtist={(trk, credit?: ArtistCredit) => {
+          const targetName = credit?.name || trk.artist_name;
+          onNavigate({
+            kind: "artist",
+            artistKey: credit?.id || trk.artist_id || `artist::${targetName.toLowerCase()}`,
+            artistName: targetName,
+            coverUri: credit?.picture_uri ?? trk.cover_uri,
+          });
+        }}
+        onOpenAlbum={(trk) =>
+          onNavigate({
+            kind: "album",
+            albumKey:
+              trk.album_id ||
+              `album::${trk.album_title.toLowerCase()}::${trk.artist_name.toLowerCase()}`,
+            albumTitle: trk.album_title,
+            artistName: trk.artist_name,
+            coverUri: trk.cover_uri,
+          })
+        }
+        actions={menuActions}
+      />
     </div>
   );
 }
