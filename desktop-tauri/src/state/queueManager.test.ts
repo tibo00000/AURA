@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildInterleavedMixQueue,
   buildQueueFromContext,
   cycleRepeatMode,
   enqueueLast,
@@ -138,5 +139,34 @@ describe("QueueManager invariants (Rule 4)", () => {
     expect(prevRestart.restartCurrent).toBe(true);
     const prevBack = movePrevious(q, 1000);
     expect(getActiveItem(prevBack.state)?.track.id).toBe("t1");
+  });
+
+  it("interleaves 2 favorites per 1 discovery with ISRC deduplication and shuffle disabled", () => {
+    const discoveries = [
+      { ...makeTrack("d1"), isrc: "FR9W12600001" },
+      { ...makeTrack("d2"), isrc: "FR9W12600002" },
+    ];
+    const favorites = [
+      { ...makeTrack("f1"), isrc: "GBDUW0000059", is_liked: true },
+      { ...makeTrack("f1_dup"), isrc: "gb-duw-00-00059", is_liked: true },
+      { ...makeTrack("f2"), isrc: "US1A29912345", is_liked: true },
+    ];
+
+    const q = buildInterleavedMixQueue(
+      discoveries,
+      favorites,
+      "artist_exploration",
+      "NONE",
+      deterministicRng(),
+    );
+
+    expect(q.shuffleEnabled).toBe(false);
+    expect(q.contextType).toBe("ARTIST_EXPLORATION_INTERLEAVED");
+    expect(q.items).toHaveLength(6);
+    expect(q.items.filter((i) => i.isDiscovery)).toHaveLength(2);
+    expect(q.items[2].isDiscovery).toBe(true);
+    expect(q.items[5].isDiscovery).toBe(true);
+    expect(q.items[0].isDiscovery).toBe(false);
+    expect(q.items[1].isDiscovery).toBe(false);
   });
 });

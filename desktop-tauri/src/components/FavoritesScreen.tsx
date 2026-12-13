@@ -1,69 +1,89 @@
-import { Heart, Play } from "lucide-react";
-import type { CloudTrack } from "../types";
-import { TrackRow } from "./TrackRow";
+import type { CloudTrack, DesktopRoute } from "../types";
+import { formatCollectionDuration, formatTrackCount } from "../utils/libraryCatalog";
+import { LikedCover } from "./CoverArt";
+import { HeroDetailScreen } from "./LibraryScreen";
 
 interface FavoritesScreenProps {
   tracks: CloudTrack[];
+  likedAtByTrackId?: Map<string, string>;
+  userEmail: string | null;
   activeTrackId: string | null;
+  activeContextType: string | null;
+  activeContextId: string | null;
   isPlaying: boolean;
-  onPlayContext: (tracks: CloudTrack[], index: number, contextType: string, contextId: string | null) => void;
+  shuffleEnabled: boolean;
+  onPlayContext: (
+    tracks: CloudTrack[],
+    index: number,
+    contextType: string,
+    contextId: string | null,
+  ) => void;
+  onTogglePlay: () => void;
+  onToggleShuffle: () => void;
   onEnqueueNext: (track: CloudTrack) => void;
   onEnqueueLast: (track: CloudTrack) => void;
   onToggleLike: (track: CloudTrack) => void;
+  onNavigate: (route: DesktopRoute) => void;
 }
 
 export function FavoritesScreen({
   tracks,
+  likedAtByTrackId,
+  userEmail,
   activeTrackId,
+  activeContextType,
+  activeContextId,
   isPlaying,
+  shuffleEnabled,
   onPlayContext,
+  onTogglePlay,
+  onToggleShuffle,
   onEnqueueNext,
   onEnqueueLast,
   onToggleLike,
+  onNavigate,
 }: FavoritesScreenProps) {
-  const favorites = tracks.filter((t) => t.is_liked);
+  const favorites = [...tracks.filter((t) => t.is_liked)].sort((a, b) => {
+    const da = Date.parse(likedAtByTrackId?.get(a.id) ?? "") || 0;
+    const db = Date.parse(likedAtByTrackId?.get(b.id) ?? "") || 0;
+    return db - da;
+  });
+  const userName = userEmail ? userEmail.split("@")[0] : "AURA";
+  const userInitial = (userName[0] || "A").toUpperCase();
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div className="aura-page-header">
-        <div>
-          <h1 className="aura-page-title">Favoris Cloud</h1>
-          <p className="aura-page-sub">{favorites.length} morceau(x) aimes disponibles en streaming</p>
-        </div>
-        <button
-          type="button"
-          className="aura-btn-primary"
-          disabled={favorites.length === 0}
-          onClick={() => onPlayContext(favorites, 0, "FAVORITES", null)}
-        >
-          <Play size={14} fill="#160A00" />
-          Lire les favoris
-        </button>
-      </div>
-
-      <div className="aura-card">
-        {favorites.length === 0 ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-muted)", fontSize: 13 }}>
-            <Heart size={16} />
-            Aucun favori disponible dans vos fichiers Cloud synchronises.
-          </div>
-        ) : (
-          <div className="aura-track-list">
-            {favorites.map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                isActive={activeTrackId === track.id}
-                isPlaying={isPlaying}
-                onPlay={() => onPlayContext(favorites, idx, "FAVORITES", null)}
-                onEnqueueNext={() => onEnqueueNext(track)}
-                onEnqueueLast={() => onEnqueueLast(track)}
-                onToggleLike={() => onToggleLike(track)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <HeroDetailScreen
+      tag="Playlist"
+      title="Titres likés"
+      subtitle={`${userName} • ${formatTrackCount(favorites.length)}, ${formatCollectionDuration(favorites)}`}
+      userInitial={userInitial}
+      heroTint="rgba(204, 84, 12, 0.44)"
+      cover={
+        <LikedCover
+          size={132}
+          radius={6}
+          className="aura-hero-cover-box"
+          shadow
+        />
+      }
+      tracks={favorites}
+      addedAtByTrackId={likedAtByTrackId}
+      contextType="FAVORITES"
+      contextId={null}
+      activeTrackId={activeTrackId}
+      activeContextType={activeContextType}
+      activeContextId={activeContextId}
+      isPlaying={isPlaying}
+      shuffleEnabled={shuffleEnabled}
+      showDate
+      emptyMessage="Aucun favori disponible dans vos fichiers Cloud synchronises."
+      onPlayContext={onPlayContext}
+      onTogglePlay={onTogglePlay}
+      onToggleShuffle={onToggleShuffle}
+      onEnqueueNext={onEnqueueNext}
+      onEnqueueLast={onEnqueueLast}
+      onToggleLike={onToggleLike}
+      onNavigate={onNavigate}
+    />
   );
 }

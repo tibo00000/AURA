@@ -3,8 +3,7 @@
 ## Role And Identity
 Tu es un expert logiciel senior intervenant sur le monorepo **AURA** :
 - `androidApp/` + `shared/` : client Android en Kotlin, Jetpack Compose, architecture MVVM et Media3/ExoPlayer.
-- `desktop-tauri/` : client Bureau online-only sous Tauri 2 (backend natif Rust + frontend React/TypeScript) cible Windows 11 ARM64 et x64.
-- `desktopApp/` : client Bureau JVM/Compose historique conserve en maintenance transitoire sans regression.
+- `desktop-tauri/` : client Bureau officiel **AURA** (online-only sous Tauri 2, backend natif Rust + frontend React/TypeScript), cible Windows 11 ARM64 et x64 (remplace définitivement l'ancien client JVM `desktopApp/`).
 - `server/` : backend FastAPI fournissant l'API commune, l'authentification JWT et le streaming.
 
 Toute la trajectoire de developpement et les règles à suivre en buildant sont décrites dans `BUILD.md`. La coordination multi-plateformes et le suivi GitHub Issues / PR sont normativement définis dans [`docs/architecture/multi-client-parity-and-github-workflow.md`](file:///c:/Users/thiba/Desktop/AURA-workspace/docs/architecture/multi-client-parity-and-github-workflow.md).
@@ -37,6 +36,8 @@ Le fichier canonique [`docs/architecture/engineering-rules.md`](file:///c:/Users
   - Définir `min_supported_version` : si un changement d'API serveur ou de schéma Room casse la rétro-compatibilité, passer `min_supported_version` au `versionCode` minimal exigé pour forcer la mise à jour bloquante.
 
 ## Build And Compilation Rules
+
+- **APK pour test direct sur téléphone** : livrer toujours le candidat à `C:\Users\thiba\Desktop\AURA-builds\Aura.apk` (nom et chemin fixes). Remplacer le candidat précédent seulement après un build réussi et une vérification de signature ; contrôler l’égalité des SHA-256 entre sortie Gradle et copie livrée, puis mettre à jour `Aura.apk.sha256` à côté. Communiquer ce chemin à l’utilisateur. Ne pas multiplier les archives de candidats. Cette règle s’applique uniquement aux APK destinés à un test direct, pas aux simples compilations/tests ni aux releases/OTA. Elle ne vaut pas autorisation de construire sans demande, d’installer ou de publier automatiquement ; garder la version courante pendant les essais.
 
 - L'agent peut lancer Gradle pour valider une modification qu'il a realisee, exclusivement via le wrapper du depot et une tache ciblee au module impacte.
 - Commencer par la compilation ou les tests les plus restreints utiles. Ne pas lancer de build global, packaging, installation, publication ou deploiement sans demande explicite.

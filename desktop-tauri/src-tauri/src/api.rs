@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::models::{
-    AuraUiError, CloudTrack, DesktopPreferences, ErrorKind, HealthStatus, LibraryBootstrap,
-    LikeRecord, PlaybackSnapshot, Playlist, ResponseEnvelope, SearchResponseData, SessionStatus,
-    SyncFilesResponse,
+    AlbumDetailsResponse, ArtistDetailsResponse, AuraUiError, CloudTrack, DesktopPreferences,
+    DownloadCreateResponse, DownloadTrackRequest, ErrorKind, HealthStatus, HistoryItem,
+    HistoryResponseData, LibraryBootstrap, LikeRecord, MixData, MixFeedbackData, MixProcedureData,
+    MixProfileRequest, PlaybackSnapshot, Playlist, PlaylistSnapshotResponse, ResponseEnvelope,
+    SearchResponseData, SessionStatus, SyncFilesResponse,
 };
 use crate::security::{
     account_scope_hash, epoch_now_s, redact_secrets, resolve_runtime_config, to_session_status,
@@ -300,10 +302,14 @@ impl AuraApiClient {
     }
 
     pub async fn bootstrap_library(&self) -> Result<LibraryBootstrap, AuraUiError> {
-        let (files_res, likes_res, playlists_res, snapshot_res, prefs) = tokio::join!(
+        let (files_res, likes_res, snapshot_pl_res, snapshot_res, prefs) = tokio::join!(
             self.api_json::<SyncFilesResponse>(Method::GET, "/me/sync/files", None::<&()>),
             self.api_json::<Vec<LikeRecord>>(Method::GET, "/me/likes", None::<&()>),
-            self.api_json::<Vec<Playlist>>(Method::GET, "/me/playlists", None::<&()>),
+            self.api_json::<PlaylistSnapshotResponse>(
+                Method::GET,
+                "/me/playlists/snapshot",
+                None::<&()>
+            ),
             self.api_json::<Option<PlaybackSnapshot>>(
                 Method::GET,
                 "/me/playback-snapshot",
@@ -314,11 +320,22 @@ impl AuraApiClient {
 
         let sync_files = files_res?;
         let likes = likes_res?;
-        let playlists = playlists_res?;
+        let playlists = match snapshot_pl_res {
+            Ok(snap) => snap.playlists,
+            Err(_) => {
+                self.api_json::<Vec<Playlist>>(Method::GET, "/me/playlists", None::<&()>)
+                    .await?
+            }
+        };
         let snapshot = snapshot_res.unwrap_or(None);
 
         let liked_set: HashSet<String> = likes.iter().map(|l| l.track_id.clone()).collect();
-        let liked_track_ids: Vec<String> = likes.into_iter().map(|l| l.track_id).collect();
+        let mut liked_at_by_track_id: HashMap<String, String> = HashMap::new();
+        let mut liked_track_ids: Vec<String> = Vec::with_capacity(likes.len());
+        for like in likes {
+            liked_at_by_track_id.insert(like.track_id.clone(), like.liked_at);
+            liked_track_ids.push(like.track_id);
+        }
 
         let mut tracks: Vec<CloudTrack> = sync_files
             .items
@@ -326,10 +343,24 @@ impl AuraApiClient {
             .filter(|item| item.synced)
             .map(|item| {
                 let is_liked = liked_set.contains(&item.track_id);
+                let artist_fallback = if !item.artists.is_empty() {
+                    item.artists
+                        .iter()
+                        .map(|a| a.name.trim())
+                        .filter(|n| !n.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                } else {
+                    "Artiste inconnu".to_string()
+                };
+                let artist_name = match item.artist_name {
+                    Some(ref s) if !s.trim().is_empty() => s.trim().to_string(),
+                    _ => artist_fallback,
+                };
                 CloudTrack {
                     id: item.track_id,
                     title: non_empty_or(item.title, "Piste sans titre"),
-                    artist_name: non_empty_or(item.artist_name, "Artiste inconnu"),
+                    artist_name,
                     album_title: non_empty_or(item.album_title, "Album inconnu"),
                     duration_ms: item.duration_ms.unwrap_or(0),
                     size_bytes: item.size_bytes,
@@ -337,16 +368,22 @@ impl AuraApiClient {
                     cover_uri: item.cover_uri.filter(|s| !s.trim().is_empty()),
                     artist_id: item.artist_id,
                     album_id: item.album_id,
-                    updated_at: item.updated_at.or(item.uploaded_at),
+                    uploaded_at: item.uploaded_at,
+                    updated_at: item.updated_at,
                     is_liked,
+                    artists: item.artists,
+                    isrc: item.isrc,
+                    library_visible: item.library_visible,
                 }
             })
             .collect();
 
+        // Strict addition recency descending (missing uploaded_at last).
         tracks.sort_by(|a, b| {
-            a.artist_name
-                .to_lowercase()
-                .cmp(&b.artist_name.to_lowercase())
+            let ta = a.uploaded_at.as_deref().unwrap_or("");
+            let tb = b.uploaded_at.as_deref().unwrap_or("");
+            tb.cmp(ta)
+                .then_with(|| a.artist_name.to_lowercase().cmp(&b.artist_name.to_lowercase()))
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
 
@@ -354,10 +391,111 @@ impl AuraApiClient {
             tracks,
             playlists,
             liked_track_ids,
+            liked_at_by_track_id,
             snapshot,
             preferences: prefs.unwrap_or_default(),
             fetched_at_epoch_s: epoch_now_s(),
         })
+    }
+
+    pub async fn get_discovery_mix(&self, kind: &str) -> Result<MixData, AuraUiError> {
+        let prefix = mix_prefix(kind)?;
+        self.api_json(Method::GET, prefix, None::<&()>).await
+    }
+
+    pub async fn register_discovery_mix(
+        &self,
+        kind: &str,
+        profile: &MixProfileRequest,
+        force: bool,
+    ) -> Result<MixData, AuraUiError> {
+        let prefix = mix_prefix(kind)?;
+        let path = if force {
+            format!("{prefix}/refresh")
+        } else {
+            prefix.to_string()
+        };
+        self.api_json(Method::POST, &path, Some(profile)).await
+    }
+
+    pub async fn get_discovery_procedure(
+        &self,
+        kind: &str,
+    ) -> Result<MixProcedureData, AuraUiError> {
+        let prefix = mix_prefix(kind)?;
+        let path = format!("{prefix}/procedure");
+        self.api_json(Method::GET, &path, None::<&()>).await
+    }
+
+    pub async fn set_discovery_feedback(
+        &self,
+        kind: &str,
+        track_id: &str,
+        value: i32,
+    ) -> Result<MixFeedbackData, AuraUiError> {
+        if !(-1..=1).contains(&value) {
+            return Err(AuraUiError::new(
+                ErrorKind::Validation,
+                "invalid_feedback_value",
+                "La valeur d'avis doit etre comprise entre -1 et 1.",
+                false,
+            ));
+        }
+        let prefix = mix_prefix(kind)?;
+        let path = format!("{prefix}/feedback");
+        let body = serde_json::json!({
+            "track_id": track_id,
+            "value": value,
+        });
+        self.api_json(Method::POST, &path, Some(&body)).await
+    }
+
+    pub async fn add_discovery_to_library(
+        &self,
+        kind: &str,
+        track_id: &str,
+    ) -> Result<serde_json::Value, AuraUiError> {
+        let prefix = mix_prefix(kind)?;
+        let path = format!("{prefix}/library");
+        let body = serde_json::json!({
+            "track_id": track_id,
+        });
+        self.api_json(Method::POST, &path, Some(&body)).await
+    }
+
+    pub async fn get_artist_details(
+        &self,
+        artist_id: &str,
+    ) -> Result<ArtistDetailsResponse, AuraUiError> {
+        let path = format!("/artists/{}", url_encode_segment(artist_id));
+        self.api_json(Method::GET, &path, None::<&()>).await
+    }
+
+    pub async fn get_album_details(
+        &self,
+        album_id: &str,
+    ) -> Result<AlbumDetailsResponse, AuraUiError> {
+        let path = format!("/albums/{}", url_encode_segment(album_id));
+        self.api_json(Method::GET, &path, None::<&()>).await
+    }
+
+    pub async fn request_track_download(
+        &self,
+        request: &DownloadTrackRequest,
+    ) -> Result<DownloadCreateResponse, AuraUiError> {
+        self.api_json(Method::POST, "/downloads", Some(request))
+            .await
+    }
+
+    pub async fn get_listening_history(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<HistoryItem>, AuraUiError> {
+        let clamped = limit.clamp(1, 100);
+        let data: HistoryResponseData = self
+            .api_json(Method::GET, "/me/history", None::<&()>)
+            .await?;
+        Ok(data.items.into_iter().take(clamped).collect())
     }
 
     pub async fn search_online(&self, query: String) -> Result<SearchResponseData, AuraUiError> {
@@ -772,6 +910,19 @@ fn decode_jwt_claims(token: &str) -> Option<JwtClaims> {
     serde_json::from_slice::<JwtClaims>(&decoded).ok()
 }
 
+fn mix_prefix(kind: &str) -> Result<&'static str, AuraUiError> {
+    match kind {
+        "weekly" => Ok("/me/weekly-mix"),
+        "artist_exploration" => Ok("/me/artist-exploration"),
+        _ => Err(AuraUiError::new(
+            ErrorKind::Validation,
+            "invalid_mix_kind",
+            format!("Type de mix inconnu : {kind}"),
+            false,
+        )),
+    }
+}
+
 fn non_empty_or(val: Option<String>, fallback: &str) -> String {
     match val {
         Some(s) if !s.trim().is_empty() => s.trim().to_string(),
@@ -1000,5 +1151,364 @@ mod tests {
         let health = client.check_health().await.unwrap();
         assert!(!health.ok);
         assert!(!health.message.is_empty());
+    }
+
+    #[tokio::test]
+    async fn search_online_handles_main_nullable_fields_and_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+
+        let (base_url, _server) = spawn_mock_server(|req| {
+            let first_line = req.lines().next().unwrap_or("");
+            if first_line.starts_with("GET /search") {
+                let body = serde_json::json!({
+                    "data": {
+                        "query": "bekar",
+                        "best_match": {
+                            "kind": "artist",
+                            "item": {
+                                "id": "aura:artist:deezer:123",
+                                "name": "Bekar",
+                                "picture_uri": "https://cdn.example/art.jpg"
+                            }
+                        },
+                        "tracks": [{
+                            "id": "aura:track:deezer:456",
+                            "title": "400 pas",
+                            "display_artist_name": "Bekar, Guest",
+                            "display_album_title": "Mirasierra",
+                            "duration_ms": null,
+                            "cover_uri": "https://cdn.example/cov.jpg",
+                            "artist_id": "aura:artist:deezer:123",
+                            "album_id": "aura:album:deezer:789",
+                            "is_explicit": null,
+                            "is_liked": false,
+                            "is_available_in_cloud": true,
+                            "isrc": "fr-9w1-26-00001",
+                            "artists": [{
+                                "id": "aura:artist:deezer:123",
+                                "name": "Bekar",
+                                "provider": "deezer",
+                                "provider_id": "123",
+                                "role": "primary"
+                            }]
+                        }],
+                        "artists": [{
+                            "id": "aura:artist:deezer:123",
+                            "name": "Bekar",
+                            "picture_uri": "https://cdn.example/art.jpg"
+                        }],
+                        "albums": [{
+                            "id": "aura:album:deezer:789",
+                            "title": "Mirasierra",
+                            "primary_artist_name": "Bekar",
+                            "cover_uri": "https://cdn.example/cov.jpg",
+                            "release_date": "2023-06-09",
+                            "track_count": 14,
+                            "release_type": "album"
+                        }]
+                    },
+                    "error": null
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+        })
+        .await;
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url),
+                supabase_anon_key: Some("anon".to_string()),
+                session: Some(StoredSession {
+                    access_token: "jwt-ok".to_string(),
+                    refresh_token: "ref".to_string(),
+                    user_id: "user-1".to_string(),
+                    email: None,
+                    expires_at_epoch_s: None,
+                }),
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        let res = client.search_online("bekar".to_string()).await.unwrap();
+        assert_eq!(res.tracks.len(), 1);
+        assert!(!res.tracks[0].is_explicit);
+        assert_eq!(res.tracks[0].duration_ms, None);
+        assert_eq!(res.tracks[0].isrc.as_deref(), Some("FR9W12600001"));
+        assert_eq!(res.tracks[0].artists.len(), 1);
+        assert_eq!(
+            res.artists[0].picture_uri.as_deref(),
+            Some("https://cdn.example/art.jpg")
+        );
+        assert_eq!(res.albums[0].primary_artist_name.as_deref(), Some("Bekar"));
+    }
+
+    #[tokio::test]
+    async fn bootstrap_uses_playlist_snapshot_and_preserves_discovery_visibility() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+
+        let (base_url, _server) = spawn_mock_server(|req| {
+            let first_line = req.lines().next().unwrap_or("");
+            if first_line.starts_with("GET /me/sync/files") {
+                let body = serde_json::json!({
+                    "data": {
+                        "items": [
+                            {
+                                "track_id": "t-vis",
+                                "synced": true,
+                                "title": "Visible",
+                                "artist_name": "Tyler, The Creator",
+                                "artists": [{"id": "a-1", "name": "Tyler, The Creator", "role": "primary"}],
+                                "isrc": "US1A29912345",
+                                "uploaded_at": "2026-10-01T10:00:00Z",
+                                "updated_at": "2026-12-10T10:00:00Z",
+                                "library_visible": true
+                            },
+                            {
+                                "track_id": "t-hidden",
+                                "synced": true,
+                                "title": "Discovery Only",
+                                "artist_name": "Guest",
+                                "library_visible": false
+                            }
+                        ]
+                    },
+                    "error": null
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/playlists/snapshot") {
+                let body = serde_json::json!({
+                    "data": {
+                        "user_id": "user-1",
+                        "contract_version": 1,
+                        "revision": 2,
+                        "playlist_count": 1,
+                        "item_count": 1,
+                        "playlists": [{
+                            "id": "pl-1",
+                            "user_id": "user-1",
+                            "name": "Mix Synced",
+                            "cover_uri": null,
+                            "is_pinned": false,
+                            "created_at": "2026-11-01T00:00:00Z",
+                            "updated_at": "2026-12-01T00:00:00Z",
+                            "source_provider": "spotify",
+                            "source_external_id": "abc123",
+                            "source_revision": 4,
+                            "last_refresh": {
+                                "request_id": "req-1",
+                                "source_revision": 4,
+                                "completed_at": "2026-12-01T00:00:00Z",
+                                "added_count": 1,
+                                "excluded_count": 0,
+                                "present_count": 1,
+                                "source_added_at_by_item": {"pi-1": "2025-05-01T10:00:00Z"},
+                                "isrc_conflicts": []
+                            },
+                            "items": [{
+                                "id": "pi-1",
+                                "playlist_id": "pl-1",
+                                "track_id": "t-vis",
+                                "position": 0,
+                                "added_at": "2026-11-01T00:00:00Z",
+                                "source_metadata": {
+                                    "isrc": "US1A29912345",
+                                    "provider": "spotify",
+                                    "provider_id": "sp1",
+                                    "title": "Visible",
+                                    "artist": "Tyler, The Creator",
+                                    "source_added_at": "2025-05-01T10:00:00Z"
+                                }
+                            }]
+                        }]
+                    },
+                    "error": null
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/likes") {
+                let body = r#"{"data":[{"track_id":"t-vis","liked_at":"2026-11-20T09:30:00Z"}],"error":null}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/playback-snapshot") {
+                let body = r#"{"data":null,"error":null}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+        })
+        .await;
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url),
+                supabase_anon_key: Some("anon".to_string()),
+                session: Some(StoredSession {
+                    access_token: "jwt-ok".to_string(),
+                    refresh_token: "ref".to_string(),
+                    user_id: "user-1".to_string(),
+                    email: None,
+                    expires_at_epoch_s: None,
+                }),
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        let boot = client.bootstrap_library().await.unwrap();
+        assert_eq!(boot.tracks.len(), 2);
+        let vis = boot.tracks.iter().find(|t| t.id == "t-vis").unwrap();
+        let hid = boot.tracks.iter().find(|t| t.id == "t-hidden").unwrap();
+        assert!(vis.library_visible);
+        assert!(!hid.library_visible);
+        assert_eq!(vis.isrc.as_deref(), Some("US1A29912345"));
+        assert_eq!(vis.uploaded_at.as_deref(), Some("2026-10-01T10:00:00Z"));
+        assert_eq!(vis.updated_at.as_deref(), Some("2026-12-10T10:00:00Z"));
+        assert_eq!(
+            boot.liked_at_by_track_id.get("t-vis").map(String::as_str),
+            Some("2026-11-20T09:30:00Z")
+        );
+        assert_eq!(boot.playlists.len(), 1);
+        assert_eq!(
+            boot.playlists[0].items[0]
+                .source_metadata
+                .as_ref()
+                .and_then(|m| m.source_added_at.as_deref()),
+            Some("2025-05-01T10:00:00Z")
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_mix_and_artist_exploration_endpoints_deserialize() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SecureVaultStore::new(dir.path().join("vault.dpapi"));
+
+        let (base_url, _server) = spawn_mock_server(|req| {
+            let first_line = req.lines().next().unwrap_or("");
+            if first_line.starts_with("GET /me/artist-exploration/procedure") {
+                let body = serde_json::json!({
+                    "data": {
+                        "available": true,
+                        "week": "2026-W50",
+                        "status": "ready",
+                        "events": [{"phase": "profile", "title": "Graines", "items": [{"title": "Bekar", "reason": "Favoris"}]}],
+                        "selected": [{"id": "t-1", "title": "Track 1", "artist": "Bekar", "available": true}]
+                    },
+                    "error": null
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("GET /me/artist-exploration") {
+                let body = serde_json::json!({
+                    "data": {
+                        "kind": "artist_exploration",
+                        "status": "ready",
+                        "ready_count": 30,
+                        "total": 30,
+                        "week": "2026-W50",
+                        "coverage": [{"id": "a1", "name": "Bekar", "known": 10, "total": 40, "complete": true, "fresh": true}],
+                        "quotas": {"A": 12, "B": 12, "C": 6},
+                        "target_quotas": {"A": 12, "B": 12, "C": 6},
+                        "tracks": [{
+                            "id": "t-1",
+                            "title": "New Discovery",
+                            "artist_name": "Bekar",
+                            "library_visible": false,
+                            "feedback": 0,
+                            "layer": "A",
+                            "reason": "Couche A"
+                        }]
+                    },
+                    "error": null
+                })
+                .to_string();
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else if first_line.starts_with("POST /me/artist-exploration/feedback") {
+                let body = r#"{"data":{"eligible":true,"value":1},"error":null}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+        })
+        .await;
+
+        store
+            .save(&VaultData {
+                api_base_url: Some(base_url.clone()),
+                supabase_url: Some(base_url),
+                supabase_anon_key: Some("anon".to_string()),
+                session: Some(StoredSession {
+                    access_token: "jwt-ok".to_string(),
+                    refresh_token: "ref".to_string(),
+                    user_id: "user-1".to_string(),
+                    email: None,
+                    expires_at_epoch_s: None,
+                }),
+                preferences: None,
+            })
+            .unwrap();
+
+        let client = AuraApiClient::new(store).unwrap();
+        let mix = client
+            .get_discovery_mix("artist_exploration")
+            .await
+            .unwrap();
+        assert_eq!(mix.kind.as_deref(), Some("artist_exploration"));
+        assert_eq!(mix.coverage.len(), 1);
+        assert_eq!(mix.quotas.get("A"), Some(&12));
+        assert_eq!(mix.tracks[0].layer.as_deref(), Some("A"));
+
+        let proc_view = client
+            .get_discovery_procedure("artist_exploration")
+            .await
+            .unwrap();
+        assert!(proc_view.available);
+        assert_eq!(proc_view.events.len(), 1);
+
+        let fb = client
+            .set_discovery_feedback("artist_exploration", "t-1", 1)
+            .await
+            .unwrap();
+        assert!(fb.eligible);
+        assert_eq!(fb.value, 1);
     }
 }

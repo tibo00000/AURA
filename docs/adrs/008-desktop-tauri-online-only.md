@@ -20,10 +20,10 @@ L'usage reel du client Bureau est celui d'un poste connecte s'appuyant sur le ba
    - Proxy audio local Rust sur protocole personnalise `aurastream` (`http://aurastream.localhost/...` sous Windows WebView2) utilisant des tickets ephemeres UUIDv4 revoques a la deconnexion, la verification de type MIME par octets magiques, des plages HTTP 200/206/416 et un cache temporaire borne (250 Mio LRU) dans `%LOCALAPPDATA%\com.aura.music.desktop.tauri\cache\streams` strictement cloisonne par utilisateur (`sha256(api_base_url|user_id)`).
 4. **Cibles, cohabitation et empreinte systeme** :
    - Priorite **Windows 11 ARM64** (`aarch64-pc-windows-msvc`, installeur NSIS), avec support **Windows x64** (`x86_64-pc-windows-msvc`).
-   - Identifiants de phase de transition distincts (`productName = "AURA Tauri (Preview)"`, `identifier = "com.aura.music.desktop.tauri"`) permettant l'installation et l'execution paralleles a cote de l'ancienne application JVM (`packageName = "AURA"`, `%LOCALAPPDATA%\AURA`, `%USERPROFILE%\.aura\`) sans collision de dossier, de raccourcis, de registre de desinstallation ni de verrouillage d'instance.
+   - Identifiants officiels (`productName = "AURA"`, `identifier = "com.aura.music.desktop.tauri"`) conservant le coffre DPAPI `%LOCALAPPDATA%\com.aura.music.desktop.tauri\` sans collision avec `%USERPROFILE%\.aura\`.
    - Reduction de la consommation en arriere-plan via masquage dans la barre systeme (System Tray) et pause des compteurs UI hors visibilite.
-5. **Coexistence dans le monorepo** :
-   - `desktopApp/` reste present a titre transitoire sans regression ni perturbation d'Android (`androidApp/`), de `shared/` et de `server/`.
+5. **Remplacement définitif de `desktopApp/`** :
+   - `desktop-tauri/` devient l'unique client Bureau officiel AURA ; l'ancien module JVM `desktopApp/` est retiré du monorepo sans impact sur `androidApp/`, `shared/` et `server/`.
 
 ## Consequences
 - Empreinte disque et memoire fortement reduite par rapport a la JVM tout en utilisant Edge WebView2 natif.

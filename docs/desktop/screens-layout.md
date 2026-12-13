@@ -1,108 +1,61 @@
 # Desktop Layout Specification - AURA
 
 > [!NOTE]
-> Ces principes visuels a 3 volets (Sidebar, Contenu central, File d'attente, Barre de lecture inferieure, palette sombre `DeepBlack`/`OffBlack`/`BlazeOrange`) inspirent egalement le client Bureau Tauri 2 (`desktop-tauri/`), sans les panneaux de bibliotheque locale ni de synchronisation de fichiers disque (voir [`docs/desktop/tauri-architecture.md`](./tauri-architecture.md)).
+> La direction artistique normative de référence pour le client Bureau Tauri 2 (`desktop-tauri/`) est définie dans [`desktop/DESIGN.md`](../../desktop/DESIGN.md) et appliquée sous le contrôle de [`.agents/rules/aura-desktop-ui.md`](../../.agents/rules/aura-desktop-ui.md) (sans bibliothèque locale ni scan disque dans `desktop-tauri/`, voir [`docs/desktop/tauri-architecture.md`](./tauri-architecture.md)).
 
 This document defines the layout architecture and visual design system of the AURA Desktop application.
 
-## Layout Structure
-The interface uses a **3-pane vertical structure** optimized for widescreen layouts (minimum recommended resolution: `1280x800`):
+## Layout Structure (3-Island Architecture, Nominal `1280×820`, Minimum `1000×680`)
+L'interface Tauri 2 (`desktop-tauri/`) adopte une architecture **à 3 îlots arrondis (`8px`, `#121212`) sur fond noir pur (`#000000`)**, encadrée par une barre supérieure globale (`48px`) et une barre de lecture inférieure (`80px`). **95 % de l'interface est strictement achromatique**, avec un usage chirurgical (5 %) de l'orange signature `#FF6B00`.
 
 ```
 +---------------------------------------------------------------------------------------------------+
-|                                                                                                   |
-|  +------------+-------------------------------------------------------------------+------------+  |
-|  |            |                                                                   |            |  |
-|  |  Sidebar   |  Center Content Area                                              |  Queue     |  |
-|  |  (Left)    |  - Responsive grids (albums, artists)                             |  Panel     |  |
-|  |            |  - Rails and track list tables                                    |  (Right)   |  |
-|  |            |  - Classical stack navigation (Home, Search, Library, Settings)   |            |  |
-|  |  Width:    |                                                                   |  Width:    |  |
-|  |  260.dp    |  Width: Fill Weight (1f)                                          |  300.dp    |  |
-|  |            |                                                                   |            |  |
-|  +------------+-------------------------------------------------------------------+------------+  |
-|  |                                                                                             |  |
-|  |  Bottom Playback Bar (Height: 100.dp)                                                       |  |
-|  |  - Controls, Seekbar, Like, Volume Slider                                                   |  |
-|  |                                                                                             |  |
-|  +---------------------------------------------------------------------------------------------+  |
-|                                                                                                   |
+| TopBar (48px, #000000) : [Logo][<][>]     [Home][Que souhaitez-vous écouter ? Ctrl K]     [T][-][□][×] |
++--------------------+-----------------------------------------------------------+------------------+
+|  Left Island       |  Center Island (flex: 1, container: center, #121212)      |  Right Island    |
+|  Navigation/Biblio |  - Bandeau hors-ligne uniquement si erreur Cloud          |  File d'attente  |
+|  (248px / 200px)   |  - Accueil (Grille 2x3 + Découvertes + Ajouts récents)    |  (264px / 224px) |
+|  - Accueil         |  - Vues Hero (Playlist, Favoris, Album, Artiste, Tout)    |  - Titre actif   |
+|  - Recherche       |  - Recherche globale (Meilleur résultat + Titres + ...)   |  - À suivre seul |
+|  - Titres likés    |  - Paramètres (DPAPI, Serveur /health, Cache 250 Mio)     |    (repliable)   |
+|  - Playlists       |                                                           |                  |
++--------------------+-----------------------------------------------------------+------------------+
+| PlayerBar (80px, #000000) : [Cover+Titre+♥]   [Shuffle Prev Play(#FFF) Next Repeat + Seek] [Q Vol] |
 +---------------------------------------------------------------------------------------------------+
 ```
 
 ---
 
-## 1. Left Sidebar Panel (Navigation & Library)
-- **Width**: `260.dp`
-- **Background**: `OffBlack` (`#0F0F0F`)
-- **Key Elements**:
-  - **Brand Section**: Title "AURA" with a `BlazeOrange` (`#FFFF5700` / `#FF6B00`) status indicator circle.
-  - **Main Navigation Menu**:
-    - **Accueil (Home)**: High-level overview, statistics, and quick-access items.
-    - **Recherche (Search)**: Hybrid search input and results dashboard.
-    - **Bibliothèque (Library)**: Local track tables, album/artist grids, and playlists.
-    - **Favoris (Favorites)**: Quick access to the user's liked tracks.
-    - **Paramètres (Settings)**: Supabase login panel, Loom-powered local scanner.
-  - **Library Playlists Section**:
-    - "MES PLAYLISTS" label with a "+" button to quick-create local playlists.
-    - Scrollable list of user playlists with dynamic item counts.
+## 1. Barre Supérieure Globale (`TopBar`, `48px`)
+- **Gauche** : Logo AURA cliquable (retour Accueil) + flèches `<` / `>` d'historique de navigation.
+- **Centre** : Bouton rond Accueil (`36px`, `#1F1F1F`) + pilule de recherche globale (`max 400px`, raccourci `Ctrl+K`, bouton `×` pour effacer).
+- **Droite** : Aucune pastille permanente d'état serveur dans la `TopBar`. Bouton avatar profil (`28px`, accès `Paramètres & Sécurité`) et contrôles fenêtre Windows (`36×44px`, fermeture `#E81123` au survol).
 
 ---
 
-## 2. Center Content Area (Stack Navigation)
-- **Width**: `weight(1f)` (Takes up remaining horizontal space)
-- **Background**: `DeepBlack` (`#050505`)
-- **Padding**: Horizontal `32.dp`, Vertical `24.dp`
-- **Supported Screens**:
-  - **Accueil**: Displays welcoming message, library stats (tracks, liked tracks, playlists), and recently played items.
-  - **Recherche**: Text field with real-time hybrid results. Grouped results:
-    - *Albums Grid* (Responsive cards using `SharedRailCard`)
-    - *Artists Rail*
-    - *Online Tracks* vs *Local Tracks*
-  - **Bibliothèque**: Nested tabs/categories (Titres, Albums, Artistes, Playlists). When clicking a card, details are pushed onto the view stack.
-  - **Favoris**: Lists all liked tracks with quick play actions.
-  - **Détail Artiste/Album/Playlist**: Hero banner with title, artwork, and full track table listing tracks with index, title, artist, album, duration, and custom actions.
-  - **Paramètres**: Panel for account management (email/password form, status) and background directory indexer. Contient un bouton d'accès vers l'écran dédié de gestion du cloud.
-  - **Gestion Fichiers Cloud (CloudSyncScreen)** : Écran avec disposition split double colonne optimisée pour écran large :
-    - *Colonne Gauche* (~320dp) : Jauge d'occupation du stockage VPS AURA (barre de progression orange `BlazeOrange` sur 5 Go), bouton de rafraîchissement manuel, et commutateur pour la synchronisation automatique en arrière-plan.
-    - *Colonne Droite* (flexible) : Onglets de filtrage (« À récupérer », « À uploader », « Tout le Cloud »), actions globales en lot (Tout récupérer / Tout sauvegarder), et liste de pistes avec actions contextuelles (Télécharger, Envoyer, Supprimer) et suivi d'opérations asynchrones en cours.
+## 2. Îlot Gauche (`Navigation & Bibliothèque`, `248px` / `200px` sous `1080px`)
+- En tête : liens directs `Accueil` et `Recherche`.
+- En-dessous : en-tête `Bibliothèque` + bouton discret d'actualisation Cloud, suivi uniquement de `Titres likés` (épinglé) et des playlists (mosaïque 2×2 et épingle `#FF6B00` si épinglée). Aucune liste d'artistes, d'albums, de `Tous les titres` ni puces de filtrage. Le contexte en cours de lecture est signalé par son titre `#FF6B00` et l'icône haut-parleur.
 
 ---
 
-## 3. Right Queue Panel
-- **Width**: `300.dp`
-- **Background**: `OffBlack` (`#0F0F0F`)
-- **Border**: Left border with `HairlineDark` (`#1F1F1F`)
-- **Key Elements**:
-  - Title "File d'attente" with current size and a "Vider" button.
-  - **Current Track Card**: Displays artwork, title, and artist of the currently playing track.
-  - **Upcoming Tracks List**: Drag-and-drop support (reorderable list) showing tracks from `QueueManager` (both Priority Queue and Context Queue). Each item features a remove button.
+## 3. Îlot Central (`Contenu principal`, `flex: 1`)
+- **Bandeau hors-ligne (`ServerStatusBanner`)** : affiché exclusivement en cas d'indisponibilité Cloud (`/health`) ou d'erreur réseau/flux, avec actions `Réessayer`, `Paramètres` et fermeture.
+- **Accueil (`HomeScreen`)** : dégradé vertical subtil orange chaud vers `#121212`, grille rapide 2×3 (Favoris + playlists, sans puces de filtrage), section `Découvertes` à 2 cartes (`Ta découverte de la semaine` et `Exploration artistes`), et section épurée `Ajouts récents` (6 titres triés par date d'ajout stricte `uploaded_at` décroissante, jamais par `updated_at`, avec lien `Tout voir` vers le catalogue complet).
+- **Mixes Découverte (`MixScreen` & `MixProcedureScreen`)** : vues dédiées au mix hebdomadaire et à l'Exploration artistes avec mosaïque 2×2, progression réelle (`ready_count/total`), lecture directe ou mélange 2:1 avec les favoris, avis par pouces (`+1` ajoute à la bibliothèque / `-1` exclut des prochains mix, sans colonne bibliothèque séparée), et écran de détail de préparation (graines, couverture catalogue, couches A/B/C et sélection finale) en lecture seule.
+- **Vues Hero (`LibraryScreen` / `FavoritesScreen`)** : en-tête Hero (`132px` pochette ou `112px` sous `660px` conteneur, titre `36px` / `28px`), barre d'actions épurée (`Play #FF6B00` `52px`, `Aléatoire`, menu `•••`), et `TrackTable` triable avec permutation `#` / égaliseur `#FF6B00` / `Play` au survol, liens multi-artistes cliquables, icône Cœur (`♥` plein `#FF6B00` ou contour `#B3B3B3` au survol), durée `tabular-nums`, et bouton `+` file prioritaire. Les fiches Artiste et Album enrichissent les données en ligne (`/artists/{id}`, `/albums/{id}`) avec téléchargement Cloud explicite des titres manquants. **Aucun badge explicite `E`**.
+- **Recherche (`SearchScreen`)** : pilotée en temps réel par la barre de recherche globale (autocorrection désactivée, filtrage local immédiat + `/search` debouncé dès 3 caractères) : recherches récentes à vide, sinon grille 2 colonnes `Meilleur résultat` + `Titres` unifiés (déduplication par ID ou ISRC unique, bouton explicite de téléchargement Cloud pour les résultats non synchronisés), suivie des étagères `Artistes` et `Albums` unifiées (local + catalogue).
+- **Paramètres (`SettingsScreen`)** : session DPAPI, URLs FastAPI / Supabase + test `/health`, cache de streaming éphémère (`250 Mio`), et rappel des raccourcis clavier (`Espace`, `Ctrl+K`, `Ctrl+Shift+Q`, `Alt+Flèches`).
 
 ---
 
-## 4. Bottom Playback Bar
-- **Height**: `100.dp`
-- **Background**: `OffBlack` (`#0F0F0F`)
-- **Border**: Top border with `HairlineDark` (`#1F1F1F`)
-- **Panels**:
-  - **Left Section (Metadata)**: Small artwork thumbnail, title, artist, and Favorite/Like toggle button.
-  - **Center Section (Playback Controls & Timeline)**:
-    - Row of buttons: Shuffle, Previous, Play/Pause (large filled button), Next, Repeat.
-    - Seekbar with a slider, current playback position, and remaining/total duration.
-  - **Right Section (Volume & Sound)**: Volume icon and a horizontal volume slider mapped directly to the JavaFX Media engine volume controls.
+## 4. Îlot Droit (`File d'attente`, `264px` / `224px` sous `1080px`, repliable)
+- Repliable via le bouton `×` en en-tête, l'icône `File d'attente` de la `PlayerBar` ou `Ctrl+Shift+Q`.
+- **Titre en cours de lecture** (titre `#FF6B00`) + **À suivre** contenant exclusivement les pistes situées après l'index actif dans `QueueManager` (aucun historique passé), avec réordonnancement `↑/↓` et retrait `×` au survol.
 
 ---
 
-## Theme & Brand Guidelines
-The AURA desktop interface enforces the `AuraTheme` dark mode by default:
-- **Base Colors**:
-  - `DeepBlack`: `#050505` (Main window background)
-  - `OffBlack`: `#0B0B0B` / `#0F0F0F` (Panels, Bottom Bar, Sidebar)
-  - `DarkGraphite`: `#1E1E1E` (Active item backgrounds, cards)
-  - `ElevatedGraphite`: `#2A2A2A` (Hovered item state)
-  - `HairlineDark`: `#161616` / `#222222` (Borders and separators)
-- **Brand Colors**:
-  - `BlazeOrange`: `#FF6B00` / `#FFFF5700` (Highlights, primary buttons, active text)
-  - `TextPrimary`: `#FFFFFF`
-  - `TextSecondary`: `#A0A0A0`
-  - `TextMuted`: `#626262`
+## 5. Barre de Lecture Inférieure (`PlayerBar`, `80px`)
+- **Gauche** : pochette `48px`, titre, artiste cliquable et Cœur (`♥`) favori (`#FF6B00` plein si liké, `#B3B3B3` contour sinon).
+- **Centre** : `Shuffle`, `Prev`, bouton `Play/Pause` circulaire **`32px` blanc `#FFFFFF`** (icône `#000000`), `Next`, `Repeat` (points indicateurs `#FF6B00` de `4px`), et barre de progression à remplissage dynamique (`#FFFFFF` au repos, `#FF6B00` + curseur `12px` au survol/drag).
+- **Droite** : bouton `File d'attente` (point `#FF6B00` lorsque ouverte), bouton `Mute` et slider de volume à remplissage dynamique (`#FFFFFF` au repos, `#FF6B00` + curseur `12px` au survol/drag).

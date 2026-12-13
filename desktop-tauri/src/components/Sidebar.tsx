@@ -1,94 +1,159 @@
-import { Heart, Home, Library, LogOut, Search, Settings, Cloud } from "lucide-react";
-import type { DesktopNavTab, SessionStatus } from "../types";
+import { Home, Pin, RefreshCw, Search, Volume2 } from "lucide-react";
+import type {
+  CloudTrack,
+  DesktopRoute,
+  Playlist,
+} from "../types";
+import { formatTrackCount, resolvePlaylistTracks } from "../utils/libraryCatalog";
+import { CoverArt, LikedCover, MosaicCover } from "./CoverArt";
 
 interface SidebarProps {
-  activeTab: DesktopNavTab;
-  onSelectTab: (tab: DesktopNavTab) => void;
-  session: SessionStatus | null;
-  trackCount: number;
-  favoriteCount: number;
-  onLogout: () => void;
+  route: DesktopRoute;
+  playlists: Playlist[];
+  trackById: Map<string, CloudTrack>;
+  likedCount: number;
+  activeContextType: string | null;
+  activeContextId: string | null;
+  isPlaying: boolean;
+  loading: boolean;
+  onNavigate: (route: DesktopRoute) => void;
+  onRefresh: () => void;
 }
 
-const NAV_ITEMS: Array<{
-  id: DesktopNavTab;
-  label: string;
-  Icon: typeof Home;
-}> = [
-  { id: "home", label: "Accueil", Icon: Home },
-  { id: "library", label: "Bibliotheque Cloud", Icon: Library },
-  { id: "search", label: "Recherche", Icon: Search },
-  { id: "favorites", label: "Favoris", Icon: Heart },
-  { id: "settings", label: "Parametres", Icon: Settings },
-];
-
 export function Sidebar({
-  activeTab,
-  onSelectTab,
-  session,
-  trackCount,
-  favoriteCount,
-  onLogout,
+  route,
+  playlists,
+  trackById,
+  likedCount,
+  activeContextType,
+  activeContextId,
+  isPlaying,
+  loading,
+  onNavigate,
+  onRefresh,
 }: SidebarProps) {
-  return (
-    <aside className="aura-sidebar">
-      <div className="aura-brand">
-        <img src="/aura_logo_trimmed.png" alt="Logo AURA" />
-        <div>
-          <div className="aura-brand-title">AURA</div>
-          <div className="aura-brand-sub">Online-Only Cloud</div>
-        </div>
-      </div>
+  const isPlayingContext = (ctxType: string, ctxId: string | null) =>
+    activeContextType === ctxType && (activeContextId ?? null) === ctxId;
 
-      <nav className="aura-nav-list" aria-label="Navigation principale">
-        {NAV_ITEMS.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={`aura-nav-btn ${activeTab === id ? "active" : ""}`}
-            onClick={() => onSelectTab(id)}
-          >
-            <Icon size={18} />
-            <span style={{ flex: 1, textAlign: "left" }}>{label}</span>
-            {id === "library" && trackCount > 0 && (
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                {trackCount}
-              </span>
-            )}
-            {id === "favorites" && favoriteCount > 0 && (
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                {favoriteCount}
-              </span>
-            )}
-          </button>
-        ))}
+  const pinnedPlaylists = playlists.filter((p) => p.is_pinned);
+  const regularPlaylists = playlists.filter((p) => !p.is_pinned);
+
+  return (
+    <aside className="aura-island aura-left-island" aria-label="Navigation et Bibliothèque">
+      <nav className="aura-sidebar-nav" aria-label="Navigation principale">
+        <button
+          type="button"
+          className={`aura-sidebar-nav-btn ${route.kind === "home" ? "selected" : ""}`}
+          onClick={() => onNavigate({ kind: "home" })}
+        >
+          <Home size={16} />
+          <span>Accueil</span>
+        </button>
+        <button
+          type="button"
+          className={`aura-sidebar-nav-btn ${route.kind === "search" ? "selected" : ""}`}
+          onClick={() => onNavigate({ kind: "search" })}
+        >
+          <Search size={16} />
+          <span>Recherche</span>
+        </button>
       </nav>
 
-      <div className="aura-sidebar-footer">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Cloud size={15} color="#FF6B00" />
-          <span style={{ fontWeight: 600 }}>Session Cloud</span>
-        </div>
-        {session?.is_authenticated ? (
-          <>
-            <div className="aura-ellipsis" style={{ color: "var(--text-secondary)" }}>
-              {session.email || session.user_id}
+      <div className="aura-panel-header" style={{ paddingTop: 10 }}>
+        <span className="aura-panel-title">Bibliothèque</span>
+        <button
+          type="button"
+          className="aura-subtle-icon-btn"
+          title="Actualiser la bibliothèque Cloud"
+          aria-label="Actualiser la bibliothèque"
+          onClick={onRefresh}
+          disabled={loading}
+        >
+          <RefreshCw size={14} />
+        </button>
+      </div>
+
+      <div className="aura-lib-scroll aura-scroll">
+        <button
+          type="button"
+          className={`aura-lib-row ${route.kind === "favorites" ? "selected" : ""} ${
+            isPlayingContext("FAVORITES", null) ? "playing" : ""
+          }`}
+          onClick={() => onNavigate({ kind: "favorites" })}
+        >
+          <LikedCover size={42} radius={5} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span className="aura-lib-row-title aura-ellipsis">Titres likés</span>
+              {isPlayingContext("FAVORITES", null) && isPlaying && (
+                <Volume2 size={13} color="#FF6B00" style={{ flexShrink: 0 }} />
+              )}
             </div>
-            <button
-              type="button"
-              className="aura-btn-secondary"
-              style={{ justifyContent: "center", marginTop: 2 }}
-              onClick={onLogout}
-            >
-              <LogOut size={13} />
-              Deconnexion
-            </button>
-          </>
-        ) : (
-          <div style={{ color: "var(--text-muted)" }}>
-            Non connecte. Ouvrez Parametres ou connectez-vous pour charger le Cloud.
+            <div className="aura-lib-row-sub aura-ellipsis aura-tabular">
+              <Pin size={10} color="#FF6B00" fill="#FF6B00" style={{ flexShrink: 0 }} />
+              <span>Favoris • {formatTrackCount(likedCount)}</span>
+            </div>
           </div>
-        )}
+        </button>
+
+        {[...pinnedPlaylists, ...regularPlaylists].map((playlist) => {
+          const plTracks = resolvePlaylistTracks(playlist, trackById);
+          const selected =
+            route.kind === "playlist" && route.playlistId === playlist.id;
+          const playing = isPlayingContext("PLAYLIST", playlist.id);
+          return (
+            <button
+              key={playlist.id}
+              type="button"
+              className={`aura-lib-row ${selected ? "selected" : ""} ${
+                playing ? "playing" : ""
+              }`}
+              onClick={() =>
+                onNavigate({ kind: "playlist", playlistId: playlist.id })
+              }
+            >
+              {playlist.cover_uri ? (
+                <CoverArt
+                  src={playlist.cover_uri}
+                  alt={playlist.name}
+                  seed={playlist.id}
+                  size={42}
+                  radius={5}
+                />
+              ) : (
+                <MosaicCover
+                  tracks={plTracks}
+                  fallbackLabel={playlist.name}
+                  size={42}
+                  radius={5}
+                />
+              )}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <span className="aura-lib-row-title aura-ellipsis">
+                    {playlist.name}
+                  </span>
+                  {playing && isPlaying && (
+                    <Volume2 size={13} color="#FF6B00" style={{ flexShrink: 0 }} />
+                  )}
+                </div>
+                <div className="aura-lib-row-sub aura-ellipsis aura-tabular">
+                  {playlist.is_pinned && (
+                    <Pin
+                      size={10}
+                      color="#FF6B00"
+                      fill="#FF6B00"
+                      style={{ flexShrink: 0 }}
+                    />
+                  )}
+                  <span>
+                    Playlist • {formatTrackCount(plTracks.length || playlist.items.length)}
+                  </span>
+                </div>
+              </div>
+            </button>
+          );
+        })}
       </div>
     </aside>
   );

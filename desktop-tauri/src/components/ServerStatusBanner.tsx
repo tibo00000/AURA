@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw, Settings } from "lucide-react";
+import { AlertTriangle, RefreshCw, Settings, X } from "lucide-react";
 import type { AuraUiError, HealthStatus } from "../types";
 
 interface ServerStatusBannerProps {
@@ -21,42 +21,51 @@ export function ServerStatusBanner({
     return null;
   }
 
-  const isError =
-    showOfflineHealth ||
-    error?.kind === "offline" ||
-    error?.kind === "server_unavailable" ||
-    error?.kind === "stream" ||
-    error?.kind === "unauthorized";
+  const isWarnOnly =
+    !showOfflineHealth &&
+    error?.kind !== "offline" &&
+    error?.kind !== "server_unavailable" &&
+    error?.kind !== "stream" &&
+    error?.kind !== "unauthorized";
 
-  const message = error
-    ? error.message
-    : health?.message ?? "Serveur AURA injoignable.";
+  const rawMessage = error ? error.message : health?.message ?? "";
+  const hasConnectionPrefix =
+    rawMessage.toLowerCase().includes("connexion") ||
+    rawMessage.toLowerCase().includes("injoignable");
+  const message = rawMessage
+    ? hasConnectionPrefix || error
+      ? rawMessage
+      : `Pas de connexion au Cloud — ${rawMessage}`
+    : "Pas de connexion au Cloud AURA.";
 
   return (
     <div
-      className={`aura-banner ${isError ? "aura-banner-error" : "aura-banner-warn"}`}
+      className={`aura-banner ${isWarnOnly ? "warn" : ""}`}
       role="alert"
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-        <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+        <AlertTriangle size={15} style={{ flexShrink: 0 }} />
         <span className="aura-ellipsis">{message}</span>
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        <button type="button" className="aura-btn-secondary" onClick={onRetry}>
-          <RefreshCw size={13} />
-          Reessayer
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        <button type="button" className="aura-pill-btn" onClick={onRetry}>
+          <RefreshCw size={12} />
+          Réessayer
         </button>
-        <button type="button" className="aura-btn-secondary" onClick={onOpenSettings}>
-          <Settings size={13} />
-          Parametres
+        <button type="button" className="aura-pill-btn" onClick={onOpenSettings}>
+          <Settings size={12} />
+          Paramètres
         </button>
         {error && (
           <button
             type="button"
-            className="aura-btn-secondary"
+            className="aura-subtle-icon-btn"
+            style={{ width: 24, height: 24, color: "inherit" }}
+            title="Fermer"
+            aria-label="Fermer"
             onClick={onDismissError}
           >
-            Fermer
+            <X size={13} />
           </button>
         )}
       </div>

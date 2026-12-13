@@ -1,4 +1,5 @@
 pub mod api;
+pub mod isrc;
 pub mod models;
 pub mod security;
 pub mod stream_proxy;
@@ -11,9 +12,11 @@ use tauri::{Emitter, Manager, State, WindowEvent};
 
 use crate::api::{AuraApiClient, SharedApiClient};
 use crate::models::{
-    AppConfigInput, AuraUiError, CacheStats, DesktopPreferences, ErrorKind, HealthStatus,
-    LibraryBootstrap, LikeRecord, PlaybackSnapshot, PreparedStream, ProcessMemoryStats,
-    PublicAppConfig, SearchResponseData, SessionStatus,
+    AlbumDetailsResponse, AppConfigInput, ArtistDetailsResponse, AuraUiError, CacheStats,
+    DesktopPreferences, DownloadCreateResponse, DownloadTrackRequest, ErrorKind, HealthStatus,
+    HistoryItem, LibraryBootstrap, LikeRecord, MixData, MixFeedbackData, MixProcedureData,
+    MixProfileRequest, PlaybackSnapshot, PreparedStream, ProcessMemoryStats, PublicAppConfig,
+    SearchResponseData, SessionStatus,
 };
 use crate::security::{
     default_cache_root, default_vault_path, normalize_base_url, to_public_config, SecureVaultStore,
@@ -179,6 +182,89 @@ async fn get_runtime_stats(state: State<'_, AppState>) -> Result<ProcessMemorySt
     })
 }
 
+#[tauri::command]
+async fn get_discovery_mix(
+    kind: String,
+    state: State<'_, AppState>,
+) -> Result<MixData, AuraUiError> {
+    state.api.get_discovery_mix(&kind).await
+}
+
+#[tauri::command]
+async fn register_discovery_mix(
+    kind: String,
+    profile: MixProfileRequest,
+    force: bool,
+    state: State<'_, AppState>,
+) -> Result<MixData, AuraUiError> {
+    state
+        .api
+        .register_discovery_mix(&kind, &profile, force)
+        .await
+}
+
+#[tauri::command]
+async fn get_discovery_procedure(
+    kind: String,
+    state: State<'_, AppState>,
+) -> Result<MixProcedureData, AuraUiError> {
+    state.api.get_discovery_procedure(&kind).await
+}
+
+#[tauri::command]
+async fn set_discovery_feedback(
+    kind: String,
+    track_id: String,
+    value: i32,
+    state: State<'_, AppState>,
+) -> Result<MixFeedbackData, AuraUiError> {
+    state
+        .api
+        .set_discovery_feedback(&kind, &track_id, value)
+        .await
+}
+
+#[tauri::command]
+async fn add_discovery_to_library(
+    kind: String,
+    track_id: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, AuraUiError> {
+    state.api.add_discovery_to_library(&kind, &track_id).await
+}
+
+#[tauri::command]
+async fn get_artist_details(
+    artist_id: String,
+    state: State<'_, AppState>,
+) -> Result<ArtistDetailsResponse, AuraUiError> {
+    state.api.get_artist_details(&artist_id).await
+}
+
+#[tauri::command]
+async fn get_album_details(
+    album_id: String,
+    state: State<'_, AppState>,
+) -> Result<AlbumDetailsResponse, AuraUiError> {
+    state.api.get_album_details(&album_id).await
+}
+
+#[tauri::command]
+async fn request_track_download(
+    request: DownloadTrackRequest,
+    state: State<'_, AppState>,
+) -> Result<DownloadCreateResponse, AuraUiError> {
+    state.api.request_track_download(&request).await
+}
+
+#[tauri::command]
+async fn get_listening_history(
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<HistoryItem>, AuraUiError> {
+    state.api.get_listening_history(limit.unwrap_or(50)).await
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -213,13 +299,13 @@ pub fn run() {
         })
         .setup(|app| {
             let show_item =
-                MenuItem::with_id(app, "show", "Ouvrir AURA Tauri (Preview)", true, None::<&str>)?;
+                MenuItem::with_id(app, "show", "Ouvrir AURA", true, None::<&str>)?;
             let toggle_item =
                 MenuItem::with_id(app, "toggle", "Lecture / Pause", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(
                 app,
                 "quit",
-                "Quitter AURA Tauri (Preview)",
+                "Quitter AURA",
                 true,
                 None::<&str>,
             )?;
@@ -227,7 +313,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::with_id("aura-tauri-tray")
                 .menu(&menu)
-                .tooltip("AURA Tauri (Preview) — Lecteur Cloud")
+                .tooltip("AURA — Lecteur Cloud")
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main_window(app),
@@ -283,6 +369,15 @@ pub fn run() {
             get_cache_stats,
             clear_stream_cache,
             get_runtime_stats,
+            get_discovery_mix,
+            register_discovery_mix,
+            get_discovery_procedure,
+            set_discovery_feedback,
+            add_discovery_to_library,
+            get_artist_details,
+            get_album_details,
+            request_track_download,
+            get_listening_history,
         ])
         .run(tauri::generate_context!())
         .expect("Erreur critique lors de l'execution d'AURA Desktop");

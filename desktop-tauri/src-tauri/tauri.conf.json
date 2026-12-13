@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AURA Tauri (Preview)",
+  "productName": "AURA",
   "version": "0.1.0",
   "identifier": "com.aura.music.desktop.tauri",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AURA Tauri (Preview)",
+        "title": "AURA",
         "width": 1280,
         "height": 820,
         "minWidth": 1000,

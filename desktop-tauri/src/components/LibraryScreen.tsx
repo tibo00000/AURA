@@ -1,155 +1,940 @@
-import { useMemo, useState } from "react";
-import { Play, RefreshCw } from "lucide-react";
-import type { CloudTrack, Playlist } from "../types";
-import { normalizeSearchText } from "../utils/formatters";
-import { TrackRow } from "./TrackRow";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  Check,
+  CloudDownload,
+  Library,
+  ListEnd,
+  MoreHorizontal,
+  Pause,
+  Play,
+  RefreshCw,
+  Shuffle,
+} from "lucide-react";
+import * as api from "../api/tauriBridge";
+import type {
+  AlbumDetailsResponse,
+  ArtistCredit,
+  ArtistDetailsResponse,
+  CloudTrack,
+  DerivedAlbum,
+  DesktopRoute,
+  Playlist,
+  TrackSummary,
+} from "../types";
+import { formatDurationMs, normalizeSearchText } from "../utils/formatters";
+import {
+  formatCollectionDuration,
+  formatTrackCount,
+  getHeroTint,
+  resolvePlaylistEntries,
+  sortByStrictAddedDesc,
+} from "../utils/libraryCatalog";
+import { CoverArt, MosaicCover } from "./CoverArt";
+import { TrackTable } from "./TrackRow";
 
-interface LibraryScreenProps {
+function summaryToCloudTrack(item: TrackSummary): CloudTrack {
+  return {
+    id: item.id,
+    title: item.title,
+    artist_name:
+      item.artists && item.artists.length > 0
+        ? item.artists.map((a) => a.name).join(", ")
+        : item.display_artist_name || "Artiste inconnu",
+    album_title: item.display_album_title || "Album inconnu",
+    duration_ms: item.duration_ms ?? 0,
+    size_bytes: null,
+    mime_type: null,
+    cover_uri: item.cover_uri,
+    artist_id: item.artist_id,
+    album_id: item.album_id,
+    updated_at: null,
+    is_liked: item.is_liked,
+    isrc: item.isrc ?? null,
+    artists: item.artists ?? [],
+    library_visible: true,
+  };
+}
+
+interface HeroDetailScreenProps {
+  tag: string;
+  title: string;
+  subtitle: string;
+  userInitial: string;
+  heroTint: string;
+  cover: ReactNode;
   tracks: CloudTrack[];
-  playlists: Playlist[];
-  loading: boolean;
+  addedAtByTrackId?: Map<string, string>;
+  contextType: string;
+  contextId: string | null;
   activeTrackId: string | null;
+  activeContextType: string | null;
+  activeContextId: string | null;
   isPlaying: boolean;
-  onRefresh: () => void;
-  onPlayContext: (tracks: CloudTrack[], index: number, contextType: string, contextId: string | null) => void;
+  shuffleEnabled: boolean;
+  showDate?: boolean;
+  loading?: boolean;
+  emptyMessage: string;
+  extraContent?: ReactNode;
+  filterValue?: string;
+  onFilterChange?: (val: string) => void;
+  onPlayContext: (
+    tracks: CloudTrack[],
+    index: number,
+    contextType: string,
+    contextId: string | null,
+  ) => void;
+  onTogglePlay: () => void;
+  onToggleShuffle: () => void;
   onEnqueueNext: (track: CloudTrack) => void;
   onEnqueueLast: (track: CloudTrack) => void;
   onToggleLike: (track: CloudTrack) => void;
+  onRefresh?: () => void;
+  onNavigate: (route: DesktopRoute) => void;
 }
 
-export function LibraryScreen({
+export function HeroDetailScreen({
+  tag,
+  title,
+  subtitle,
+  userInitial,
+  heroTint,
+  cover,
   tracks,
-  playlists,
-  loading,
+  addedAtByTrackId,
+  contextType,
+  contextId,
   activeTrackId,
+  activeContextType,
+  activeContextId,
   isPlaying,
-  onRefresh,
+  shuffleEnabled,
+  showDate = true,
+  loading = false,
+  emptyMessage,
+  extraContent,
+  filterValue,
+  onFilterChange,
   onPlayContext,
+  onTogglePlay,
+  onToggleShuffle,
   onEnqueueNext,
   onEnqueueLast,
   onToggleLike,
-}: LibraryScreenProps) {
-  const [filterText, setFilterText] = useState("");
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  onRefresh,
+  onNavigate,
+}: HeroDetailScreenProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const trackById = useMemo(() => {
-    const map = new Map<string, CloudTrack>();
-    for (const t of tracks) {
-      map.set(t.id, t);
-    }
-    return map;
-  }, [tracks]);
+  const isThisContextActive =
+    activeContextType === contextType && (activeContextId ?? null) === contextId;
+  const isThisContextPlaying = isThisContextActive && isPlaying;
 
-  const displayedTracks = useMemo(() => {
-    let base: CloudTrack[];
-    if (selectedPlaylistId) {
-      const playlist = playlists.find((p) => p.id === selectedPlaylistId);
-      base = (playlist?.items ?? [])
-        .map((item) => trackById.get(item.track_id))
-        .filter((t): t is CloudTrack => Boolean(t));
-    } else {
-      base = tracks;
-    }
-
-    const q = normalizeSearchText(filterText);
-    if (!q) return base;
-    return base.filter((t) => {
-      const hay = normalizeSearchText(`${t.title} ${t.artist_name} ${t.album_title}`);
-      return hay.includes(q);
+  const navigateToTrackArtist = (track: CloudTrack, credit?: ArtistCredit) => {
+    const targetName = credit?.name || track.artist_name;
+    const key =
+      credit?.id ||
+      track.artist_id ||
+      `artist::${(targetName.trim() || "Artiste inconnu").toLowerCase()}`;
+    onNavigate({
+      kind: "artist",
+      artistKey: key,
+      artistName: targetName,
+      coverUri: credit?.picture_uri ?? track.cover_uri,
     });
-  }, [tracks, playlists, selectedPlaylistId, trackById, filterText]);
+  };
 
-  const contextType = selectedPlaylistId ? "PLAYLIST" : "LIBRARY";
+  const navigateToTrackAlbum = (track: CloudTrack) => {
+    const key =
+      track.album_id ||
+      `album::${(track.album_title.trim() || "Album inconnu").toLowerCase()}::${(track.artist_name.trim() || "Artiste inconnu").toLowerCase()}`;
+    onNavigate({
+      kind: "album",
+      albumKey: key,
+      albumTitle: track.album_title,
+      artistName: track.artist_name,
+      coverUri: track.cover_uri,
+    });
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div className="aura-page-header">
-        <div>
-          <h1 className="aura-page-title">Bibliotheque Cloud</h1>
-          <p className="aura-page-sub">
-            {displayedTracks.length} piste(s) affichees • Streaming direct depuis le backend
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            type="button"
-            className="aura-btn-secondary"
-            onClick={onRefresh}
-            disabled={loading}
-          >
-            <RefreshCw size={14} />
-            Rafraichir
-          </button>
-          <button
-            type="button"
-            className="aura-btn-primary"
-            disabled={displayedTracks.length === 0}
-            onClick={() =>
-              onPlayContext(displayedTracks, 0, contextType, selectedPlaylistId)
-            }
-          >
-            <Play size={14} fill="#160A00" />
-            Tout lire
-          </button>
-        </div>
-      </div>
-
-      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <input
-          type="search"
-          className="aura-input"
-          style={{ maxWidth: 340 }}
-          placeholder="Filtrer par titre, artiste ou album..."
-          value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
-        />
-        <div className="aura-playlist-pills">
-          <button
-            type="button"
-            className={`aura-pill ${selectedPlaylistId === null ? "active" : ""}`}
-            onClick={() => setSelectedPlaylistId(null)}
-          >
-            Tous les titres ({tracks.length})
-          </button>
-          {playlists.map((pl) => (
-            <button
-              key={pl.id}
-              type="button"
-              className={`aura-pill ${selectedPlaylistId === pl.id ? "active" : ""}`}
-              onClick={() => setSelectedPlaylistId(pl.id)}
-            >
-              {pl.name} ({pl.items.length})
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="aura-card">
-        {displayedTracks.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-muted)", padding: "12px 0" }}>
-            {loading
-              ? "Chargement des morceaux Cloud..."
-              : "Aucune piste ne correspond a ce filtre."}
+    <div
+      className="aura-center-scroll aura-scroll"
+      style={{
+        background: `linear-gradient(180deg, ${heroTint} 0%, var(--aura-bg-island) 240px)`,
+      }}
+    >
+      <div className="aura-hero-section">
+        {cover}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="aura-hero-tag">{tag}</div>
+          <h1 className="aura-hero-title aura-ellipsis">{title}</h1>
+          <div className="aura-hero-meta aura-tabular">
+            <span className="aura-hero-avatar">{userInitial}</span>
+            <span className="aura-ellipsis">{subtitle}</span>
           </div>
-        ) : (
-          <div className="aura-track-list">
-            {displayedTracks.map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                isActive={activeTrackId === track.id}
-                isPlaying={isPlaying}
-                onPlay={() =>
-                  onPlayContext(displayedTracks, idx, contextType, selectedPlaylistId)
+        </div>
+      </div>
+
+      <div className="aura-hero-actions">
+        <button
+          type="button"
+          className="aura-play-orange hero"
+          title={isThisContextPlaying ? "Pause" : "Lecture"}
+          aria-label={isThisContextPlaying ? "Pause" : `Lire ${title}`}
+          disabled={tracks.length === 0}
+          onClick={() => {
+            if (isThisContextActive) {
+              onTogglePlay();
+            } else if (tracks.length > 0) {
+              onPlayContext(tracks, 0, contextType, contextId);
+            }
+          }}
+        >
+          {isThisContextPlaying ? (
+            <Pause size={20} fill="#000000" stroke="#000000" />
+          ) : (
+            <Play
+              size={20}
+              fill="#000000"
+              stroke="#000000"
+              style={{ marginLeft: 2 }}
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`aura-action-ghost ${shuffleEnabled ? "active" : ""}`}
+          title="Lecture aleatoire"
+          aria-label="Lecture aleatoire"
+          onClick={onToggleShuffle}
+        >
+          <Shuffle size={18} />
+        </button>
+
+        <button
+          type="button"
+          className="aura-action-ghost"
+          title="Plus d'options"
+          aria-label="Plus d'options"
+          onClick={() => setMenuOpen((prev) => !prev)}
+        >
+          <MoreHorizontal size={18} />
+        </button>
+
+        {onFilterChange !== undefined && filterValue !== undefined && (
+          <input
+            type="search"
+            className="aura-input-field"
+            style={{ marginLeft: "auto", maxWidth: 230, padding: "6px 10px" }}
+            placeholder="Filtrer cette liste..."
+            aria-label="Filtrer les pistes"
+            value={filterValue}
+            onChange={(e) => onFilterChange(e.target.value)}
+          />
+        )}
+
+        {menuOpen && (
+          <div className="aura-context-menu" role="menu">
+            {onRefresh && (
+              <button
+                type="button"
+                className="aura-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onRefresh();
+                }}
+              >
+                <RefreshCw size={14} />
+                Actualiser depuis le Cloud
+              </button>
+            )}
+            <button
+              type="button"
+              className="aura-menu-item"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                for (const trk of tracks) {
+                  onEnqueueLast(trk);
                 }
-                onEnqueueNext={() => onEnqueueNext(track)}
-                onEnqueueLast={() => onEnqueueLast(track)}
-                onToggleLike={() => onToggleLike(track)}
-              />
-            ))}
+              }}
+            >
+              <ListEnd size={14} />
+              Ajouter tout a la file
+            </button>
           </div>
         )}
       </div>
+
+      {loading && tracks.length === 0 ? (
+        <div
+          style={{
+            padding: "8px 22px 24px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div className="aura-skeleton" />
+          <div className="aura-skeleton" />
+          <div className="aura-skeleton" />
+        </div>
+      ) : tracks.length === 0 ? (
+        <div
+          style={{
+            padding: "24px 22px",
+            fontSize: 13,
+            color: "var(--aura-text-secondary)",
+          }}
+        >
+          {emptyMessage}
+        </div>
+      ) : (
+        <TrackTable
+          tracks={tracks}
+          addedAtByTrackId={addedAtByTrackId}
+          activeTrackId={activeTrackId}
+          isPlaying={isPlaying}
+          showDate={showDate}
+          contextType={contextType}
+          contextId={contextId}
+          onPlayContext={onPlayContext}
+          onEnqueueNext={onEnqueueNext}
+          onToggleLike={onToggleLike}
+          onOpenArtist={navigateToTrackArtist}
+          onOpenAlbum={navigateToTrackAlbum}
+        />
+      )}
+
+      {extraContent}
     </div>
+  );
+}
+
+interface LibraryScreenProps {
+  route: DesktopRoute;
+  tracks: CloudTrack[];
+  playlists: Playlist[];
+  albums: DerivedAlbum[];
+  trackById: Map<string, CloudTrack>;
+  userEmail: string | null;
+  loading: boolean;
+  activeTrackId: string | null;
+  activeContextType: string | null;
+  activeContextId: string | null;
+  isPlaying: boolean;
+  shuffleEnabled: boolean;
+  requestedDownloadIds?: Set<string>;
+  onRefresh: () => void;
+  onPlayContext: (
+    tracks: CloudTrack[],
+    index: number,
+    contextType: string,
+    contextId: string | null,
+  ) => void;
+  onTogglePlay: () => void;
+  onToggleShuffle: () => void;
+  onEnqueueNext: (track: CloudTrack) => void;
+  onEnqueueLast: (track: CloudTrack) => void;
+  onToggleLike: (track: CloudTrack) => void;
+  onRequestDownload?: (track: TrackSummary) => void;
+  onNavigate: (route: DesktopRoute) => void;
+}
+
+export function LibraryScreen({
+  route,
+  tracks,
+  playlists,
+  albums,
+  trackById,
+  userEmail,
+  loading,
+  activeTrackId,
+  activeContextType,
+  activeContextId,
+  isPlaying,
+  shuffleEnabled,
+  requestedDownloadIds,
+  onRefresh,
+  onPlayContext,
+  onTogglePlay,
+  onToggleShuffle,
+  onEnqueueNext,
+  onEnqueueLast,
+  onToggleLike,
+  onRequestDownload,
+  onNavigate,
+}: LibraryScreenProps) {
+  const [filterText, setFilterText] = useState("");
+  const [artistDetails, setArtistDetails] = useState<ArtistDetailsResponse | null>(null);
+  const [albumDetails, setAlbumDetails] = useState<AlbumDetailsResponse | null>(null);
+
+  const artistRouteKey = route.kind === "artist" ? route.artistKey : null;
+  const albumRouteKey = route.kind === "album" ? route.albumKey : null;
+
+  useEffect(() => {
+    if (!artistRouteKey || !artistRouteKey.startsWith("aura:artist:")) {
+      setArtistDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setArtistDetails(null);
+    void api
+      .getArtistDetails(artistRouteKey)
+      .then((res) => {
+        if (!cancelled) setArtistDetails(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [artistRouteKey]);
+
+  useEffect(() => {
+    if (!albumRouteKey || !albumRouteKey.startsWith("aura:album:")) {
+      setAlbumDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setAlbumDetails(null);
+    void api
+      .getAlbumDetails(albumRouteKey)
+      .then((res) => {
+        if (!cancelled) setAlbumDetails(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [albumRouteKey]);
+
+  const userName = userEmail ? userEmail.split("@")[0] : "AURA";
+  const userInitial = (userName[0] || "A").toUpperCase();
+
+  if (route.kind === "playlist") {
+    const playlist = playlists.find((p) => p.id === route.playlistId);
+    if (!playlist) {
+      return (
+        <div
+          className="aura-center-scroll aura-scroll"
+          style={{ padding: 28, color: "var(--aura-text-secondary)" }}
+        >
+          Playlist introuvable dans votre espace Cloud.
+        </div>
+      );
+    }
+    const entries = resolvePlaylistEntries(playlist, trackById);
+    const plTracks = entries.map((e) => e.track);
+    const addedMap = new Map<string, string>();
+    for (const entry of entries) {
+      if (!addedMap.has(entry.track.id)) {
+        addedMap.set(entry.track.id, entry.addedAt);
+      }
+    }
+
+    return (
+      <HeroDetailScreen
+        tag="Playlist"
+        title={playlist.name}
+        subtitle={`${userName} • ${formatTrackCount(plTracks.length)}, ${formatCollectionDuration(plTracks)}`}
+        userInitial={userInitial}
+        heroTint={getHeroTint(playlist.id)}
+        cover={
+          playlist.cover_uri ? (
+            <CoverArt
+              src={playlist.cover_uri}
+              alt={playlist.name}
+              seed={playlist.id}
+              size={132}
+              radius={6}
+              className="aura-hero-cover-box"
+              shadow
+            />
+          ) : (
+            <MosaicCover
+              tracks={plTracks}
+              fallbackLabel={playlist.name}
+              size={132}
+              radius={6}
+              className="aura-hero-cover-box"
+              shadow
+            />
+          )
+        }
+        tracks={plTracks}
+        addedAtByTrackId={addedMap}
+        contextType="PLAYLIST"
+        contextId={playlist.id}
+        activeTrackId={activeTrackId}
+        activeContextType={activeContextType}
+        activeContextId={activeContextId}
+        isPlaying={isPlaying}
+        shuffleEnabled={shuffleEnabled}
+        showDate
+        loading={loading}
+        emptyMessage="Cette playlist ne contient aucun morceau disponible en streaming."
+        onPlayContext={onPlayContext}
+        onTogglePlay={onTogglePlay}
+        onToggleShuffle={onToggleShuffle}
+        onEnqueueNext={onEnqueueNext}
+        onEnqueueLast={onEnqueueLast}
+        onToggleLike={onToggleLike}
+        onRefresh={onRefresh}
+        onNavigate={onNavigate}
+      />
+    );
+  }
+
+  if (route.kind === "album") {
+    const albumTracks = tracks.filter(
+      (t) =>
+        (t.album_id && t.album_id === route.albumKey) ||
+        t.album_title.toLowerCase() === route.albumTitle.toLowerCase(),
+    );
+    const heroCover =
+      route.coverUri ?? albumDetails?.cover_uri ?? albumTracks[0]?.cover_uri ?? null;
+    const onlineMissingTracks = (albumDetails?.tracks ?? []).filter(
+      (st) => !trackById.has(st.id),
+    );
+    const releaseSuffix = albumDetails?.release_date
+      ? ` • ${albumDetails.release_date.slice(0, 4)}`
+      : "";
+
+    return (
+      <HeroDetailScreen
+        tag="Album"
+        title={albumDetails?.title || route.albumTitle}
+        subtitle={`${albumDetails?.primary_artist_name || route.artistName}${releaseSuffix} • ${formatTrackCount(albumTracks.length)}, ${formatCollectionDuration(albumTracks)}`}
+        userInitial={(route.artistName[0] || "A").toUpperCase()}
+        heroTint={getHeroTint(route.albumKey)}
+        cover={
+          <CoverArt
+            src={heroCover}
+            alt={route.albumTitle}
+            seed={route.albumKey}
+            size={132}
+            radius={6}
+            className="aura-hero-cover-box"
+            shadow
+          />
+        }
+        tracks={albumTracks}
+        contextType="ALBUM"
+        contextId={route.albumKey}
+        activeTrackId={activeTrackId}
+        activeContextType={activeContextType}
+        activeContextId={activeContextId}
+        isPlaying={isPlaying}
+        shuffleEnabled={shuffleEnabled}
+        showDate={false}
+        loading={loading}
+        emptyMessage={
+          onlineMissingTracks.length > 0
+            ? "Aucune piste de cet album n'est encore dans votre Cloud. Utilisez la liste catalogue ci-dessous."
+            : "Aucune piste de cet album n'est encore synchronisée dans votre Cloud."
+        }
+        onPlayContext={onPlayContext}
+        onTogglePlay={onTogglePlay}
+        onToggleShuffle={onToggleShuffle}
+        onEnqueueNext={onEnqueueNext}
+        onEnqueueLast={onEnqueueLast}
+        onToggleLike={onToggleLike}
+        onRefresh={onRefresh}
+        onNavigate={onNavigate}
+        extraContent={
+          onlineMissingTracks.length > 0 ? (
+            <section style={{ padding: "8px 22px 28px" }}>
+              <div className="aura-section-header">
+                <h2 className="aura-section-title">Catalogue en ligne</h2>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                {onlineMissingTracks.map((item) => {
+                  const requested = requestedDownloadIds?.has(item.id) ?? false;
+                  const cloudTrack = summaryToCloudTrack(item);
+                  return (
+                    <div
+                      key={item.id}
+                      className="aura-track-row no-date"
+                      style={{
+                        minHeight: 46,
+                        padding: "4px 8px",
+                        gridTemplateColumns: "36px minmax(0, 1fr) auto 46px",
+                      }}
+                    >
+                      <CoverArt
+                        src={item.cover_uri}
+                        alt={item.title}
+                        seed={item.id}
+                        size={36}
+                        radius={4}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="aura-ellipsis" style={{ fontSize: 13, fontWeight: 500 }}>
+                          {item.title}
+                        </div>
+                        <div className="aura-ellipsis" style={{ fontSize: 11.5, color: "var(--aura-text-secondary)" }}>
+                          {cloudTrack.artist_name}
+                        </div>
+                      </div>
+                      {item.is_available_in_cloud ? (
+                        <button
+                          type="button"
+                          className="aura-pill-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          onClick={() => onPlayContext([cloudTrack], 0, "ALBUM", route.albumKey)}
+                        >
+                          <Play size={11} />
+                          Lire
+                        </button>
+                      ) : requested ? (
+                        <span className="aura-unsynced-tag">
+                          <Check size={11} style={{ marginRight: 4, verticalAlign: "-1px" }} />
+                          Demandé
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="aura-pill-btn"
+                          style={{ padding: "4px 10px", fontSize: 11 }}
+                          title="Télécharger dans le Cloud"
+                          onClick={() => onRequestDownload?.(item)}
+                        >
+                          <CloudDownload size={12} />
+                          Cloud
+                        </button>
+                      )}
+                      <span className="aura-tabular" style={{ fontSize: 12, color: "var(--aura-text-secondary)", textAlign: "right" }}>
+                        {formatDurationMs(item.duration_ms ?? 0)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  if (route.kind === "artist") {
+    const artistTracks = tracks.filter(
+      (t) =>
+        (t.artist_id && t.artist_id === route.artistKey) ||
+        (t.artists ?? []).some(
+          (c) =>
+            c.id === route.artistKey ||
+            c.name.toLowerCase() === route.artistName.toLowerCase(),
+        ) ||
+        t.artist_name.toLowerCase() === route.artistName.toLowerCase(),
+    );
+    const artistAlbums = albums.filter(
+      (al) =>
+        (al.artistId && al.artistId === route.artistKey) ||
+        al.artistName.toLowerCase() === route.artistName.toLowerCase(),
+    );
+    const heroCover =
+      route.coverUri ?? artistDetails?.picture_uri ?? artistTracks[0]?.cover_uri ?? null;
+    const onlineTopTracks = (artistDetails?.top_tracks ?? []).filter(
+      (st) => !trackById.has(st.id),
+    );
+    const onlineAlbums = (artistDetails?.albums ?? []).filter(
+      (oa) => !artistAlbums.some((la) => la.id === oa.id),
+    );
+
+    return (
+      <HeroDetailScreen
+        tag="Artiste"
+        title={artistDetails?.name || route.artistName}
+        subtitle={`${formatTrackCount(artistTracks.length)} dans votre Cloud • ${formatCollectionDuration(artistTracks)}`}
+        userInitial={(route.artistName[0] || "A").toUpperCase()}
+        heroTint={getHeroTint(route.artistKey)}
+        cover={
+          <CoverArt
+            src={heroCover}
+            alt={route.artistName}
+            seed={route.artistKey}
+            size={132}
+            round
+            className="aura-hero-cover-box"
+            shadow
+          />
+        }
+        tracks={artistTracks}
+        contextType="ARTIST"
+        contextId={route.artistKey}
+        activeTrackId={activeTrackId}
+        activeContextType={activeContextType}
+        activeContextId={activeContextId}
+        isPlaying={isPlaying}
+        shuffleEnabled={shuffleEnabled}
+        showDate={false}
+        loading={loading}
+        emptyMessage="Aucun titre de cet artiste n'est encore disponible sur votre Cloud."
+        onPlayContext={onPlayContext}
+        onTogglePlay={onTogglePlay}
+        onToggleShuffle={onToggleShuffle}
+        onEnqueueNext={onEnqueueNext}
+        onEnqueueLast={onEnqueueLast}
+        onToggleLike={onToggleLike}
+        onRefresh={onRefresh}
+        onNavigate={onNavigate}
+        extraContent={
+          artistAlbums.length > 0 || onlineTopTracks.length > 0 || onlineAlbums.length > 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "8px 22px 28px" }}>
+              {artistAlbums.length > 0 && (
+                <section>
+                  <div className="aura-section-header">
+                    <h2 className="aura-section-title">Discographie Cloud</h2>
+                  </div>
+                  <div className="aura-media-grid">
+                    {artistAlbums.map((alb) => (
+                      <div
+                        key={alb.key}
+                        role="button"
+                        tabIndex={0}
+                        className="aura-media-card"
+                        onClick={() =>
+                          onNavigate({
+                            kind: "album",
+                            albumKey: alb.key,
+                            albumTitle: alb.title,
+                            artistName: alb.artistName,
+                            coverUri: alb.coverUri,
+                          })
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onNavigate({
+                              kind: "album",
+                              albumKey: alb.key,
+                              albumTitle: alb.title,
+                              artistName: alb.artistName,
+                              coverUri: alb.coverUri,
+                            });
+                          }
+                        }}
+                      >
+                        <div style={{ marginBottom: 9 }}>
+                          <CoverArt
+                            src={alb.coverUri}
+                            alt={alb.title}
+                            seed={alb.key}
+                            fluid
+                            radius={6}
+                            shadow
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="aura-play-orange aura-card-play"
+                          title={`Lire ${alb.title}`}
+                          aria-label={`Lire ${alb.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPlayContext(alb.tracks, 0, "ALBUM", alb.key);
+                          }}
+                        >
+                          <Play
+                            size={15}
+                            fill="#000000"
+                            stroke="#000000"
+                            style={{ marginLeft: 2 }}
+                          />
+                        </button>
+                        <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 13 }}>
+                          {alb.title}
+                        </div>
+                        <div
+                          className="aura-ellipsis aura-tabular"
+                          style={{ fontSize: 12, color: "var(--aura-text-secondary)", marginTop: 2 }}
+                        >
+                          {formatTrackCount(alb.tracks.length)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {onlineTopTracks.length > 0 && (
+                <section>
+                  <div className="aura-section-header">
+                    <h2 className="aura-section-title">Titres populaires (Catalogue)</h2>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    {onlineTopTracks.slice(0, 8).map((item) => {
+                      const requested = requestedDownloadIds?.has(item.id) ?? false;
+                      const cloudTrack = summaryToCloudTrack(item);
+                      return (
+                        <div
+                          key={item.id}
+                          className="aura-track-row no-date"
+                          style={{
+                            minHeight: 46,
+                            padding: "4px 8px",
+                            gridTemplateColumns: "36px minmax(0, 1fr) auto 46px",
+                          }}
+                        >
+                          <CoverArt src={item.cover_uri} alt={item.title} seed={item.id} size={36} radius={4} />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="aura-ellipsis" style={{ fontSize: 13, fontWeight: 500 }}>
+                              {item.title}
+                            </div>
+                            <div className="aura-ellipsis" style={{ fontSize: 11.5, color: "var(--aura-text-secondary)" }}>
+                              {item.display_album_title || cloudTrack.artist_name}
+                            </div>
+                          </div>
+                          {item.is_available_in_cloud ? (
+                            <button
+                              type="button"
+                              className="aura-pill-btn"
+                              style={{ padding: "4px 10px", fontSize: 11 }}
+                              onClick={() => onPlayContext([cloudTrack], 0, "ARTIST", route.artistKey)}
+                            >
+                              <Play size={11} />
+                              Lire
+                            </button>
+                          ) : requested ? (
+                            <span className="aura-unsynced-tag">Demandé</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="aura-pill-btn"
+                              style={{ padding: "4px 10px", fontSize: 11 }}
+                              title="Télécharger dans le Cloud"
+                              onClick={() => onRequestDownload?.(item)}
+                            >
+                              <CloudDownload size={12} />
+                              Cloud
+                            </button>
+                          )}
+                          <span className="aura-tabular" style={{ fontSize: 12, color: "var(--aura-text-secondary)", textAlign: "right" }}>
+                            {formatDurationMs(item.duration_ms ?? 0)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {onlineAlbums.length > 0 && (
+                <section>
+                  <div className="aura-section-header">
+                    <h2 className="aura-section-title">Discographie en ligne</h2>
+                  </div>
+                  <div className="aura-media-grid">
+                    {onlineAlbums.slice(0, 8).map((oa) => (
+                      <div
+                        key={oa.id}
+                        role="button"
+                        tabIndex={0}
+                        className="aura-media-card"
+                        onClick={() =>
+                          onNavigate({
+                            kind: "album",
+                            albumKey: oa.id,
+                            albumTitle: oa.title,
+                            artistName: oa.primary_artist_name || route.artistName,
+                            coverUri: oa.cover_uri,
+                          })
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onNavigate({
+                              kind: "album",
+                              albumKey: oa.id,
+                              albumTitle: oa.title,
+                              artistName: oa.primary_artist_name || route.artistName,
+                              coverUri: oa.cover_uri,
+                            });
+                          }
+                        }}
+                      >
+                        <div style={{ marginBottom: 9 }}>
+                          <CoverArt src={oa.cover_uri} alt={oa.title} seed={oa.id} fluid radius={6} shadow />
+                        </div>
+                        <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 13 }}>
+                          {oa.title}
+                        </div>
+                        <div className="aura-ellipsis" style={{ fontSize: 12, color: "var(--aura-text-secondary)", marginTop: 2 }}>
+                          {oa.release_date ? oa.release_date.slice(0, 4) : "Album"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  const q = normalizeSearchText(filterText);
+  const orderedLibraryTracks = sortByStrictAddedDesc(tracks);
+  const filteredTracks = q
+    ? orderedLibraryTracks.filter((t) =>
+        normalizeSearchText(`${t.title} ${t.artist_name} ${t.album_title}`).includes(q),
+      )
+    : orderedLibraryTracks;
+
+  return (
+    <HeroDetailScreen
+      tag="Catalogue Cloud"
+      title="Tous les titres"
+      subtitle={`${userName} • ${formatTrackCount(filteredTracks.length)}, ${formatCollectionDuration(filteredTracks)}`}
+      userInitial={userInitial}
+      heroTint="rgba(176, 72, 12, 0.42)"
+      cover={
+        <div
+          className="aura-hero-cover-box"
+          style={{
+            width: 132,
+            height: 132,
+            borderRadius: 6,
+            background: "linear-gradient(135deg, #252525 0%, #141414 100%)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.52)",
+          }}
+        >
+          <Library size={44} color="#FFFFFF" />
+        </div>
+      }
+      tracks={filteredTracks}
+      contextType="LIBRARY"
+      contextId={null}
+      activeTrackId={activeTrackId}
+      activeContextType={activeContextType}
+      activeContextId={activeContextId}
+      isPlaying={isPlaying}
+      shuffleEnabled={shuffleEnabled}
+      showDate
+      loading={loading}
+      filterValue={filterText}
+      onFilterChange={setFilterText}
+      emptyMessage={
+        q
+          ? `Aucun titre ne correspond à « ${filterText} ».`
+          : "Aucun morceau synchronisé dans votre Cloud."
+      }
+      onPlayContext={onPlayContext}
+      onTogglePlay={onTogglePlay}
+      onToggleShuffle={onToggleShuffle}
+      onEnqueueNext={onEnqueueNext}
+      onEnqueueLast={onEnqueueLast}
+      onToggleLike={onToggleLike}
+      onRefresh={onRefresh}
+      onNavigate={onNavigate}
+    />
   );
 }

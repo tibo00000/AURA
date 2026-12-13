@@ -1,8 +1,11 @@
-import type { CloudTrack, RepeatMode } from "../types";
+import type { CloudTrack, MixKind, RepeatMode } from "../types";
+import { buildDiscoverySequence, selectAutomaticRepresentatives } from "../utils/isrc";
 
 export interface QueueItem {
   internalId: string;
   track: CloudTrack;
+  isDiscovery?: boolean;
+  mixKind?: MixKind | null;
 }
 
 export interface QueueState {
@@ -103,6 +106,57 @@ export function buildQueueFromContext(
     contextType,
     contextId,
     shuffleEnabled: true,
+    repeatMode,
+  };
+}
+
+export function buildInterleavedMixQueue(
+  discoveries: readonly CloudTrack[],
+  favorites: readonly CloudTrack[],
+  mixKind: MixKind,
+  repeatMode: RepeatMode,
+  rng: () => number = Math.random,
+): QueueState {
+  const dedupDiscoveries = selectAutomaticRepresentatives(discoveries);
+  const dedupFavorites = selectAutomaticRepresentatives(favorites);
+
+  const taggedDiscoveries = dedupDiscoveries.map((track) => ({
+    track,
+    isDiscovery: true,
+  }));
+  const taggedFavorites = dedupFavorites.map((track) => ({
+    track,
+    isDiscovery: false,
+  }));
+
+  const sequence = buildDiscoverySequence(taggedDiscoveries, taggedFavorites, rng);
+  const contextType =
+    mixKind === "weekly" ? "WEEKLY_MIX_INTERLEAVED" : "ARTIST_EXPLORATION_INTERLEAVED";
+
+  if (sequence.length === 0) {
+    return {
+      ...createInitialQueueState(),
+      contextType,
+      contextId: mixKind,
+      shuffleEnabled: false,
+      repeatMode,
+    };
+  }
+
+  const items: QueueItem[] = sequence.map((entry) => ({
+    internalId: nextInternalId(entry.track.id),
+    track: entry.track,
+    isDiscovery: entry.isDiscovery,
+    mixKind: entry.isDiscovery ? mixKind : null,
+  }));
+
+  return {
+    items,
+    canonicalOrder: items,
+    currentInternalId: items[0].internalId,
+    contextType,
+    contextId: mixKind,
+    shuffleEnabled: false,
     repeatMode,
   };
 }
