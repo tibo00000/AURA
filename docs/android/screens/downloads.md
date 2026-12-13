@@ -9,17 +9,14 @@ Suivre les traitements d'acquisition audio et les actions disponibles pour chaqu
 ## Structure generale
 - header avec titre `Telechargements`
 - bouton de rafraichissement manuel dans la TopBar (`Icons.Rounded.Refresh`)
-- sous-navigation par filtres
+- compteur du nombre de titres suivis
 - liste verticale reactive de jobs
 - dialogue de choix de version quand un job demande une resolution utilisateur
 
-## Filtres
-- `En cours`
-- `Termines`
-- `Erreurs`
-- `En cours` regroupe les jobs `queued`, `requires_resolution` et `running`
-- `Termines` regroupe les jobs `succeeded`
-- `Erreurs` regroupe les jobs `failed` et `cancelled`
+## Inventaire des traitements
+- liste commune des jobs connus, avec clés stables `jobId`
+- compteur global, ou `Aucun téléchargement` quand la liste est vide
+- action TopBar `Vider la file d'attente` : confirmation avant réinitialisation de l'historique ; les fichiers audio sont conservés
 
 ## Ligne de download
 - Job actif sans pourcentage exploitable : « Préparation… » et barre indéterminée ; aucune fausse valeur0%.
@@ -54,7 +51,7 @@ Suivre les traitements d'acquisition audio et les actions disponibles pour chaqu
 - rafraichir manuellement les jobs depuis la TopBar
 
 ## Etats
-- liste vide par filtre
+- état vide commun
 - progression en temps reel
 - erreur par job
 - succes avec acces direct a la piste

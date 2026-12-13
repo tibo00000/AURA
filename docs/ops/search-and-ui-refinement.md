@@ -23,9 +23,12 @@ code était de4dp, avec un fond peu distinct et une progression nulle affichée0
 
 ## Changements
 
-Les essais physiques ont aussi montré une correction clavier « angele » →
-« unable » à la validation. Le champ désactive maintenant l'autocorrection du
-clavier pour préserver les noms musicaux ; les suggestions de la bibliothèque restent.
+Les essais par frappe injectée ont aussi montré « angele » → « unable » lors
+d'une Entrée matérielle immédiate. Le champ transmet maintenant
+`autoCorrectEnabled=false`, option standard [KeyboardOptions](https://developer.android.com/reference/kotlin/androidx/compose/foundation/text/KeyboardOptions).
+Les essais finaux utilisent la touche Rechercher tactile observée de Gboard,
+avec contrôle du texte avant/après validation ; les requêtes restent exactes.
+Les suggestions musicales et le clavier système restent disponibles.
 
 - Recherche : état immuable capturé pour la liste différée et suppression des
   assertions nullables dans le branchement des résultats ; clés stables des blocs.
@@ -46,7 +49,8 @@ clavier pour préserver les noms musicaux ; les suggestions de la bibliothèque 
 initialement ne fournissait pas Conscrypt Windows ARM64 ; aucun test n'a été ignoré
 pour contourner ce problème. L'ancienne référence de test au bandeau a été retirée.
 Suite complète Android :408 réussis,0 ignoré ; benchmark isolé50k : indexation
-1206ms, recherche préfixe15ms et multi-mots6ms, seuils inchangés. Lint :0 erreur,
+1206ms, recherche préfixe15ms et multi-mots6ms au premier passage ; validation
+finale après option clavier :1070ms/10ms/6ms,408 réussis/0 ignoré. Lint :0 erreur,
 68 avertissements existants ; assemblage Debug réussi. Rendus natifs contrôlés pour progression42% et Exploration sans
 les explications de couverture ; tailles et style Material existants conservés.
 
@@ -55,6 +59,37 @@ sur son téléphone. Version0.14.0/code22 conservée, aucun déploiement backend
 publication OTA ou push Git. L'APK de test est livré uniquement à
 `C:\Users\thiba\Desktop\AURA-builds\Aura.apk` après signature et égalité SHA-256.
 
-Les vérifications physiques suivent l'installation du candidat signé. Les états de
-progression sont également exercés par rendu Android natif Robolectric, puisque
-l'inspection initiale ne montrait aucun transfert actif.
+## Livraison et vérifications physiques
+
+Candidat final source `df73b269014853986136d367c557d7a164fbe32c`,0.14.0/code22,
+97 818 661 octets, SHA-256
+`2cfb1312b335730472df2d5f04d075db5aa0ad5f4a0290d427d2e7a98dd02521`.
+Certificat identique à l'application installée, signature vérifiée ; égalité SHA
+sortie Gradle/copie livrée/`base.apk` installé contrôlée avant/après installation.
+Reçu et preuves dans `scratch/android-search-refinement` du workspace utilisateur.
+
+Historique : cinq retours successifs sur le premier candidat, puis à nouveau
+sur le candidat final ; résultats visibles, même processus et aucun nouveau
+FATAL EXCEPTION. Cas réels finaux : « tu me regardes » (trois titres exacts avant
+la correspondance partielle de TIF), « angele » (artistes en tête, requête inchangée)
+et « lujipeka iverson » (Iverson de Lujipeka en tête, requête inchangée).
+
+Mix : description, compteurs de couverture et raisons absents de la page,
+premier titre visible, préparation accessible. Contrôle physique à130%, puis
+retour à1.0 vérifié. Les libellés existants de navigation se replient à130% ;
+les commandes du mix restent lisibles. Paramètres → Vérifier les ISRC ouvre
+toujours Identifier les morceaux ; aucun choix ISRC modifié.
+
+La recherche « angele » expose trois fiches locales de même nom, avec IDs
+distincts après déduplication. Elles restent visibles : le nom sert au classement,
+pas à fusionner des artistes. Ce fait de données préexistant est conservé.
+
+Les états de progression sont contrôlés par rendu Android natif Robolectric ;
+aucune acquisition active n'était présente lors de l'inspection physique et aucun
+job artificiel n'a été créé. Captures téléphone et rendus natifs conservés.
+
+## Actions requises
+
+Aucune pour les essais : candidat signé livré et installé après accord explicite.
+Version0.14.0/code22 et Room14 conservées, aucune migration, configuration ou
+activation backend. Publication OTA et push Git non effectués.
