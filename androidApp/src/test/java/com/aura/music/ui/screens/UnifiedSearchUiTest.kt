@@ -35,6 +35,31 @@ class UnifiedSearchUiTest {
     private fun online(id: String, isrc: String? = null) = TrackSummary(id, "Même nom", "Artiste", null, coverUri = null, isrc = isrc)
     private fun result() = HybridSearchResult("Damso", null, localTracks = listOf(local("a"), local("b")), onlineTracks = listOf(online("x"), online("y")))
 
+    @Test fun exactOnlineTitlesPrecedePartialLibraryMatchesForTheRealQuery() {
+        val source = result().copy(query = "tu me regardes",
+            localTracks = listOf(local("angele").copy(title = "Tu me regardes"),
+                local("tif").copy(title = "IL EST 2H ET TU ME MANQUES"),
+                local("josman").copy(title = "Tulum, México")),
+            onlineTracks = listOf(online("raoul").copy(title = "Tu me regardes"),
+                online("sadaune").copy(title = "TU ME REGARDES")))
+        assertEquals(listOf("library:angele", "online:raoul", "online:sadaune", "library:tif", "library:josman"),
+            unifySearchResults(source).tracks.map { it.key })
+    }
+
+    @Test fun accentedExactNamesRankBeforePartialNamesWithoutMergingIdentities() {
+        val source = result().copy(query = "angele", localTracks = emptyList(), onlineTracks = emptyList(),
+            localArtists = listOf(ArtistBrowseRow("partial", "Angelo", null, 1, 1)),
+            onlineArtists = listOf(ArtistSummary("exact", "Angèle", null), ArtistSummary("homonym", "Angèle", null)))
+        assertEquals(listOf("exact", "homonym", "partial"), unifySearchResults(source).artists.map { it.id })
+    }
+
+    @Test fun combinedTitleAndArtistTokensRankBeforeUnrelatedPartialTitle() {
+        val source = result().copy(query = "angele tu me regardes", onlineTracks = emptyList(),
+            localTracks = listOf(local("partial").copy(title = "Tu me manques", artistName = "Autre artiste"),
+                local("expected").copy(title = "Tu me regardes", artistName = "Angèle")))
+        assertEquals("library:expected", unifySearchResults(source).tracks.first().key)
+    }
+
     @Test fun sourcesAreInterleavedAndNamesNeverSuppressRecordingsOrArtists() {
         val source = result().copy(localArtists = listOf(ArtistBrowseRow("local-artist", "Homonyme", null, 1, 1)), onlineArtists = listOf(ArtistSummary("online-artist", "Homonyme")))
         val merged = unifySearchResults(source)

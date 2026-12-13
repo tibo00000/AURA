@@ -34,6 +34,12 @@ Une icône double pouce ouvre une bulle ancrée avec les deux choix. Après acce
 Le menu `…` expose seulement `Voir l’artiste` et `Voir l’album`, avec les mêmes icônes Material `Person` et `Album` que les autres lignes de titres. Les identifiants sont lus dans le cache Room par l'identifiant exact du titre ; aucun rapprochement sur les noms. Une information absente est signalée sans inventer de destination. Aucune suppression ni ajout implicite.
 
 ## Portée
+Exploration artistes garde le titre du mix, les informations utiles à l'écoute,
+les actions et les lignes titre/artiste. Les compteurs de couverture, les raisons
+par titre et la description de l'algorithme sont consultables dans la préparation,
+sans répétition sur la page du mix. Les données de couverture et les raisons
+restent disponibles dans le contrat serveur ; la sélection et les avis ne changent pas.
+
 Présentation Android réutilisable ; schéma Room et version déployée conservés.
 Le second mix ajoute les champs de couverture et les raisons de choix facultatifs.
 Son avis positif est annulable sans retirer l'ajout de bibliothèque. Les API et

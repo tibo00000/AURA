@@ -8,13 +8,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import com.aura.music.core.AuthSessionManager
 import com.aura.music.data.local.TrackEntity
-import com.aura.music.data.metadata.IsrcEnrichmentProgress
 import com.aura.music.data.metadata.IsrcReviewChoice
 import com.aura.music.data.metadata.IsrcReviewEntry
 import com.aura.music.data.network.TrackSummary
-import com.aura.music.ui.components.LibraryEnrichmentBanner
 import com.aura.music.ui.theme.AuraTheme
 import org.junit.*
 import org.junit.Assert.*
@@ -109,18 +106,6 @@ class IsrcReviewScreenTest {
         list.performScrollToNode(hasText("Rechercher"))
         compose.onNodeWithText("Rechercher").performClick()
         compose.runOnIdle { assertEquals(2, retries) }
-    }
-
-    @Test fun reviewBannerRemainsAccessibleAfterThePreviousStageWasDismissed() {
-        val owner = AuthSessionManager.Scope("A", 1)
-        var progress by mutableStateOf(IsrcEnrichmentProgress(owner, "completed", 100, 100, 35))
-        var opens = 0
-        compose.setContent { AuraTheme { LibraryEnrichmentBanner(progress, onReview = { opens++ }, onSettings = {}) } }
-        compose.onNodeWithText("Fermer").performClick()
-        compose.runOnIdle { progress = progress.copy(localReview = true, review = 12) }
-        compose.onNodeWithText("Vérifier (12)").performClick()
-        compose.runOnIdle { assertEquals(1, opens) }
-        capture("banner")
     }
 
     @Test fun historyShowsTheRecordedChoiceAndMarksDifferentTitlesWithoutInventingLegacyChoices() {

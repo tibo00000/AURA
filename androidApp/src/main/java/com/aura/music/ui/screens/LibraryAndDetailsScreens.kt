@@ -2959,25 +2959,7 @@ private fun DownloadJobRow(
                 // Status indicators
                 when (job.status) {
                     "running" -> {
-                        val progress = job.progressPercent ?: 0f
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        ) {
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = progress / 100f,
-                                color = BlazeOrange,
-                                trackColor = DarkGraphite,
-                                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                            )
-                            Text(
-                                text = "${progress.toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BlazeOrange,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        DownloadJobProgress(job.progressPercent, Modifier.padding(top = 6.dp))
                     }
                     "queued" -> {
                         Text(

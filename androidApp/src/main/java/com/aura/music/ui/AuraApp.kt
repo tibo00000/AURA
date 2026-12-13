@@ -340,12 +340,6 @@ fun AuraApp() {
             )
         }
         AuraAppScaffold(
-            enrichmentProgress = (application.container.isrcEnrichmentCoordinator.progress.collectAsState().value?.takeIf { it.phase != "completed" }
-                ?: application.container.localIsrcReviewCoordinator.progress.collectAsState().value
-                ?: application.container.isrcEnrichmentCoordinator.progress.collectAsState().value)
-                ?.takeIf { it.owner == application.container.authSessionManager.sessionScope.collectAsState().value },
-            onIsrcReview = { navController.navigate(AuraRoute.IsrcReview) { launchSingleTop = true } },
-            onEnrichmentSettings = { navController.navigate(AuraRoute.Settings) { launchSingleTop = true } },
             navController = navController,
             topDestinations = topDestinations,
             currentTrack = currentTrack,
@@ -780,9 +774,6 @@ fun AuraApp() {
 
 @Composable
 private fun AuraAppScaffold(
-    enrichmentProgress: com.aura.music.data.metadata.IsrcEnrichmentProgress? = null,
-    onEnrichmentSettings: () -> Unit = {},
-    onIsrcReview: () -> Unit = {},
     navController: NavHostController,
     topDestinations: List<TopLevelDestination>,
     currentTrack: QueuedTrack?,
@@ -801,7 +792,6 @@ private fun AuraAppScaffold(
     val showMiniPlayer = currentTrack != null && currentRoute != AuraRoute.Player
 
     Scaffold(
-        topBar = { com.aura.music.ui.components.LibraryEnrichmentBanner(enrichmentProgress, onIsrcReview, onEnrichmentSettings) },
         snackbarHost = {
             if (snackbarHostState != null) {
                 androidx.compose.material3.SnackbarHost(hostState = snackbarHostState) { data ->

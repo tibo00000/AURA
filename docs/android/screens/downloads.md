@@ -1,7 +1,7 @@
 # Downloads Screen
 
 ## Role
-Suivre l'etat des traitements lies a la disponibilite locale des pistes.
+Suivre les traitements d'acquisition audio et les actions disponibles pour chaque titre.
 
 ## Reference de layout
 - Voir `docs/android/screens/downloads-layout.md` pour le schema visuel de reference.
@@ -22,6 +22,8 @@ Suivre l'etat des traitements lies a la disponibilite locale des pistes.
 - `Erreurs` regroupe les jobs `failed` et `cancelled`
 
 ## Ligne de download
+- Job actif sans pourcentage exploitable : « Préparation… » et barre indéterminée ; aucune fausse valeur0%.
+- Pourcentage connu : libellé et valeur alignés au-dessus d'une barre pleine largeur de6dp, piste visible sur le fond graphite, transition courte entre les valeurs réellement reçues. NaN/infinis sont indéterminés, valeurs positives bornées à100%.
 - titre principal
 - artiste en metadonnee secondaire
 - cover ou placeholder

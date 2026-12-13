@@ -35,7 +35,7 @@ internal enum class MixPageStatus { Loading, Preparing, Ready, Unavailable }
 
 /** Presentation contract shared by future mix methods; no resource or acquisition ownership. */
 @Immutable internal data class MixPageModel(
-    val title: String, val description: String, val information: String,
+    val title: String, val description: String?, val information: String,
     val status: MixPageStatus, val tracks: List<MixPageTrack>,
     val readyCount: Int = 0, val targetCount: Int = 30, val message: String? = null,
     val canRenew: Boolean = true,
@@ -52,10 +52,10 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
     }
     return MixPageModel(
         if (exploration) "Exploration artistes" else "Découverte de la semaine",
-        if (exploration) "Le catalogue de tes artistes, leurs collaborations et au-delà" else "À partir de tes écoutes", "30 titres · Chaque lundi",
+        if (exploration) null else "À partir de tes écoutes", "30 titres · Chaque lundi",
         status, if (status == MixPageStatus.Ready) data!!.tracks.map {
             MixPageTrack(it.id, it.title ?: "Titre inconnu", it.artistName ?: "Artiste inconnu",
-                it.coverUri, it.durationMs, it.libraryVisible == true, it.feedback, if (exploration) it.reason else null)
+                it.coverUri, it.durationMs, it.libraryVisible == true, it.feedback)
         } else emptyList(), (data?.readyCount ?: 0).coerceIn(0, 30),
         message = when {
             !connected -> "Connecte-toi pour retrouver ton mix."
@@ -63,10 +63,7 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
             else -> error
         },
         canRenew = connected && data != null && status !in setOf(MixPageStatus.Loading, MixPageStatus.Preparing),
-        details = if (exploration) data?.coverage.orEmpty().map {
-            if (it.total == 0) "${it.name} · catalogue à préparer"
-            else "${it.name} · ${it.known} connus sur ${it.total} recensés" + if (it.complete) "" else " · catalogue partiel"
-        } else emptyList(), reversibleFeedback = exploration,
+        reversibleFeedback = exploration,
     )
 }
 
@@ -109,7 +106,7 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
                         }
                     }
                     Text(model.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Text(model.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    model.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
                     model.details.forEach { detail ->
                         Text(detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }

@@ -145,7 +145,9 @@ fun SearchScreen(
         factory = SearchViewModelFactory(searchRepository, enrichmentRepository, application)
     )
     
-    val uiState by viewModel.uiState.collectAsState()
+    // LazyColumn evaluates its content later: capture one immutable frame, including
+    // the derived union below, rather than reading a newer delegated State in it.
+    val uiState = viewModel.uiState.collectAsState().value
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var activeTrackForPlaylist by remember { mutableStateOf<TrackListRow?>(null) }
@@ -201,7 +203,7 @@ fun SearchScreen(
         }
     }
 
-    val unifiedResult = remember(uiState.displayResult) { uiState.displayResult?.let(::unifySearchResults) }
+    val unifiedResult = remember(uiState.currentFullSearchResult) { uiState.currentFullSearchResult?.let(::unifySearchResults) }
     var showAllResults by remember(uiState.currentFullSearchResult?.query) { mutableStateOf(false) }
 
     RouteScaffold(
@@ -217,7 +219,7 @@ fun SearchScreen(
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp))
             }
             // Compact Top Search Bar + Downloads Button
-            item {
+            item(key = "search:input") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -253,7 +255,7 @@ fun SearchScreen(
 
             // Local and Online suggestions dropdown (only during typing with 3+ chars)
             if (uiState.shouldShowSuggestions) {
-                item {
+                item(key = "search:suggestions") {
                     LocalSuggestionsSection(
                         result = uiState.localSuggestions,
                         onSelectTrack = { track ->
@@ -275,7 +277,7 @@ fun SearchScreen(
 
             // Recent searches (shown when no search is active and no suggestions)
             if (uiState.query.isBlank() && !uiState.isLoadingFullSearch && !uiState.isSearchComplete && uiState.recentQueries.isNotEmpty()) {
-                item {
+                item(key = "search:history") {
                     RecentSearchesSection(
                         queries = uiState.recentQueries,
                         onSelectQuery = { query ->
@@ -294,10 +296,10 @@ fun SearchScreen(
             }
 
             // Error banner
-            if (uiState.errorMessage != null) {
-                item {
+            uiState.errorMessage?.let { message ->
+                item(key = "search:error") {
                     ErrorBanner(
-                        message = uiState.errorMessage!!,
+                        message = message,
                         onDismiss = viewModel::dismissError,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -305,10 +307,10 @@ fun SearchScreen(
             }
 
             // One scrollable result set, independent of the source of each row.
-            if (!uiState.isLoadingFullSearch && uiState.isSearchComplete && uiState.displayResult != null) {
-                val result = uiState.displayResult!!
+            val result = uiState.currentFullSearchResult
+            if (!uiState.isLoadingFullSearch && uiState.isSearchComplete && result != null && unifiedResult != null) {
                 unifiedSearchContent(
-                    result = unifiedResult!!,
+                    result = unifiedResult,
                     showAll = showAllResults,
                     onShowAll = { showAllResults = true },
                     artistsFirst = result.bestMatch is BestMatchResult.LocalArtist || result.bestMatch is BestMatchResult.OnlineArtist,

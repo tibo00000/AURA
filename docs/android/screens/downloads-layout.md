@@ -76,9 +76,9 @@ flowchart TD
 
 ### Etats de ligne
 - `running`
-  - `LinearProgressIndicator`
-  - progression `progressPercent / 100`
-  - pourcentage affiche a droite
+  - libellé « En cours » et pourcentage connu à droite, au-dessus d'une barre de6dp pleine largeur
+  - piste graphite relevée, accent orange et transition courte de la valeur reçue
+  - en l'absence de progression positive finie : « Préparation… » et barre indéterminée, sans afficher0%
 - `queued`
   - texte : `Dans la file d'attente...`
 - `requires_resolution`

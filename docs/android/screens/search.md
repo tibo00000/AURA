@@ -23,6 +23,8 @@ Une recherche globale présente dans un même défilement les résultats de la b
 - Identifiants stables et clés distinctes par famille et source dans la liste paresseuse.
 
 ## Identité et déduplication d'affichage
+- Le rendu paresseux capture un instantané immuable de l'état et du résultat calculé ensemble ; historique, saisie, effacement et réponse tardive ne peuvent pas combiner deux états de recherche différents.
+- Le tri commun privilégie le titre/nom exact, puis son préfixe et sa présence dans le libellé, puis la couverture des mots de la requête dans titre/artiste/album. Une correspondance exacte du catalogue précède une correspondance partielle locale ; l'ordre de source sert seulement de départage stable. Le texte sert au classement, jamais à créer une identité.
 - Déduplication des répétitions du même identifiant dans chaque source.
 - Un titre du catalogue est représenté par la ligne de bibliothèque d'origine si son identifiant AURA est identique ou son ISRC valide correspond à une seule ligne locale. Un conflit d'ISRC ou une correspondance ambiguë reste séparé.
 - Titres, artistes et albums ne sont jamais rapprochés sur leur nom. Pour artistes/albums, seul un identifiant identique autorise à masquer la répétition ; des homonymes d'identifiants différents restent visibles.

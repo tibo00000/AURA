@@ -31,7 +31,7 @@ class MixDetailUiTest {
     private val ready = WeeklyMixData(status = "ready", readyCount = 30,
         tracks = (1..30).map { WeeklyMixTrack("track-$it", "Titre $it", "Artiste · Invité") })
 
-    @Test fun explorationShowsCoverageReasonsAndCanUndoPositiveOpinionWithoutRemovingLibrary() {
+    @Test fun explorationKeepsExplanationsInPreparationAndCanUndoPositiveOpinionWithoutRemovingLibrary() {
         var value by mutableStateOf(ready.copy(kind = "artist_exploration",
             coverage = listOf(com.aura.music.data.network.ArtistCoverage("artist-1", "Mon artiste", 12, 140)),
             tracks = ready.tracks.map { it.copy(reason = "Dans la discographie de Mon artiste", layer = "A") }))
@@ -43,7 +43,10 @@ class MixDetailUiTest {
         } }
         compose.onNodeWithText("Exploration artistes").assertExists()
         compose.onNodeWithText("Découverte de la semaine").assertDoesNotExist()
-        compose.onNodeWithText("Mon artiste · 12 connus sur 140 recensés · catalogue partiel").assertExists()
+        compose.onNodeWithText("Mon artiste · 12 connus sur 140 recensés · catalogue partiel").assertDoesNotExist()
+        compose.onAllNodesWithText("Dans la discographie de Mon artiste").assertCountEquals(0)
+        compose.onNodeWithText("Le catalogue de tes artistes, leurs collaborations et au-delà").assertDoesNotExist()
+        compose.onNodeWithText("Voir la préparation").assertExists()
         capture("artist-exploration")
         compose.onNodeWithContentDescription("Donner un avis sur Titre 1").performScrollTo().performClick()
         compose.onNodeWithContentDescription("J’aime, ajouter Titre 1 à la bibliothèque").performClick()

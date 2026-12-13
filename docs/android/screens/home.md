@@ -13,6 +13,7 @@ Point d'entree principal de l'application, centre sur la reprise d'ecoute et les
 
 ## Header
 - logo et titre AURA ; demande d’autorisation audio uniquement si nécessaire
+- Aucun bandeau global d'identification ISRC. Le suivi et les confirmations restent accessibles depuis Paramètres → Vérifier les ISRC ; le traitement de fond est conservé.
 
 ## Bloc reprise d'ecoute
 - rail `Reprendre`, favoris puis playlists, albums et artistes disponibles
