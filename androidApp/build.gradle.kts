@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -25,8 +26,8 @@ android {
         applicationId = "com.aura.music"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.4.3"
+        versionCode = 22
+        versionName = "0.14.0"
 
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
@@ -63,6 +64,8 @@ android {
         buildConfig = true
     }
 
+    sourceSets.getByName("test").resources.srcDir(rootProject.file("contracts/fixtures"))
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
@@ -81,6 +84,40 @@ android {
     }
 }
 
+// Keep the timed search test independent of the JVM state accumulated by Robolectric.
+afterEvaluate {
+    val functionalTests = tasks.named<Test>("testDebugUnitTest")
+    val benchmarkMethod = "com.aura.music.domain.search.LocalSearchEngineTest.testScalability50kTracks"
+    val searchScalability = tasks.register<Test>("testDebugSearchScalability") {
+        group = "verification"
+        description = "Runs the unchanged 50k search benchmark in a dedicated test JVM."
+        val original = functionalTests.get()
+        dependsOn(original.taskDependencies.getDependencies(original))
+        testClassesDirs = original.testClassesDirs
+        classpath = original.classpath
+        workingDir = original.workingDir
+        systemProperties(original.systemProperties)
+        javaLauncher.set(original.javaLauncher)
+        minHeapSize = original.minHeapSize
+        maxHeapSize = original.maxHeapSize
+        jvmArgs(original.jvmArgs)
+        maxParallelForks = 1
+        ignoreFailures = false
+        useJUnit()
+        filter { includeTestsMatching(benchmarkMethod) }
+        reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/$name"))
+        reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/$name"))
+        binaryResultsDirectory.set(layout.buildDirectory.dir("test-results/$name/binary"))
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        mustRunAfter(functionalTests)
+    }
+    functionalTests.configure {
+        filter { excludeTestsMatching(benchmarkMethod) }
+        finalizedBy(searchScalability)
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     val media3Version = "1.4.1"
@@ -89,6 +126,7 @@ dependencies {
 
     implementation(composeBom)
     androidTestImplementation(composeBom)
+    testImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
@@ -141,6 +179,7 @@ dependencies {
     testImplementation("io.ktor:ktor-client-mock:3.0.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.sqlite:sqlite-framework:2.7.0-alpha01")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

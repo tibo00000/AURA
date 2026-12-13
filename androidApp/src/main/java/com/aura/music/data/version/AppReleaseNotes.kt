@@ -1,10 +1,10 @@
 package com.aura.music.data.version
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.TouchApp
@@ -46,7 +46,7 @@ object AppReleaseNotes {
                     descRes = R.string.whats_new_v2_feature1_desc,
                 ),
                 ReleaseNoteItem(
-                    icon = Icons.Rounded.CloudDone,
+                    icon = AuraCloudIcons.CloudDone,
                     titleRes = R.string.whats_new_v2_feature2_title,
                     descRes = R.string.whats_new_v2_feature2_desc,
                 ),
@@ -77,7 +77,7 @@ object AppReleaseNotes {
                     descRes = R.string.whats_new_v3_feature2_desc,
                 ),
                 ReleaseNoteItem(
-                    icon = Icons.Rounded.CloudDone,
+                    icon = AuraCloudIcons.CloudDone,
                     titleRes = R.string.whats_new_v3_feature3_title,
                     descRes = R.string.whats_new_v3_feature3_desc,
                 ),

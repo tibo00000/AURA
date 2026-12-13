@@ -1,5 +1,7 @@
 package com.aura.music.data.repository
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -36,6 +38,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -52,6 +56,11 @@ data class DownloadResolutionAlert(
     val singleJobId: String? = null,
     val singleTitle: String? = null
 )
+
+data class ScopedAudioReplacement(val trackId: String, val owner: AuthSessionManager.Scope?)
+data class OwnedDownloadJobs(val owner: AuthSessionManager.Scope, val ids: Set<String>)
+
+internal enum class AudioVersionRefresh { APPLIED, ALREADY_APPLIED, FAILED }
 
 /**
  * Repository to orchestrate background downloads of tracks from the AURA backend.
@@ -76,8 +85,24 @@ class DownloadRepository(
     private val _downloadSuccessFlow = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val downloadSuccessFlow = _downloadSuccessFlow.asSharedFlow()
 
+    private val _ownedDownloadJobs = kotlinx.coroutines.flow.MutableStateFlow<OwnedDownloadJobs?>(null)
+    val ownedDownloadJobs = _ownedDownloadJobs.asStateFlow()
+
+    private fun rememberOwnedJobs(owner: AuthSessionManager.Scope, ids: Set<String>) {
+        if (!authSessionManagerProvider().isCurrent(owner)) return
+        _ownedDownloadJobs.update { previous ->
+            val before = previous?.takeIf { it.owner == owner }?.ids.orEmpty()
+            OwnedDownloadJobs(owner, before + ids)
+        }
+    }
+
     private val _audioVersionReassignedFlow = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val audioVersionReassignedFlow = _audioVersionReassignedFlow.asSharedFlow()
+    private val _scopedAudioVersionReassignedFlow = MutableSharedFlow<ScopedAudioReplacement>(extraBufferCapacity = 64)
+    val scopedAudioVersionReassignedFlow = _scopedAudioVersionReassignedFlow.asSharedFlow()
+
+    private val _audioVersionRefreshFailedFlow = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val audioVersionRefreshFailedFlow = _audioVersionRefreshFailedFlow.asSharedFlow()
 
     private val _resolutionAlertFlow = MutableSharedFlow<DownloadResolutionAlert>(extraBufferCapacity = 64)
     val resolutionAlertFlow = _resolutionAlertFlow.asSharedFlow()
@@ -148,9 +173,14 @@ class DownloadRepository(
         artistName: String,
         albumTitle: String?,
         coverUri: String?,
-        userToken: String
+        userToken: String,
+        isrc: String? = null,
+        expectedScope: AuthSessionManager.Scope? = null,
     ): Flow<Result<Unit>> = flow {
         try {
+            fun requireOwner() { expectedScope?.let { authSessionManagerProvider().requireCurrent(it) } }
+            requireOwner()
+            var targetIsrc = normalizeIsrc(isrc)
             val now = System.currentTimeMillis()
             val slugArtist = normalize(artistName)
             val artistId = "artist:$slugArtist"
@@ -159,6 +189,7 @@ class DownloadRepository(
             // 1. Ensure local relational structure is satisfied (Room constraints)
             database.useWriterConnection { transactor ->
                 transactor.immediateTransaction {
+                    requireOwner()
                     // Ensure Artist exists
                     if (database.artistDao().getArtistDetail(artistId) == null) {
                         database.artistDao().upsertArtists(
@@ -202,10 +233,16 @@ class DownloadRepository(
                     }
 
                     // Ensure Track exists
-                    if (database.trackDao().getRawTrackById(trackId) == null) {
+                    val existingTarget = database.trackDao().getRawTrackById(trackId)
+                    targetIsrc = mergeIsrc(existingTarget?.isrc, isrc).value
+                    if (existingTarget != null && targetIsrc != existingTarget.isrc) {
+                        database.trackDao().upsertTrack(existingTarget.copy(isrc = targetIsrc, updatedAt = now))
+                    }
+                    if (existingTarget == null) {
                         database.trackDao().upsertTrack(
                             TrackEntity(
                                 id = trackId,
+                                isrc = targetIsrc,
                                 primaryArtistId = artistId,
                                 albumId = albumId,
                                 title = title,
@@ -225,15 +262,18 @@ class DownloadRepository(
                             )
                         )
                     }
+                    requireOwner()
                 }
             }
 
             // 2. Submit download request to backend
+            requireOwner()
             val response = apiService.createDownload(
                 token = userToken,
                 request = DownloadRequestDto(
                     trackId = trackId,
                     sourceHint = SourceHintDto(
+                        isrc = targetIsrc,
                         providerName = "youtube",
                         providerTrackId = trackId,
                         title = title,
@@ -245,6 +285,7 @@ class DownloadRepository(
             )
 
             val createData = response.data
+            requireOwner()
             if (createData == null) {
                 val errorMsg = response.error?.message ?: "Erreur de soumission du téléchargement"
                 emit(Result.failure(Exception(errorMsg)))
@@ -263,12 +304,17 @@ class DownloadRepository(
                 createdAt = now,
                 updatedAt = now
             )
-            database.downloadJobDao().upsert(jobEntity)
+            database.useWriterConnection { writer -> writer.immediateTransaction {
+                requireOwner()
+                database.downloadJobDao().upsert(jobEntity)
+            } }
+            expectedScope?.let { rememberOwnedJobs(it, setOf(createData.jobId)) }
 
             // Auto-start polling in repository background scope
             ensurePollingStarted(userToken)
 
             emit(Result.success(Unit))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error triggering download for track $trackId", e)
             emit(Result.failure(e))
@@ -281,7 +327,7 @@ class DownloadRepository(
      * Automatically exits when there are no active jobs left.
      */
     suspend fun startPolling(userToken: String) = withContext(Dispatchers.IO) {
-        val auth = com.aura.music.core.AuthSessionManager.getInstance(context)
+        val auth = authSessionManagerProvider()
         val pollingAnchor = auth.authorize(userToken)
         if (isPolling) return@withContext
         isPolling = true
@@ -300,9 +346,14 @@ class DownloadRepository(
                 try {
                     val response = apiService.listDownloads(token = currentToken, limit = 50)
                     val items = response.data?.items
-                    if (items != null && response.error == null) {
+                    if (items != null && response.error == null && response.meta?.partialFailure != true) {
+                        if (!auth.isCurrent(pollingAnchor)) break
+                        rememberOwnedJobs(AuthSessionManager.Scope(pollingAnchor.userId, pollingAnchor.epoch), items.map { it.id }.toSet())
+                        reconcileJobTracks(items, System.currentTimeMillis()) { auth.isCurrent(pollingAnchor) }
+                        if (!auth.isCurrent(pollingAnchor)) break
                         val now = System.currentTimeMillis()
                         val activeJobMap = activeJobs.associateBy { it.id }
+                        val latestJobIds = latestJobIdsByTrack(items)
                         val updatedEntities = mutableListOf<DownloadJobEntity>()
 
                         for (item in items) {
@@ -327,18 +378,27 @@ class DownloadRepository(
                                 updatedEntities.add(entity)
                             }
 
-                            val isReassign = item.operationType == "manual_reassign" ||
-                                manualReassignmentJobIds.remove(item.id)
-                            if (item.status == "succeeded" && (existing == null || existing.status != "succeeded" || isReassign)) {
+                            if (item.operationType == "manual_reassign" && item.id !in latestJobIds) continue
+                            val wasManual = manualReassignmentJobIds.contains(item.id)
+                            val isReassign = item.id in latestJobIds && (item.operationType == "manual_reassign" || wasManual)
+                            if (item.status == "succeeded" && item.audioAvailable != false && (existing == null || existing.status != "succeeded" || isReassign)) {
                                 markJobAsCloudReady(
                                     trackId = item.trackId,
-                                    invalidateStreamingCache = isReassign
+                                    invalidateStreamingCache = isReassign,
+                                    replacementJobId = item.id,
+                                    replacementRevision = item.updatedAt,
+                                    userToken = currentToken,
+                                    isScopeValid = { auth.isCurrent(pollingAnchor) }
                                 )
                             }
                         }
 
                         if (updatedEntities.isNotEmpty()) {
-                            database.downloadJobDao().upsert(updatedEntities)
+                            database.useWriterConnection { transactor ->
+                                transactor.immediateTransaction {
+                                    if (auth.isCurrent(pollingAnchor)) database.downloadJobDao().upsert(updatedEntities)
+                                }
+                            }
                         }
 
                         // Handle requires_resolution alert logic
@@ -376,6 +436,12 @@ class DownloadRepository(
                                 )
                             }
                         }
+                        // The recent-jobs window can omit older jobs in a large album.
+                        val returnedIds = items.map { it.id }.toSet()
+                        for (job in activeJobs.filter { it.id !in returnedIds }.take(3)) {
+                            if (!auth.isCurrent(pollingAnchor)) break
+                            pollSingleJob(currentToken, job)
+                        }
                         isFirstPollingSnapshot = false
                     } else {
                         // Fallback: poll top 3 active jobs with slight delay between requests
@@ -400,10 +466,15 @@ class DownloadRepository(
     }
 
     private suspend fun pollSingleJob(userToken: String, job: DownloadJobEntity) {
+        val auth = authSessionManagerProvider()
+        val owner = runCatching { auth.captureScope() }.getOrNull() ?: return
         try {
-            val response = apiService.getJobStatus(userToken, job.id)
+            val lease = auth.authorize(userToken)
+            val response = apiService.getJobStatus(lease.bearer, job.id)
+            if (!auth.isCurrent(lease)) return
             val jobData = response.data
             if (jobData != null && response.error == null) {
+                rememberOwnedJobs(AuthSessionManager.Scope(lease.userId, lease.epoch), setOf(job.id))
                 consecutiveFailures.remove(job.id)
                 val friendlyError = if (jobData.error != null) {
                     mapFriendlyErrorMessage(jobData.error?.code, jobData.error?.message)
@@ -423,19 +494,26 @@ class DownloadRepository(
                         errorMessage = normalizedErrorMessage,
                         updatedAt = System.currentTimeMillis()
                     )
-                    database.downloadJobDao().upsert(updatedJob)
+                    database.useWriterConnection { writer -> writer.immediateTransaction {
+                        if (auth.isCurrent(lease)) database.downloadJobDao().upsert(updatedJob)
+                    } }
                 }
-                val isReassign = manualReassignmentJobIds.remove(job.id)
+                val isReassign = manualReassignmentJobIds.contains(job.id)
                 if (jobData.status == "succeeded" && (!wasSucceeded || isReassign)) {
                     markJobAsCloudReady(
                         trackId = job.trackId,
-                        invalidateStreamingCache = isReassign
+                        invalidateStreamingCache = isReassign,
+                        replacementJobId = job.id,
+                        replacementRevision = jobData.updatedAt,
+                        userToken = lease.bearer,
+                        isScopeValid = { auth.isCurrent(lease) }
                     )
                 } else if (jobData.status == "requires_resolution") {
                     if (notifiedResolutionJobIds.add(job.id)) {
                         val resolvedTitle = jobTrackTitles[job.id]
                             ?: database.trackDao().getRawTrackById(job.trackId)?.title
                             ?: "Morceau"
+                        if (!auth.isCurrent(lease)) return
                         _resolutionAlertFlow.tryEmit(
                             DownloadResolutionAlert(
                                 count = 1,
@@ -449,11 +527,13 @@ class DownloadRepository(
                     jobTrackTitles.remove(job.id)
                 }
             } else {
-                handlePollingFailure(job)
+                if (auth.isCurrent(owner)) handlePollingFailure(job)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (_: com.aura.music.core.SessionUnavailableException) { return
         } catch (e: Exception) {
             Log.e(TAG, "Failed to poll status for job ${job.id}", e)
-            handlePollingFailure(job)
+            if (auth.isCurrent(owner)) handlePollingFailure(job)
         }
     }
 
@@ -461,10 +541,25 @@ class DownloadRepository(
         trackId: String,
         invalidateStreamingCache: Boolean = false,
         emitSuccessEvent: Boolean = true,
-        isScopeValid: () -> Boolean = { true }
+        isScopeValid: () -> Boolean = { true },
+        replacementJobId: String? = null,
+        replacementRevision: String? = null,
+        userToken: String? = null
     ) = withContext(Dispatchers.IO) {
         try {
+            val eventOwner = if (invalidateStreamingCache) authSessionManagerProvider().sessionScope.value else null
             if (!isScopeValid()) return@withContext
+            if (invalidateStreamingCache && replacementJobId != null && userToken != null) {
+                when (refreshReassignedAudio(replacementJobId, trackId, userToken, replacementRevision.orEmpty(), isScopeValid)) {
+                    AudioVersionRefresh.FAILED -> {
+                        if (isScopeValid()) _audioVersionRefreshFailedFlow.tryEmit(trackId)
+                        return@withContext
+                    }
+                    AudioVersionRefresh.ALREADY_APPLIED -> return@withContext
+                    AudioVersionRefresh.APPLIED -> Unit
+                }
+                manualReassignmentJobIds.remove(replacementJobId)
+            }
             TrackMediaCoordinator.shared.withTrack(trackId) {
                 if (!isScopeValid()) return@withTrack
                 val currentTrack = database.trackDao().getRawTrackById(trackId)
@@ -500,6 +595,8 @@ class DownloadRepository(
                 _downloadSuccessFlow.tryEmit(trackId)
             }
             if (invalidateStreamingCache) {
+                if (authSessionManagerProvider().sessionScope.value != eventOwner) return@withContext
+                _scopedAudioVersionReassignedFlow.tryEmit(ScopedAudioReplacement(trackId, eventOwner))
                 _audioVersionReassignedFlow.tryEmit(trackId)
             }
         } catch (e: Exception) {
@@ -507,19 +604,65 @@ class DownloadRepository(
         }
     }
 
-    private suspend fun handlePollingFailure(job: DownloadJobEntity) {
+    private fun latestJobIdsByTrack(items: List<com.aura.music.data.network.DownloadJobResponseData>): Set<String> =
+        items.groupBy { it.trackId }.values.mapNotNull { jobs ->
+            jobs.maxByOrNull { parseIsoDateToEpoch(it.createdAt, 0) }?.id
+        }.toSet()
+
+    /** A manual choice may replace the private copy, never the original MediaStore file. */
+    internal suspend fun refreshReassignedAudio(
+        jobId: String, trackId: String, userToken: String, revision: String,
+        isScopeValid: () -> Boolean = { true }
+    ): AudioVersionRefresh = withContext(Dispatchers.IO) {
+        var tempFile: File? = null
+        try {
+            val auth = authSessionManagerProvider()
+            val lease = auth.authorize(userToken)
+            val valid = { isScopeValid() && auth.isCurrent(lease) }
+            if (!valid()) return@withContext AudioVersionRefresh.FAILED
+            val preferences = context.getSharedPreferences("aura_audio_versions", Context.MODE_PRIVATE)
+            val appliedKey = "${lease.userId}:$jobId"
+            if (preferences.getString(appliedKey, null) == revision) return@withContext AudioVersionRefresh.ALREADY_APPLIED
+            val observed = database.trackDao().getMediaLinkByTrackId(trackId)
+            val response = apiService.downloadFile(lease.bearer, jobId)
+            if (!valid() || response.status.value !in 200..299) return@withContext AudioVersionRefresh.FAILED
+            val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
+            val target = File(downloadsDir, "${trackId.replace(':', ';')}.mp3")
+            check(target.canonicalFile.parentFile == downloadsDir.canonicalFile)
+            val staging = File.createTempFile("aura-reassign-", ".tmp", downloadsDir).also { tempFile = it }
+            response.bodyAsChannel().toInputStream().use { input -> staging.outputStream().use { output -> input.copyTo(output) } }
+            if (!valid()) return@withContext AudioVersionRefresh.FAILED
+            val applied = TrackMediaCoordinator.shared.withTrack(trackId) {
+                if (!valid() || database.trackDao().getMediaLinkByTrackId(trackId) != observed) return@withTrack false
+                withContext(NonCancellable) {
+                    database.useWriterConnection { writer -> writer.immediateTransaction {
+                        if (!valid()) return@immediateTransaction false
+                        val track = database.trackDao().getRawTrackById(trackId) ?: return@immediateTransaction false
+                        TrackMediaCoordinator.shared.publish(staging, target)
+                        database.trackDao().upsertTrackMediaLinks(listOf(MediaLinkResolver.resolveOrCreateMediaLink(
+                            database, trackId, target.toURI().toString(), target.length(), "audio/mpeg", System.currentTimeMillis())))
+                        database.trackDao().upsertTrack(track.copy(canonicalAudioSourceType = "downloaded", isDownloadedByAura = true))
+                        true
+                    } }
+                }.also { applied -> if (applied && valid()) preferences.edit().putString(appliedKey, revision).apply() }
+            }
+            if (applied) AudioVersionRefresh.APPLIED else AudioVersionRefresh.FAILED
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not refresh manually selected audio", e)
+            AudioVersionRefresh.FAILED
+        } finally {
+            tempFile?.delete()
+        }
+    }
+
+    private fun handlePollingFailure(job: DownloadJobEntity) {
         val currentFailures = (consecutiveFailures[job.id] ?: 0) + 1
         consecutiveFailures[job.id] = currentFailures
         if (currentFailures >= 5) {
             consecutiveFailures.remove(job.id)
-            val failedJob = job.copy(
-                status = "failed",
-                errorCode = "polling_failed",
-                errorMessage = mapFriendlyErrorMessage("polling_failed", "Le serveur ne répond pas après 5 tentatives."),
-                updatedAt = System.currentTimeMillis()
-            )
-            database.downloadJobDao().upsert(failedJob)
-            Log.e(TAG, "Job ${job.id} marked as failed after 5 consecutive polling failures.")
+            Log.w(TAG, "Job ${job.id} status unconfirmed after 5 consecutive polling failures.")
         }
     }
 
@@ -533,20 +676,21 @@ class DownloadRepository(
     /**
      * Fetches active jobs from the backend server to sync the local database state.
      */
-    suspend fun syncActiveJobs(userToken: String) = withContext(Dispatchers.IO) {
+    suspend fun syncActiveJobs(userToken: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val authManager = authSessionManagerProvider()
             val initialSessionScope = authManager.sessionScope.value
             if (initialSessionScope == null && userToken.isBlank()) {
-                return@withContext
+                return@withContext false
             }
 
             val response = apiService.listDownloads(token = userToken)
-            val items = response.data?.items ?: return@withContext
+            val items = response.data?.items?.takeIf { response.error == null && response.meta?.partialFailure != true } ?: return@withContext false
             if (authManager.sessionScope.value != initialSessionScope) {
                 Log.i(TAG, "Aborting syncActiveJobs writes: auth session changed during network fetch")
-                return@withContext
+                return@withContext false
             }
+            initialSessionScope?.let { rememberOwnedJobs(it, items.map { item -> item.id }.toSet()) }
 
             val now = System.currentTimeMillis()
             val existingJobsById = database.downloadJobDao().getAllJobsFlow().first().associateBy { it.id }
@@ -572,44 +716,8 @@ class DownloadRepository(
                 )
             }
 
-            // 1. Ensure TrackEntity placeholders exist in Room before inserting jobs (strict FK constraint)
-            val missingTrackItems = items.distinctBy { it.trackId }.filter {
-                database.trackDao().getRawTrackById(it.trackId) == null
-            }
-            if (missingTrackItems.isNotEmpty()) {
-                if (authManager.sessionScope.value != initialSessionScope) return@withContext
-                database.useWriterConnection { transactor ->
-                    transactor.immediateTransaction {
-                        if (authManager.sessionScope.value != initialSessionScope) return@immediateTransaction
-                        for (item in missingTrackItems) {
-                            if (database.trackDao().getRawTrackById(item.trackId) == null) {
-                                val placeholderTrack = TrackEntity(
-                                    id = item.trackId,
-                                    primaryArtistId = null,
-                                    albumId = null,
-                                    title = "Piste ${item.trackId.takeLast(6)}",
-                                    normalizedTitle = "piste",
-                                    displayArtistName = "Téléchargement",
-                                    displayAlbumTitle = null,
-                                    durationMs = null,
-                                    coverUri = null,
-                                    canonicalAudioSourceType = if (item.status == "succeeded") "cloud" else "cloud_only",
-                                    isLiked = false,
-                                    isDownloadedByAura = false,
-                                    isExplicit = null,
-                                    popularity = null,
-                                    genresJson = null,
-                                    createdAt = now,
-                                    updatedAt = now
-                                )
-                                database.trackDao().upsertTrack(placeholderTrack)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (authManager.sessionScope.value != initialSessionScope) return@withContext
+            reconcileJobTracks(items, now) { authManager.sessionScope.value == initialSessionScope }
+            if (authManager.sessionScope.value != initialSessionScope) return@withContext false
 
             // 2. Safely upsert only modified/new jobs now that parent tracks are guaranteed to exist
             val changedJobs = jobs.filter { job ->
@@ -629,25 +737,30 @@ class DownloadRepository(
                 Log.d(TAG, "Download jobs sync: 0/${jobs.size} jobs changed, skipping write")
             }
 
-            if (!isScopeValid()) return@withContext
+            if (!isScopeValid()) return@withContext false
 
             // Auto-start polling if there are pending/running jobs
             if (jobs.any { it.status == "queued" || it.status == "running" }) {
                 ensurePollingStarted(userToken)
             }
 
+            val latestJobIds = latestJobIdsByTrack(items)
             for (item in items) {
-                if (!isScopeValid()) return@withContext
-                if (item.status == "succeeded") {
+                if (!isScopeValid()) return@withContext false
+                if (item.status == "succeeded" && item.audioAvailable != false) {
+                    if (item.operationType == "manual_reassign" && item.id !in latestJobIds) continue
                     val existingJob = existingJobsById[item.id]
-                    val isReassign = item.operationType == "manual_reassign" ||
-                        manualReassignmentJobIds.remove(item.id)
+                    val isReassign = item.id in latestJobIds && (item.operationType == "manual_reassign" ||
+                        manualReassignmentJobIds.contains(item.id))
                     val isRealTransition = existingJob == null || existingJob.status != "succeeded"
                     if (isRealTransition || isReassign) {
                         markJobAsCloudReady(
                             trackId = item.trackId,
                             invalidateStreamingCache = isReassign,
                             emitSuccessEvent = true,
+                            replacementJobId = item.id,
+                            replacementRevision = item.updatedAt,
+                            userToken = userToken,
                             isScopeValid = isScopeValid
                         )
                     } else {
@@ -660,8 +773,12 @@ class DownloadRepository(
                     }
                 }
             }
+            isScopeValid()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Failed to sync active jobs with backend", e)
+            false
         }
     }
 
@@ -675,7 +792,6 @@ class DownloadRepository(
             val response = apiService.downloadFile(userToken, jobId)
             if (response.status.value !in 200..299) {
                 Log.e(TAG, "Failed to download physical file for job $jobId: HTTP ${response.status.value}")
-                markJobAsFetchFailed(jobId)
                 return@withContext
             }
 
@@ -847,27 +963,10 @@ class DownloadRepository(
                     Log.e(TAG, "Failed to auto-sync upload track $trackId to cloud", e)
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to retrieve physical file for job $jobId", e)
-            markJobAsFetchFailed(jobId)
-        }
-    }
-
-    private suspend fun markJobAsFetchFailed(jobId: String) {
-        try {
-            val localJob = database.downloadJobDao().getJobById(jobId)
-            if (localJob != null) {
-                val updatedJob = localJob.copy(
-                    status = "failed",
-                    errorCode = "FETCH_ERROR",
-                    errorMessage = "Impossible de récupérer le fichier audio du serveur.",
-                    updatedAt = System.currentTimeMillis()
-                )
-                database.downloadJobDao().upsert(updatedJob)
-                Log.d(TAG, "Marked job $jobId as failed with FETCH_ERROR")
-            }
-        } catch (dbEx: Exception) {
-            Log.e(TAG, "Failed to update job status to failed for $jobId", dbEx)
         }
     }
 
@@ -907,21 +1006,24 @@ class DownloadRepository(
      * Resolve a pending download job by choosing one of the YouTube Music candidates.
      * Calls the backend resolve route, updates Room to "queued", and restarts polling.
      */
-    suspend fun resolveJob(jobId: String, videoId: String, userToken: String) = withContext(Dispatchers.IO) {
+    suspend fun resolveJob(jobId: String, videoId: String, userToken: String): Boolean = withContext(Dispatchers.IO) {
         try {
+            val auth = authSessionManagerProvider()
+            val lease = auth.authorize(userToken)
+            if (!auth.isCurrent(lease)) return@withContext false
             notifiedResolutionJobIds.remove(jobId)
             jobTrackTitles.remove(jobId)
             Log.i(TAG, "Resolving job $jobId with videoId $videoId...")
             val response = apiService.resolveDownload(
-                token = userToken,
+                token = lease.bearer,
                 jobId = jobId,
                 request = ResolveDownloadRequestDto(videoId = videoId)
             )
             val createData = response.data
-            if (createData != null) {
+            if (response.error == null && createData != null && auth.isCurrent(lease)) {
                 // Update local Room entity
                 val job = database.downloadJobDao().getJobById(jobId)
-                if (job != null) {
+                if (job != null && auth.isCurrent(lease)) {
                     val updatedJob = job.copy(
                         status = createData.status,
                         progressPercent = 0f,
@@ -931,11 +1033,17 @@ class DownloadRepository(
                     )
                     database.downloadJobDao().upsert(updatedJob)
                     Log.d(TAG, "Local job $jobId reset to ${createData.status} after resolution")
-                    ensurePollingStarted(userToken)
+                    if (auth.isCurrent(lease)) ensurePollingStarted(lease.bearer)
                 }
+                true
+            } else {
+                false
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Error resolving job $jobId", e)
+            false
         }
     }
 
@@ -1064,7 +1172,7 @@ class DownloadRepository(
         title: String? = null,
         query: String? = null,
         limit: Int = 10
-    ): List<YtmCandidateDto> = withContext(Dispatchers.IO) {
+    ): Result<List<YtmCandidateDto>> = withContext(Dispatchers.IO) {
         try {
             val response = apiService.searchCandidates(
                 token = userToken,
@@ -1073,10 +1181,17 @@ class DownloadRepository(
                 query = query,
                 limit = limit
             )
-            return@withContext response.data?.items ?: emptyList()
+            val data = response.data
+            if (response.error != null || data == null) {
+                return@withContext Result.failure(Exception(response.error?.message
+                    ?: "Impossible de rechercher les versions audio."))
+            }
+            return@withContext Result.success(data.items)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error searching YTM candidates", e)
-            return@withContext emptyList()
+            return@withContext Result.failure(e)
         }
     }
 
@@ -1095,11 +1210,14 @@ class DownloadRepository(
         coverUri: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            var targetIsrc: String? = null
             val now = System.currentTimeMillis()
             // 1. Ensure TrackEntity exists BEFORE any job insertion (FK constraint)
             database.useWriterConnection { transactor ->
                 transactor.immediateTransaction {
-                    if (database.trackDao().getRawTrackById(trackId) == null) {
+                    val existingTarget = database.trackDao().getRawTrackById(trackId)
+                    targetIsrc = existingTarget?.isrc
+                    if (existingTarget == null) {
                         val placeholder = TrackEntity(
                             id = trackId,
                             primaryArtistId = null,
@@ -1131,6 +1249,7 @@ class DownloadRepository(
                     trackId = trackId,
                     videoId = videoId,
                     sourceHint = SourceHintDto(
+                        isrc = targetIsrc,
                         providerName = "youtube",
                         providerTrackId = trackId,
                         title = title,
@@ -1168,9 +1287,36 @@ class DownloadRepository(
             ensurePollingStarted(userToken)
 
             return@withContext Result.success(createData.jobId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error reassigning audio for track $trackId", e)
             return@withContext Result.failure(e)
+        }
+    }
+
+    private suspend fun reconcileJobTracks(
+        items: List<com.aura.music.data.network.DownloadJobResponseData>, now: Long,
+        isScopeValid: () -> Boolean,
+    ) {
+        if (!isScopeValid()) return
+        // Re-read in the transaction: a manual edit made during HTTP must survive.
+        val trackItems = items.distinctBy { it.trackId }
+        val needsMetadata = trackItems.any { item ->
+            val existing = database.trackDao().getRawTrackById(item.trackId)
+            existing == null || reconcileDownloadTrack(existing, item, now) != existing
+        }
+        if (needsMetadata) {
+            database.useWriterConnection { transactor ->
+                transactor.immediateTransaction {
+                    if (!isScopeValid()) return@immediateTransaction
+                    for (item in trackItems) {
+                        val existing = database.trackDao().getRawTrackById(item.trackId)
+                        val repaired = reconcileDownloadTrack(existing, item, now)
+                        if (repaired != existing) database.trackDao().upsertTrack(repaired)
+                    }
+                }
+            }
         }
     }
 

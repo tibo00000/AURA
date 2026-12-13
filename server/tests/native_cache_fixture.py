@@ -7,9 +7,9 @@ from app.services.download_lifecycle import DownloadAttempt
 from app.services import download_service as module
 
 
-def register_native(user_id, track_id, audio_file, **metadata):
+def register_native(user_id, track_id, audio_file, *, operation_type='download', **metadata):
     attempt = DownloadAttempt(DownloadJob(id='job_fixture', user_id=user_id,
-        track_id=track_id, provider_name='youtube', status='running'))
+        track_id=track_id, provider_name='youtube', status='running', operation_type=operation_type))
     root = module.DOWNLOADS_DIR
     root.mkdir(parents=True, exist_ok=True)
     workspace = attempt.prepare_workspace(root)

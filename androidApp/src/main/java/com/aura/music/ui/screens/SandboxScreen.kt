@@ -376,7 +376,7 @@ fun SandboxScreen(
                         val onLikeClick = remember(track.id, track.isLiked) {
                             {
                                 scope.launch {
-                                    repository.toggleLike(track.id, currentlyLiked = track.isLiked, contextType = "favorites")
+                                    repository.toggleLike(track.id, currentlyLiked = track.isLiked, contextType = "favorites", isrc = track.isrc)
                                 }
                                 Unit
                             }

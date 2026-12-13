@@ -102,9 +102,53 @@ class TrackLookupIndexTest {
         )
 
         assertTrue(index.isCloudSynced("cloud_track_123", "Starboy", "The Weeknd", "Starboy"))
-        assertTrue(index.isCloudSynced("other_id", "starboy ", "the weeknd", "starboy"))
+        assertFalse(index.isCloudSynced("other_id", "starboy ", "the weeknd", "starboy"))
         // Doublet match when album is missing
-        assertTrue(index.isCloudSynced("other_id_2", "starboy", "the weeknd", null))
+        assertFalse(index.isCloudSynced("other_id_2", "starboy", "the weeknd", null))
         assertFalse(index.isCloudSynced("unknown_id", "Blinding Lights", "The Weeknd", "After Hours"))
+    }
+
+    private fun row(id: String, code: String?, uri: String? = null) = TrackListRow(id, null, null,
+        "Song", "Artist", "Album", uri, 180000, null, false, isrc = code)
+
+    @Test fun musicalCandidatesKeepEditionsAndNeverClaimAnExactSavedCopy() {
+        val a = row("local-a", "GBDUW0000059", "content://audio/a")
+        val b = a.copy(id = "edition", albumTitle = "Compilation")
+        val cloud = SyncedFileResponseData(trackId = "actual-cloud", title = "Other labels", artistName = "Someone",
+            albumTitle = "Compilation", sizeBytes = 10, updatedAt = "2026-12-03T00:00:00Z", isrc = a.isrc)
+        val index = TrackLookupIndex.build(listOf(a, b), listOf(cloud))
+        val result = index.resolveLocalMatch("target", "Different", "Labels", null, a.isrc)
+        assertEquals(com.aura.music.domain.identity.MusicalComparison.STRONG, result.comparison)
+        assertEquals(listOf(a, b), result.candidates)
+        assertEquals(a, result.selected)
+        assertEquals(null, index.findLocalResourceMatch("target"))
+        assertFalse(index.isCloudSynced("target", a.title, a.artistName, a.albumTitle))
+        val target = com.aura.music.domain.player.QueuedTrack("target", "Song", "Artist", isrc = a.isrc)
+        val queued = target.withMusicalCloudResource(index)
+        assertEquals(target.trackId, queued.trackId)
+        assertEquals(target.internalId, queued.internalId)
+        assertEquals(target.isrc, queued.isrc)
+        assertEquals("local-a", queued.playlistCloudTrackId)
+        assertEquals(a.contentUri, queued.contentUri)
+        assertTrue(queued.isAutomaticAudioSource)
+        val cloudOnly = target.withMusicalCloudResource(TrackLookupIndex.build(emptyList(), cloudFiles = listOf(cloud)))
+        assertEquals("actual-cloud", cloudOnly.playlistCloudTrackId)
+        assertEquals(null, cloudOnly.contentUri)
+        assertEquals(target.trackId, cloudOnly.trackId)
+        assertEquals(target.isrc, cloudOnly.isrc)
+        assertEquals(target.copy(playlistCloudAvailable = false), target.copy(playlistCloudAvailable = false).withMusicalCloudResource(index))
+        val linked = target.copy(playlistCloudTrackId = "user-choice")
+        assertEquals(linked, linked.withMusicalCloudResource(index))
+    }
+
+    @Test fun contradictoryCodesAreNotHiddenByReferencesOrWeakLabels() {
+        val a = row("deezer:42", "GBDUW0000059", "content://audio/a")
+        val index = TrackLookupIndex.build(listOf(a))
+        assertEquals(com.aura.music.domain.identity.MusicalComparison.CONFLICT,
+            index.resolveLocalMatch("42", a.title, a.artistName, a.albumTitle, "FR9W12600001").comparison)
+        assertEquals(null, index.findLocalMatch("other", a.title, a.artistName, a.albumTitle, "FR9W12600001"))
+        val ambiguous = TrackLookupIndex.build(listOf(a, a.copy(id = "live", isrc = "FR9W12600001")))
+        assertEquals(null, ambiguous.findLocalMatch("unknown", a.title, a.artistName, a.albumTitle, null))
+        assertNotNull(ambiguous.findLocalMatch("target", a.title, a.artistName, a.albumTitle, a.isrc))
     }
 }

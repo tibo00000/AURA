@@ -2,6 +2,8 @@ package com.aura.music.ui.utils
 
 import androidx.compose.runtime.Immutable
 import com.aura.music.data.local.TrackListRow
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.domain.identity.*
 import com.aura.music.data.network.SyncedFileResponseData
 import com.aura.music.ui.screens.TrackDownloadStatus
 import java.util.Base64
@@ -115,103 +117,126 @@ class TrackLookupIndex(
     private val syncedCloudDeezerIds: Set<String>,
     private val cloudFilesByDeezerId: Map<String, List<SyncedFileResponseData>>,
     private val cloudFilesByTriplet: Map<NormalizedTrackKey, List<SyncedFileResponseData>>,
-    private val cloudFilesByDoublet: Map<NormalizedDoubletKey, List<SyncedFileResponseData>>
+    private val cloudFilesByDoublet: Map<NormalizedDoubletKey, List<SyncedFileResponseData>>,
+    private val localByIsrc: Map<String, List<TrackListRow>> = emptyMap(),
+    private val cloudFilesByExactId: Map<String, List<SyncedFileResponseData>> = emptyMap(),
+    private val cloudFilesByIsrc: Map<String, List<SyncedFileResponseData>> = emptyMap(),
+    private val preferredLocalByIsrc: Map<String, TrackListRow> = emptyMap(),
 ) {
-    /**
-     * Recherche une correspondance locale en O(1).
-     * Privilégie une piste possédant un contentUri non vide (téléchargée).
-     */
-    fun findLocalMatch(
-        trackId: String?,
-        title: String?,
-        artistName: String?,
-        albumTitle: String?
-    ): TrackListRow? {
+    /** Music lookup only. The selected ID/URI belongs to the actual resource. */
+    fun findLocalMatch(trackId: String?, title: String?, artistName: String?, albumTitle: String?, isrc: String? = null): TrackListRow? =
+        resolveLocalMatch(trackId, title, artistName, albumTitle, isrc).let { result ->
+            val selected = result.selected ?: return@let null
+            if (!selected.contentUri.isNullOrBlank()) selected else {
+                val code = normalizeIsrc(isrc) ?: normalizeIsrc(selected.isrc)
+                code?.let { preferredLocalByIsrc[it]?.takeIf { row -> !row.contentUri.isNullOrBlank() } } ?: selected
+            }
+        }
+
+    fun resolveLocalMatch(trackId: String?, title: String?, artistName: String?, albumTitle: String?, isrc: String? = null): MusicalResolution<TrackListRow> {
+        fun result(rows: List<TrackListRow>, sameReference: Boolean, legacy: Boolean) = resolveBucket(
+            rows, isrc, sameReference, legacy, { it.isrc },
+            { matches -> matches.firstOrNull { !it.contentUri.isNullOrBlank() } ?: matches.firstOrNull() })
         if (!trackId.isNullOrBlank()) {
-            localByExactId[trackId]?.let { list ->
-                val preferred = list.firstOrNull { !it.contentUri.isNullOrBlank() } ?: list.firstOrNull()
-                if (preferred != null) return preferred
-            }
-            val deezerId = DeezerIdMemoizer.extractDeezerId(trackId)
-            if (deezerId != null) {
-                localByDeezerId[deezerId]?.let { list ->
-                    val preferred = list.firstOrNull { !it.contentUri.isNullOrBlank() } ?: list.firstOrNull()
-                    if (preferred != null) return preferred
-                }
+            localByExactId[trackId]?.let { return result(it, true, false) }
+            DeezerIdMemoizer.extractDeezerId(trackId)?.let { ref ->
+                localByDeezerId[ref]?.let { return result(it, true, false) }
             }
         }
-
-        val normTitle = NormalizedTrackKey.normalizeText(title)
-        if (normTitle.isEmpty()) return null
-
-        val normArtist = NormalizedTrackKey.normalizeText(artistName)
-        val normAlbum = NormalizedTrackKey.normalizeText(albumTitle)
-
-        if (normAlbum.isNotEmpty() && normArtist.isNotEmpty()) {
-            val tripletKey = NormalizedTrackKey(normTitle, normArtist, normAlbum)
-            localByTriplet[tripletKey]?.let { list ->
-                val preferred = list.firstOrNull { !it.contentUri.isNullOrBlank() } ?: list.firstOrNull()
-                if (preferred != null) return preferred
-            }
+        normalizeIsrc(isrc)?.let { code -> localByIsrc[code]?.let { rows ->
+            return MusicalResolution(MusicalComparison.STRONG, rows,
+                preferredLocalByIsrc[code] ?: rows.firstOrNull())
+        } }
+        val key = NormalizedTrackKey.from(title, artistName, albumTitle)
+        if (key.titleNorm.isEmpty() || key.artistNorm.isEmpty()) return MusicalResolution(MusicalComparison.UNKNOWN)
+        if (key.albumNorm.isNotEmpty()) localByTriplet[key]?.let { rows ->
+            val match = result(rows, false, true)
+            if (match.comparison != MusicalComparison.UNKNOWN) return match
         }
-
-        if (normArtist.isNotEmpty()) {
-            val doubletKey = NormalizedDoubletKey(normTitle, normArtist)
-            localByDoublet[doubletKey]?.let { list ->
-                val matching = list.filter { row ->
-                    val rowAlbumNorm = NormalizedTrackKey.normalizeText(row.albumTitle)
-                    normAlbum.isEmpty() || rowAlbumNorm.isEmpty() || normAlbum == rowAlbumNorm
-                }
-                val preferred = matching.firstOrNull { !it.contentUri.isNullOrBlank() } ?: matching.firstOrNull()
-                if (preferred != null) return preferred
-            }
+        val rows = localByDoublet[NormalizedDoubletKey(key.titleNorm, key.artistNorm)].orEmpty().filter {
+            val album = NormalizedTrackKey.normalizeText(it.albumTitle)
+            key.albumNorm.isEmpty() || album.isEmpty() || key.albumNorm == album
         }
-
-        return null
+        return result(rows, false, true)
     }
 
-    /**
-     * Vérifie si un morceau est synchronisé / présent sur le Cloud en O(1).
-     */
-    fun isCloudSynced(
-        trackId: String?,
-        title: String?,
-        artistName: String?,
-        albumTitle: String?
-    ): Boolean {
+    /** Exact registered local resource, never an equivalent ISRC or title. */
+    fun findLocalReferenceTrack(trackId: String?): TrackListRow? {
+        if (trackId.isNullOrBlank()) return null
+        return (localByExactId[trackId] ?: DeezerIdMemoizer.extractDeezerId(trackId)?.let { localByDeezerId[it] })?.firstOrNull()
+    }
+
+    fun findLocalResourceMatch(trackId: String?): TrackListRow? {
+        if (trackId.isNullOrBlank()) return null
+        val rows = localByExactId[trackId] ?: DeezerIdMemoizer.extractDeezerId(trackId)?.let { localByDeezerId[it] }
+        return rows?.firstOrNull { !it.contentUri.isNullOrBlank() }
+    }
+
+    fun findCloudResourceMatch(trackId: String): SyncedFileResponseData? =
+        (cloudFilesByExactId[trackId] ?: DeezerIdMemoizer.extractDeezerId(trackId)?.let { cloudFilesByDeezerId[it] })?.firstOrNull()
+
+    fun findCloudMatch(trackId: String?, title: String?, artistName: String?, albumTitle: String?, isrc: String? = null): SyncedFileResponseData? =
+        resolveCloudMatch(trackId, title, artistName, albumTitle, isrc).selected
+
+    fun resolveCloudMatch(trackId: String?, title: String?, artistName: String?, albumTitle: String?, isrc: String? = null): MusicalResolution<SyncedFileResponseData> {
+        fun result(rows: List<SyncedFileResponseData>, sameReference: Boolean, legacy: Boolean) =
+            resolveBucket(rows, isrc, sameReference, legacy, { it.targetIsrc() }, { it.firstOrNull() })
         if (!trackId.isNullOrBlank()) {
-            if (syncedCloudExactIds.contains(trackId)) return true
-            val deezerId = DeezerIdMemoizer.extractDeezerId(trackId)
-            if (deezerId != null) {
-                if (syncedCloudDeezerIds.contains(deezerId)) return true
-                if (cloudFilesByDeezerId.containsKey(deezerId)) return true
+            cloudFilesByExactId[trackId]?.let { return result(it, true, false) }
+            DeezerIdMemoizer.extractDeezerId(trackId)?.let { ref ->
+                cloudFilesByDeezerId[ref]?.let { return result(it, true, false) }
             }
         }
-
-        val normTitle = NormalizedTrackKey.normalizeText(title)
-        if (normTitle.isEmpty()) return false
-
-        val normArtist = NormalizedTrackKey.normalizeText(artistName)
-        val normAlbum = NormalizedTrackKey.normalizeText(albumTitle)
-
-        if (normAlbum.isNotEmpty() && normArtist.isNotEmpty()) {
-            val tripletKey = NormalizedTrackKey(normTitle, normArtist, normAlbum)
-            if (cloudFilesByTriplet.containsKey(tripletKey)) return true
+        normalizeIsrc(isrc)?.let { code -> cloudFilesByIsrc[code]?.let { rows ->
+            return MusicalResolution(MusicalComparison.STRONG, rows, rows.firstOrNull())
+        } }
+        val key = NormalizedTrackKey.from(title, artistName, albumTitle)
+        if (key.titleNorm.isEmpty() || key.artistNorm.isEmpty()) return MusicalResolution(MusicalComparison.UNKNOWN)
+        if (key.albumNorm.isNotEmpty()) cloudFilesByTriplet[key]?.let { rows ->
+            val match = result(rows, false, true)
+            if (match.comparison != MusicalComparison.UNKNOWN) return match
         }
-
-        if (normArtist.isNotEmpty()) {
-            val doubletKey = NormalizedDoubletKey(normTitle, normArtist)
-            val candidates = cloudFilesByDoublet[doubletKey]
-            if (candidates != null) {
-                val match = candidates.any { cloud ->
-                    val cloudAlbumNorm = NormalizedTrackKey.normalizeText(cloud.albumTitle)
-                    normAlbum.isEmpty() || cloudAlbumNorm.isEmpty() || normAlbum == cloudAlbumNorm
-                }
-                if (match) return true
-            }
+        val rows = cloudFilesByDoublet[NormalizedDoubletKey(key.titleNorm, key.artistNorm)].orEmpty().filter {
+            val album = NormalizedTrackKey.normalizeText(it.albumTitle)
+            key.albumNorm.isEmpty() || album.isEmpty() || key.albumNorm == album
         }
+        return result(rows, false, true)
+    }
 
-        return false
+    /** Exact cloud reference only. Musical equivalence is not a saved-file proof. */
+    @Suppress("UNUSED_PARAMETER")
+    fun isCloudSynced(trackId: String?, title: String?, artistName: String?, albumTitle: String?): Boolean {
+        if (trackId.isNullOrBlank()) return false
+        if (trackId in syncedCloudExactIds || trackId in cloudFilesByExactId) return true
+        val ref = DeezerIdMemoizer.extractDeezerId(trackId) ?: return false
+        return ref in syncedCloudDeezerIds || ref in cloudFilesByDeezerId
+    }
+
+    private fun <T> resolveBucket(
+        rows: List<T>, isrc: String?, sameReference: Boolean, legacy: Boolean,
+        codeOf: (T) -> String?, choose: (List<T>) -> T?,
+    ): MusicalResolution<T> {
+        if (rows.isEmpty()) return MusicalResolution(MusicalComparison.UNKNOWN)
+        if (sameReference && rows.mapNotNull { normalizeIsrc(codeOf(it)) }.distinct().size > 1)
+            return MusicalResolution(MusicalComparison.CONFLICT, rows)
+        val strong = mutableListOf<T>()
+        val approximate = mutableListOf<T>()
+        val conflicts = mutableListOf<T>()
+        var distinct = false
+        for (row in rows) when (compareMusicalIdentity(isrc, codeOf(row), sameReference, legacy)) {
+            MusicalComparison.STRONG -> strong.add(row)
+            MusicalComparison.APPROXIMATE -> approximate.add(row)
+            MusicalComparison.CONFLICT -> conflicts.add(row)
+            MusicalComparison.DISTINCT -> distinct = true
+            MusicalComparison.UNKNOWN -> Unit
+        }
+        if (conflicts.isNotEmpty()) return MusicalResolution(MusicalComparison.CONFLICT, conflicts)
+        if (strong.isNotEmpty()) return MusicalResolution(MusicalComparison.STRONG, strong, choose(strong))
+        if (approximate.isNotEmpty()) {
+            val ambiguous = approximate.mapNotNull { normalizeIsrc(codeOf(it)) }.distinct().size > 1
+            return MusicalResolution(MusicalComparison.APPROXIMATE, approximate, if (ambiguous) null else choose(approximate))
+        }
+        return MusicalResolution(if (distinct) MusicalComparison.DISTINCT else MusicalComparison.UNKNOWN)
     }
 
     /**
@@ -288,6 +313,8 @@ class TrackLookupIndex(
             syncedCloudTrackIds: Set<String>,
             checkActive: () -> Unit
         ): TrackLookupIndex {
+            val localByIsrc = mutableMapOf<String, MutableList<TrackListRow>>()
+            val preferredLocalByIsrc = mutableMapOf<String, TrackListRow>()
             val localByExactId = mutableMapOf<String, MutableList<TrackListRow>>()
             val localByDeezerId = mutableMapOf<String, MutableList<TrackListRow>>()
             val localByTriplet = mutableMapOf<NormalizedTrackKey, MutableList<TrackListRow>>()
@@ -295,6 +322,12 @@ class TrackLookupIndex(
 
             for (track in allLibraryTracks) {
                 checkActive()
+                normalizeIsrc(track.isrc)?.let { code ->
+                    localByIsrc.getOrPut(code) { mutableListOf() }.add(track)
+                    val previous = preferredLocalByIsrc[code]
+                    if (previous == null || previous.contentUri.isNullOrBlank() && !track.contentUri.isNullOrBlank())
+                        preferredLocalByIsrc[code] = track
+                }
                 localByExactId.getOrPut(track.id) { mutableListOf() }.add(track)
                 val deezerId = DeezerIdMemoizer.extractDeezerId(track.id)
                 if (deezerId != null) {
@@ -323,12 +356,16 @@ class TrackLookupIndex(
                 }
             }
 
+            val cloudFilesByExactId = mutableMapOf<String, MutableList<SyncedFileResponseData>>()
+            val cloudFilesByIsrc = mutableMapOf<String, MutableList<SyncedFileResponseData>>()
             val cloudFilesByDeezerId = mutableMapOf<String, MutableList<SyncedFileResponseData>>()
             val cloudFilesByTriplet = mutableMapOf<NormalizedTrackKey, MutableList<SyncedFileResponseData>>()
             val cloudFilesByDoublet = mutableMapOf<NormalizedDoubletKey, MutableList<SyncedFileResponseData>>()
 
             for (cloud in cloudFiles) {
                 checkActive()
+                cloudFilesByExactId.getOrPut(cloud.trackId) { mutableListOf() }.add(cloud)
+                cloud.targetIsrc()?.let { cloudFilesByIsrc.getOrPut(it) { mutableListOf() }.add(cloud) }
                 val deezerId = DeezerIdMemoizer.extractDeezerId(cloud.trackId)
                 if (deezerId != null) {
                     cloudFilesByDeezerId.getOrPut(deezerId) { mutableListOf() }.add(cloud)
@@ -355,7 +392,11 @@ class TrackLookupIndex(
                 syncedCloudDeezerIds = syncedCloudDeezerIds,
                 cloudFilesByDeezerId = cloudFilesByDeezerId,
                 cloudFilesByTriplet = cloudFilesByTriplet,
-                cloudFilesByDoublet = cloudFilesByDoublet
+                cloudFilesByDoublet = cloudFilesByDoublet,
+                localByIsrc = localByIsrc,
+                preferredLocalByIsrc = preferredLocalByIsrc,
+                cloudFilesByExactId = cloudFilesByExactId,
+                cloudFilesByIsrc = cloudFilesByIsrc,
             )
         }
     }
@@ -388,4 +429,22 @@ object FastTimeFormatter {
         val decPart = (roundedTenths % 10).coerceIn(0, 9)
         return "$intPart.$decPart MB"
     }
+}
+
+/** Prepared only from an owned inventory. Target fields and occurrence ID never come from the audio row. */
+fun com.aura.music.domain.player.QueuedTrack.withMusicalCloudResource(
+    index: TrackLookupIndex, allowEquivalence: Boolean = true,
+): com.aura.music.domain.player.QueuedTrack {
+    if (!isAutomaticAudioSource && (playlistCloudTrackId != null || playlistCloudAvailable == false)) return this
+    val local = if (allowEquivalence) index.findLocalMatch(trackId, title, artistName, albumTitle, isrc)
+        else index.findLocalResourceMatch(trackId)
+    if (!local?.contentUri.isNullOrBlank()) return copy(contentUri = local!!.contentUri,
+        playlistCloudTrackId = local.id, playlistCloudAvailable = true,
+        automaticAudioSourceRevision = "local:${local.contentUri}:${local.updatedAt}")
+    val cloud = if (allowEquivalence) index.findCloudMatch(trackId, title, artistName, albumTitle, isrc)
+        else index.findCloudResourceMatch(trackId)
+    return if (cloud != null) copy(contentUri = null, playlistCloudTrackId = cloud.trackId,
+        playlistCloudAvailable = true, automaticAudioSourceRevision = "cloud:${cloud.updatedAt}:${cloud.sizeBytes}")
+    else copy(contentUri = null, playlistCloudTrackId = playlistCloudTrackId, playlistCloudAvailable = false,
+        automaticAudioSourceRevision = "unavailable")
 }

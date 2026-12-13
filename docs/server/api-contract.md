@@ -1,5 +1,118 @@
 # API Contract
 
+## Catalogue des imports cloud identifiés
+
+`GET /me/catalogue/audio/imports` exige le JWT vérifié. Lecture SQL par client
+Supabase lié à ce JWT, RLS propriétaire et filtre `user_id` explicite. Paramètres
+`cursor` facultatif (identifiant personnel,1000 caractères maximum) et `limit`
+(1..100,50 par défaut). Enveloppe `{data:{items,next_cursor}}`.
+Chaque item expose `id`, `isrc`, `source=personal_cloud`, `title`, `artist_name`,
+`album_title`, `artist_id`, `album_id`, `duration_ms`, `library_visible`.
+Un résultat exige un ISRC stocké valide, un asset SQL disponible et le fichier
+privé actuel non vide dont l'empreinte/ISRC correspondent encore à l'index.
+Un fichier modifié ou absent est exclu immédiatement, avant la réconciliation.
+Les chemins, empreintes et données d'autres propriétaires ne sont jamais projetés.
+401 sans session,503 si le catalogue n'est pas accessible ; aucune acquisition
+ni modification de bibliothèque déclenchée par la lecture. Le GET commun
+`/me/catalogue/audio` conserve son contrat et son réservoir audio natif.
+
+## Recherche de contrôle par ISRC — publiée en 0.12.0
+
+`POST /me/metadata/resolve` accepte `lookup_isrc: false` par défaut. À `true`,
+le code cible connu (stockage privé prioritaire, contradiction refusée) est
+résolu par un unique GET catalogue `track/isrc:<code>`, sans recherche textuelle.
+Le résultat ajoute `catalogue_track_id` nullable. Un code retourné différent
+donne `needs_review/isrc_conflict`, une absence `unidentified`. Cette lecture
+authentifiée n'écrit aucune métadonnée. Les anciens clients restent compatibles ;
+un ancien serveur sans titre/référence retournés ne constitue pas un contrôle
+réussi. Le mode historique `isrc_only` avec code connu reste sans appel catalogue.
+
+## ISRC facultatif sur Track
+
+Le [contrat ISRC](../architecture/isrc-track-contract.md) définit le champ cible
+nullable et normalisé. Recherche et détails artistes/albums exposent `isrc` depuis
+les réponses catalogue déjà reçues. Les fichiers synchronisés, les métadonnées de
+jobs et les pistes du mix exposent la valeur disponible ; aucune requête catalogue
+supplémentaire systématique n'est déclenchée et la sélection du mix reste inchangée.
+
+Le JSON des fichiers/cache garde `recording_metadata.isrc`. Le champ racine `isrc` est une
+projection ; une ancienne valeur racine est relue puis normalisée lors d'une
+écriture existante. Les GET ne réécrivent pas les fichiers. Les imports/indications
+et intentions d'acquisition conservent leur ISRC cible via les flux existants.
+
+Omission, null ou valeur invalide ne suppriment pas un code valide connu. Un code
+valide différent conserve l'existant : log de conflit, `isrc_conflict=true` dans la
+réponse PUT de métadonnées, ou `needs_review` / `reason=isrc_conflict` dans une
+transition contradictoire. Une demande de transition héritée reprend le code
+déjà stocké pour ce Track et ce compte par lecture locale. Le code cible, y compris inconnu, reste stable lors du
+remplacement audio dans le cache et les copies personnelles. Une valeur personnelle
+n'est pas promue dans le cache global pour ce remplacement.
+
+`PlaylistRefreshResult.isrc_conflicts` est une liste facultative (défaut vide) des
+trackId cibles contradictoires. `source_metadata.isrc` reste propre à l'occurrence,
+indépendamment du Track lié pour l'audio. Les clients ignorant ces champs restent
+compatibles ; une requête qui les omet conserve le fonctionnement historique.
+
+Les DTO Android/shared acceptent `isrc_conflict: boolean | null` (facultatif,
+défaut null) sur les fichiers synchronisés et `reason: string | null` sur les
+résultats de résolution. Une transition contradictoire reste `needs_review` ;
+les anciens serveurs qui omettent ces champs restent lisibles. Un résultat
+hérité sans ISRC conserve la cible locale, aussi dans le PUT existant.
+
+## Dates d'ajout des playlists importées
+Les titres de l'inventaire d'actualisation acceptent `source_added_at`, date ISO 8601
+avec fuseau, optionnelle. Spotify fournit `added_at` par occurrence ; l'importeur
+la conserve quand elle est valide. Une date manquante ou ambiguë reste inconnue.
+Le bilan `PlaylistRefreshResult` expose `source_added_at_by_item` (ID d'occurrence
+Aura → date source). Cette carte est conservée dans le résultat transactionnel et
+le snapshot existants, sans nouvelle table ni migration Room. Le client peut trier
+avec cette date, puis `playlist_items.added_at` en repli.
+La migration `20261201141129_playlist_source_added_dates.sql` complète aussi les
+occurrences existantes portant une référence fournisseur exacte lors du prochain
+rafraîchissement. Elle conserve ID, positions, favoris, fichiers et date d'ajout à
+Aura ; elle n'ajoute pas de demande audio pour ce complément de date.
+
+## Métadonnées des jobs et relance des fichiers de playlist
+
+`GET /downloads` fournit deux champs facultatifs : `metadata` (titre, artiste,
+album, durée et pochette issus de l'intention privée de même identifiant) et
+`audio_available` (présence actuelle du fichier pour un job de playlist terminé).
+Un succès historique sans fichier ne prouve pas une disponibilité cloud.
+Android répare uniquement ses libellés provisoires, sans toucher aux éditions
+manuelles, favoris, identifiants ou liens audio locaux. Une réponse identique
+ne déclenche pas de nouvelle écriture Room.
+
+`POST /me/playlists/{id}/acquisitions?retry_failed=true` demande les fichiers
+manquants et relance aussi les anciennes demandes terminales de cette playlist.
+Les fichiers confirmés, jobs actifs et correspondances d'identité ambiguës
+restent protégés. Chaque relance utilise la RPC existante et ses gardes de bail ;
+une interruption peut laisser une partie des relances enregistrée, sans doublon
+au rejeu. Le paramètre absent conserve le comportement antérieur.
+Un résultat audio ambigu ne crée pas de job avant sélection explicite : le
+bilan propose le sélecteur de version existant, qui crée ensuite un job manuel.
+
+## Correction explicite d'un artiste cloud
+
+Une entrée de `/me/sync/files` peut porter `artist_correction` avec
+`previous_name` et `previous_id`. Ces valeurs décrivent exactement la valeur
+antérieure d'une correction utilisateur autorisée ; `artist_name`/`artist_id`
+portent sa destination. Un client applique cette correction uniquement si ses
+deux anciennes valeurs correspondent encore, puis le rejeu est sans effet.
+Un nom ou lien modifié depuis est conservé. Le champ est optionnel et les
+anciens clients continuent de lire le reste des métadonnées. Aucun identifiant
+de piste ni fichier audio n'est remplacé par cette correction.
+
+## Confirmation de copies provenant de plusieurs éditions
+
+`confirmed_links` reste une confirmation explicite par identifiants d'occurrence.
+Si la copie visée est déjà liée à une autre référence catalogue, le commit crée
+une nouvelle occurrence du même titre local avec la nouvelle référence, sans
+modifier la première. Le rejeu et une autre demande pour cette même référence
+n'ajoutent rien. Une copie supprimée ou appartenant à une autre playlist donne
+409 avec `X-Aura-Conflict: playlist_link_changed` ; un conflit de révision source
+conserve le 409 habituel. Les clients antérieurs restent compatibles.
+
+
 ## Objectif
 Definir le contrat HTTP de reference du backend AURA pour les capacites online, la sync cloud optionnelle et les jobs asynchrones.
 
@@ -306,6 +419,7 @@ Les routes historiques `/test` ne font pas partie de l'application principale (H
   - cette route n'accepte pas un identifiant `artist:{slug}` local Android comme preuve d'identite online sans mapping backend prealable
 
 ### `GET /albums/{id}`
+- La tracklist est complète et ordonnée, y compris au-delà de 100 titres : pagination interne sur le fournisseur configuré, sans suivre ses URL `next`. Une page manquante ou répétée renvoie une indisponibilité, jamais un succès tronqué.
 - Usage : recuperer la vue detail online d'un album deja resolu dans le modele AURA.
 - Auth : non requise.
 - Path params :
@@ -476,6 +590,22 @@ activés ensemble après les validations du runbook SEC-002.1/SEC-002.2, sans ch
 - Erreurs attendues :
   - `unauthorized`
 
+### `GET /me/playlists/{id}/acquisitions`
+
+Renvoie la disponibilité vérifiée des pistes et l’état des intentions du
+compte. `POST` sur la même route inscrit les intentions manquantes.
+`POST ?retry_track_id=…` demande une reprise pour une piste de la playlist.
+La présence du fichier est vérifiée par le même résolveur que le streaming.
+`track_id` reste l’identifiant de la piste dans Aura. Quand l’audio
+disponible provient d’un rattachement fournisseur confirmé, le champ
+facultatif `audio_track_id` donne l’identifiant à utiliser pour le flux.
+Le client utilise cet identifiant seulement avec `availability=available`.
+Avec une copie cloud déjà présente sous `track_id`, la réponse privilégie
+cette copie. `source_identity_ambiguous` signale des rattachements
+contradictoires qui empêchent l’acquisition automatique.
+Une erreur de vérification rend l’appel indisponible et n’établit pas
+l’absence d’un fichier.
+
 ### `PUT /me/playback-snapshot`
 - Usage : enregistrer l'etat de reprise cloud du player.
 - Auth : requise.
@@ -506,6 +636,10 @@ activés ensemble après les validations du runbook SEC-002.1/SEC-002.2, sans ch
   - `unauthorized`
 
 ### `POST /me/stats/batch`
+Ce contrat historique reste une trajectoire ; la collecte Android v1 utilise les
+entités existantes de `/me/sync/push-batch`. Voir les
+[statistiques d'écoute](../architecture/listening-statistics.md) pour les types
+`listen_v1_*`, les pourcentages 0–100 et l'identification des données fiables.
 - Usage : envoyer un lot de sessions, d'evenements et d'agregats d'ecoute.
 - Auth : requise.
 - Regle :
@@ -790,7 +924,15 @@ peut se terminer. Une réponse 204 ne révoque pas les fichiers déjà synchroni
 
 `POST /downloads/reassign` conserve son contrat201/job existant et accepte en
 plus `reason` optionnel : `incorrect_audio`, `quality`, `wrong_version`, `other`.
-Le champ n'est pas du texte libre ; source_hint, tokens, URL source et email ne
+Le `track_id` conserve exactement l'identité audio persistée, y compris les
+formats historiques `track_…` et `track:…`, en plus de `trk_…`. Il est borné à
+250 caractères ASCII alphanumériques, `_`, `-` et `:` après le préfixe ; aucun
+décodage, renommage ou rapprochement par métadonnées n'est effectué. Une identité
+invalide donne HTTP400 avant mutation. Le choix reste explicite, global et audité ;
+la propagation ne remplace que les copies natives prouvées, jamais les uploads
+privés d'autres membres. Les gardes JWT, propriétaire du job et tentative restent
+obligatoires.
+Le motif `reason` n'est pas du texte libre ; source_hint, tokens, URL source et email ne
 sont pas recopiés dans l'historique. L'acteur vient du JWT vérifié, jamais du payload.
 
 `GET /me/audio-replacements` exige un JWT valide. Cet historique des actions
@@ -821,3 +963,152 @@ future peut lire cette API et afficher les en-têtes ; aucun client n'est modifi
 - la `priority queue`
 - la pile de navigation
 - le niveau de scroll
+
+## Extension additive multi-artistes et rattrapage version 1
+
+Les résumés catalogue, métadonnées source de playlist et fichiers cloud acceptent `artists[]` ordonné ; les champs singuliers sont conservés. Une absence de tableau dans un ancien client ne doit pas effacer les crédits connus. `POST /me/metadata/resolve`, authentifié, complète des métadonnées publiques à partir d'une référence exacte ou d'une correspondance unique (titre/version, principal, durée et album connu). `resolved`, `needs_review` et `unidentified` sont distincts d'une erreur temporaire HTTP 503. Aucun lien audio n'est créé.
+
+Le PUT de métadonnées existant accepte `fill_missing_only`, `expected_updated_at` et `metadata_transition_version`. Il exige un vrai fichier cloud personnel et compare la révision sous le verrou existant (409 si édition concurrente). Les champs déjà renseignés et les crédits manuels sont conservés. Une transition non résolue peut être complétée ensuite depuis une référence fournisseur exacte. Les résultats contiennent `metadata_transition_version` et `metadata_transition_status`.
+
+Dans la RPC d'actualisation existante, une confirmation de bibliothèque `confirmed_links[source] = "aura-track-link:" + targetTrackId` réutilise directement le pointeur audio sans occurrence intermédiaire. Pour un titre déjà importé, seules ses occurrences source changent de pointeur ; IDs, ordre et éditions sont conservés. Les exclusions manuelles priment, les baux actifs ne sont pas écrasés.
+
+## Mix découverte hebdomadaire
+
+JWT vérifié obligatoire pour `GET /me/weekly-mix`, `POST /me/weekly-mix` et
+`POST /me/weekly-mix/refresh`. Le propriétaire est exclusivement le sujet authentifié.
+GET ne crée aucune inscription ni acquisition. POST inscrit/actualise le profil ;
+refresh demande explicitement une nouvelle génération. Corps :
+`{"artists":[{"name":"Artiste","deezer_id":"123"}],"known_ids":["trk_..."],"known_titles":["Titre"],"known_tracks":[{"id":"trk_...","title":"Titre","isrc":"GBDUW0000059"}]}`.
+`known_tracks` est facultatif (défaut liste vide, 50 000 entrées maximum) : ID requis
+non vide de 250 caractères maximum, titre facultatif/null de 250 caractères maximum,
+ISRC facultatif/null normalisé. Il associe les codes aux libellés sans lecture
+fournisseur supplémentaire ; les profils hérités restent acceptés et un serveur
+hérité ignore ce champ. Les codes égaux excluent une nouveauté ; des codes différents
+peuvent passer malgré les mêmes libellés. Un code absent conserve le repli historique.
+Le champ n'est pas une nouvelle clé de ressource et ne crée aucun favori.
+Limites : vingt graines, cinquante mille références/titres, libellés de 250 caractères,
+ID artiste Deezer numérique optionnel. Un profil de préparation est figé ; le suivant
+est conservé séparément. Doublons de commande en cours coalescés ; 429 si renouvellement
+rapproché dans les soixante secondes.
+
+Enveloppe habituelle, data contient `status` (`uninitialized`, `pending`, `preparing`,
+`ready`, `failed`), `ready_count`, `total=30`, `week` (date du lundi Europe/Paris),
+`message` optionnel et `tracks`. Le tableau reste vide avant trente paires audio/JSON
+personnelles valides et distinctes ; le statut des jobs ou le cache global seul ne
+suffisent pas. Une piste prête expose seulement `id`, `title`, `artist_name`,
+`album_title`, `duration_ms`, `cover_uri`, `isrc` facultatif/null. Aucun chemin local, source audio ou job
+interne n'est exposé. L'accès audio garde les endpoints authentifiés existants.
+Contrat complet : `docs/architecture/weekly-discovery.md`.
+
+Les métadonnées cloud/cache conservent de façon additive `metadata_provenance` et
+`recording_metadata` ; voir `docs/architecture/metadata-conservation.md`. Ces objets
+ne modifient pas les tags physiques et sont ignorables par les anciens clients.
+
+## Résolution ISRC ciblée — L5
+
+Les durées de `TrackSummary` sont facultatives : les clients acceptent omission
+et null comme inconnus. La projection `/search` renvoie 0 si le fournisseur n'a
+pas de durée, pour les clients hérités qui exigeaient un entier. Les données
+catalogue ne sont pas modifiées et 0 n'autorise aucun rapprochement strict.
+
+Pour une correction explicite d'un choix utilisateur, l'endpoint de métadonnées
+personnelles existant accepte `replace_isrc=true`, `expected_isrc` et
+`expected_updated_at`, avec un nouvel `isrc` valide. Ce mode écrit seulement le
+code personnel sous verrou, vérifie le code/révision attendus (409 en cas de
+concurrence), et accepte une répétition déjà appliquée sans nouvelle écriture.
+Sans ce mode, valeur connue/null/conflit gardent leur conservation antérieure.
+Aucun SQL, privilège ou endpoint supplémentaire.
+Le client encode ce mode sans champs de métadonnées null par défaut : un serveur
+ancien ignorant le nouveau drapeau conserve ainsi aussi le titre, l'album et la
+pochette. Les demandes ordinaires de métadonnées gardent leur contrat explicite-null.
+
+POST /me/metadata/resolve accepte isrc_only: boolean facultatif, false par défaut.
+L’authentification existante reste requise. Avec true : code cible déjà connu
+renvoyé sans appel catalogue ; sinon référence Deezer exacte, détail via le
+client/cache existant et vérification de l’ID retourné. Une référence inconnue
+ou Spotify côté serveur ne déclenche pas de recherche par titre ; le client
+Spotify peut lire sa référence exacte via sa session fournisseur existante.
+Un code absent/invalide donne unidentified, une référence contradictoire
+needs_review. La version serveur reste 1. Le détail déjà obtenu peut retourner
+les champs facultatifs title/artists/album_title/duration_ms/cover_uri pour
+contrôler un rapprochement local ; ce mode ne les écrit pas sur la cible.
+Un code déjà connu reste renvoyé sans requête ni garantie de détail complet.
+Les requêtes et clients hérités gardent leur fonctionnement.
+Aucun endpoint, table ou privilège supplémentaire ; migration ISRC L2 seule.
+
+## Catalogue SQL des audios disponibles
+
+`GET /me/catalogue/audio` exige une session. Paramètres : `limit`1..100 (défaut50),
+`cursor` facultatif, opaque,512 caractères au plus. Réponse enveloppée :
+`items` et `next_cursor`. Chaque titre expose `id`, `title`, `artist_name`,
+`album_title`, `artist_id`, `album_id`, `duration_ms`, `artists`, `isrc`, `cover_uri`.
+Un champ inconnu reste nul. Seuls les Tracks reliés à un asset SQL disponible
+et encore vérifiable dans le cache audio natif sont retournés. Une ligne SQL
+stale ou une fiche Deezer sans audio ne constitue pas un candidat.
+
+Catalogue commun uniquement ; les fichiers privés restent dans `/me/sync/files`
+du compte. Le GET ne crée ni fichier ni acquisition ni appartenance à la bibliothèque.
+Pas de chemin, empreinte, reçu ou source audio dans la réponse.401 sans session,
+422 pour paramètres invalides,503 si le catalogue SQL est indisponible.
+Les anciens audios à identifiant local sont recensés dans le registre serveur
+avec `track_id=NULL` et ne sont pas exposés globalement sans rattachement fiable.
+Contrat : `docs/architecture/audio-backed-catalogue.md`.
+
+## Second mix : Exploration artistes — routes et réponses
+
+Contrat : `docs/architecture/artist-exploration.md`. Les routes authentifiées
+`GET/POST /me/artist-exploration`, `POST /me/artist-exploration/refresh`,
+`GET /me/artist-exploration/procedure`, `GET/POST /me/artist-exploration/feedback`
+et `POST /me/artist-exploration/library` ont leurs propres états et avis.
+Le propriétaire vient uniquement du JWT vérifié ; les champs owner/user_id
+du corps ne constituent jamais une autorité. Les routes weekly-mix sont conservées.
+
+Le profil reprend artists/known_ids/known_titles/known_tracks. Chaque graine accepte
+`weight` facultatif, fini, entre 0 et 1000000. Les réponses de mix ajoutent
+`kind=artist_exploration`, `coverage` (id AURA artiste, name, known, total,
+complete, fresh, updated_at epoch secondes), `quotas` et `target_quotas` (A/B/C).
+Les trente pistes prêtes ajoutent `layer` et `reason` facultatifs. Avant disponibilité,
+tracks reste vide ; couverture et progression peuvent être consultées.
+La procédure reprend l'enveloppe existante avec événements de couverture/couches
+et répartition réelle. Les GET ne déclenchent ni collecte ni acquisition.
+Les avis -1/0/1 suivent la bibliothèque explicite et leur effet contextuel est
+recalculé depuis les avis courants ; annuler +1 ne retire pas la bibliothèque.
+Tout ancien client accepte les champs facultatifs ; aucun changement SQL/Room.
+
+## Bibliothèque et avis du mix hebdomadaire existant
+
+Les fichiers cloud peuvent exposer `library_visible=false` : ressources lisibles,
+à exclure des vues de bibliothèque. Champ additif, true par défaut pour les anciens
+fichiers/contrats. POST `/me/weekly-mix/library` reçoit `track_id`, exige une référence
+proposée au compte authentifié et confirme son ajout sans job ni copie audio.
+GET `/me/weekly-mix/feedback?track_id=...` et POST avec `track_id`, `value` (-1/0/1)
+gèrent les pouces : haut ajoute à la bibliothèque, bas exclut des recommandations,
+0 annule le vote. Le refus n’interdit pas une acquisition manuelle ultérieure.
+Voir `docs/architecture/weekly-discovery.md` ; provenance, crédits et ISRC préservés.
+
+GET `/me/weekly-mix/procedure` (JWT obligatoire) renvoie `available`, `week`,
+`status`, `events` et `selected` du compte courant. Chaque événement comporte
+`phase`, `title`, `items` ; une référence expose seulement `id`, `title`, `artist`,
+`reason`, et la sélection finale expose `available`. Aucun appel fournisseur ou
+téléchargement n'est déclenché. Les traces anciennes absentes sont signalées ;
+aucune reconstitution. Budgets : 160 événements, 250 références par événement,
+chaînes de trace limitées à 250 caractères. Pas de secrets, URL audio ou source_hint.
+
+## Accueil : disponibilité des mix et acquisitions cloud
+
+Les GET des deux mix ajoutent `generation_id`, `verified_at` et `valid_until`
+(lundi06:00 Europe/Paris, décalage été/hiver compris). Le compteur contrôle les
+fichiers personnels réels, une seule fois par identifiant. Un ancien mix passe
+à `pending`, compteur0, sans titres ; un état enregistré prêt avec fichier absent
+expose `incomplete`, son compteur réel et aucun titre. Le worker conserve sa
+réparation/gestion d’échec. Ces ajouts sont tolérés par les clients précédents.
+
+`GET /me/catalogue/audio/recent?limit=4` (1..20, JWT obligatoire) lit l’index privé
+avec le client utilisateur, filtre la bibliothèque visible et une acquisition
+datée. Réponse `data.items` : `id`, `title`, `artist_name`, `album_title`,
+`artist_id`, `album_id`, `duration_ms`, `cover_uri`, `isrc` nullable et
+`cloud_acquired_at` ISO8601. Ordre décroissant par acquisition puis ID stable.
+Les fichiers manquants/modifiés, dates non prouvées et découvertes masquées sont
+exclus. Lecture bornée à100 candidats SQL, aucune acquisition/synchronisation
+complète. Échec503 local à la section ; aucun repli sur `tracks.updated_at`.
+Contrat détaillé : `docs/architecture/home-state-and-cloud-recency.md`.

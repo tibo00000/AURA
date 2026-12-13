@@ -17,6 +17,9 @@ import android.net.NetworkCapabilities
  */
 object NetworkPolicyChecker {
 
+    internal fun isSyncAllowed(settings: com.aura.music.data.local.UserSettingsEntity?, context: Context): Boolean =
+        settings != null && isAllowed(settings.syncEnabled, AndroidServiceSettings.policy(settings), context)
+
     /**
      * Returns true if a backend call is allowed given the provided settings and live network.
      *
@@ -52,6 +55,7 @@ object NetworkPolicyChecker {
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
     }
 }

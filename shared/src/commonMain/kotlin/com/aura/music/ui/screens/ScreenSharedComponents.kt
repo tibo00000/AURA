@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -26,9 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -51,6 +49,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -125,6 +125,7 @@ sealed interface TrackDownloadStatus {
     data object Idle : TrackDownloadStatus
     data object NotDownloaded : TrackDownloadStatus
     data object Queued : TrackDownloadStatus
+    /** Normalized fraction (0..1), as supplied by Android job presenters. */
     data class Downloading(val progressPercent: Float = 0f) : TrackDownloadStatus
     data object Downloaded : TrackDownloadStatus
     data class Failed(val errorCode: String? = null, val message: String? = null) : TrackDownloadStatus
@@ -585,13 +586,17 @@ fun SharedTrackRowItem(
     onDeleteFromCloud: (() -> Unit)? = null,
     onEditMetadata: (() -> Unit)? = null,
     onChangeAudioVersion: (() -> Unit)? = null,
+    onMovePlaylistItemUp: (() -> Unit)? = null,
+    onMovePlaylistItemDown: (() -> Unit)? = null,
+    isCloudPending: Boolean = false,
+    cloudUnavailableReason: String? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var menuPage by remember { mutableStateOf(0) } // 0 = Principal, 1 = Avancé (Fichiers & Données)
 
     val hasAdvancedItems = onRemoveFromPlaylist != null || onDownload != null || onDeleteDownload != null ||
             onUploadToCloud != null || onDownloadFromCloud != null || onDeleteFromCloud != null || onEditMetadata != null ||
-            onChangeAudioVersion != null
+            onChangeAudioVersion != null || onMovePlaylistItemUp != null || onMovePlaylistItemDown != null
 
     val hasMenu = onAddToQueue != null || onAddToPlaylist != null ||
             onViewArtist != null || onViewAlbum != null || hasAdvancedItems
@@ -672,7 +677,7 @@ fun SharedTrackRowItem(
                                 .background(Color.Black.copy(alpha = 0.55f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            val progress = (downloadStatus.progressPercent / 100f).coerceIn(0f, 1f)
+                            val progress = downloadStatus.progressPercent.coerceIn(0f, 1f)
                             if (progress > 0f) {
                                 CircularProgressIndicator(
                                     progress = { progress },
@@ -726,9 +731,15 @@ fun SharedTrackRowItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (isCloudOnly) {
+                if (isCloudPending) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = "En attente de téléchargement cloud",
+                        tint = TextSecondary, modifier = Modifier.size(13.dp))
+                } else if (cloudUnavailableReason != null) {
+                    Icon(Icons.Rounded.ErrorOutline, contentDescription = cloudUnavailableReason,
+                        tint = TextSecondary, modifier = Modifier.size(13.dp))
+                } else if (isCloudOnly) {
                     Icon(
-                        imageVector = Icons.Rounded.Cloud,
+                        imageVector = AuraCloudIcons.Cloud,
                         contentDescription = "Disponible sur le Cloud",
                         tint = BlazeOrange,
                         modifier = Modifier.size(13.dp)
@@ -762,6 +773,11 @@ fun SharedTrackRowItem(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
+            if (cloudUnavailableReason != null) {
+                Text(cloudUnavailableReason, style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -776,7 +792,7 @@ fun SharedTrackRowItem(
 
             if (downloadStatus is TrackDownloadStatus.Downloading) {
                 CircularProgressIndicator(
-                    progress = { (downloadStatus as TrackDownloadStatus.Downloading).progressPercent },
+                    progress = { (downloadStatus as TrackDownloadStatus.Downloading).progressPercent.coerceIn(0f, 1f) },
                     modifier = Modifier.size(24.dp),
                     color = BlazeOrange,
                     strokeWidth = 2.dp
@@ -799,7 +815,7 @@ fun SharedTrackRowItem(
             } else if (contextType == "search_online" && onDownload != null && downloadStatus is TrackDownloadStatus.NotDownloaded) {
                 IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = AuraCloudIcons.CloudDownload,
                         contentDescription = "Ajouter au Cloud",
                         tint = BlazeOrange,
                         modifier = Modifier.size(20.dp)
@@ -888,7 +904,8 @@ fun SharedTrackRowItem(
                                         },
                                         onClick = {
                                             menuPage = 1
-                                        }
+                                        },
+                                        leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                                     )
                                 }
                             } else {
@@ -898,6 +915,19 @@ fun SharedTrackRowItem(
                                     onClick = { menuPage = 0 },
                                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = BlazeOrange) }
                                 )
+                                listOfNotNull(
+                                    onMovePlaylistItemUp?.let { Triple("Monter dans la playlist", Icons.Rounded.ArrowUpward, it) },
+                                    onMovePlaylistItemDown?.let { Triple("Descendre dans la playlist", Icons.Rounded.ArrowDownward, it) },
+                                ).forEach { (label, icon, action) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            action()
+                                        },
+                                        leadingIcon = { Icon(icon, contentDescription = null) },
+                                    )
+                                }
                                 if (onRemoveFromPlaylist != null) {
                                     DropdownMenuItem(
                                         text = { Text("Retirer de la playlist") },
@@ -917,7 +947,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onDownload()
                                         },
-                                        leadingIcon = { Icon(if (contextType == "search_online") Icons.Rounded.CloudDownload else Icons.Rounded.Download, contentDescription = null) }
+                                        leadingIcon = { Icon(if (contextType == "search_online") AuraCloudIcons.CloudDownload else Icons.Rounded.Download, contentDescription = null) }
                                     )
                                 }
                                 if (onDeleteDownload != null) {
@@ -939,7 +969,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onUploadToCloud()
                                         },
-                                        leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) }
+                                        leadingIcon = { Icon(AuraCloudIcons.CloudUpload, contentDescription = null) }
                                     )
                                 }
                                 if (onDownloadFromCloud != null) {
@@ -950,7 +980,7 @@ fun SharedTrackRowItem(
                                             menuPage = 0
                                             onDownloadFromCloud()
                                         },
-                                        leadingIcon = { Icon(Icons.Rounded.CloudDownload, contentDescription = null) }
+                                        leadingIcon = { Icon(AuraCloudIcons.CloudDownload, contentDescription = null) }
                                     )
                                 }
                                 if (onDeleteFromCloud != null) {

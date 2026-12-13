@@ -60,7 +60,7 @@ class FavoriteMediaConsistencyTest {
     private suspend fun seed() {
         db.trackDao().upsertTrack(TrackEntity(id=id,primaryArtistId=null,albumId=null,title="Synthetic",
             normalizedTitle="synthetic",displayArtistName="Synthetic",canonicalAudioSourceType="downloaded",
-            isLiked=true,isDownloadedByAura=true,createdAt=1,updatedAt=1))
+            isLiked=true,isDownloadedByAura=true,createdAt=1,updatedAt=1,isrc="GBDUW0000059"))
         db.trackLikeDao().insertLike(TrackLikeEntity(id,1))
     }
     private suspend fun link(uri: String, now: Long = 1): TrackMediaLinkEntity {
@@ -121,6 +121,7 @@ class FavoriteMediaConsistencyTest {
         assertFalse(coordinator.purgeObserved(db,downloads,old))
         assertEquals(file.toURI().toString(),db.trackDao().getTrackContentUri(id))
         assertArrayEquals(bytes,file.readBytes()); assertTrue(db.trackLikeDao().isTrackLiked(id))
+        assertEquals("GBDUW0000059",db.trackDao().getRawTrackById(id)!!.isrc)
     }
 
     @Test fun favoriteWithoutUriRelinksWithoutAnyApiOrNetworkTransfer() = runBlocking {
@@ -137,6 +138,7 @@ class FavoriteMediaConsistencyTest {
         assertNotNull(db.trackDao().getTrackContentUri(id)); assertTrue(file.exists())
         val rows=db.trackDao().getLikedTracksFlow().first()
         assertFalse(rows.single().contentUri.isNullOrBlank())
+        assertEquals("GBDUW0000059",db.trackDao().getRawTrackById(id)!!.isrc)
         assertTrue(prefs.getBoolean("auto_download_favorites",false))
     }
 

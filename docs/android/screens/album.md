@@ -29,8 +29,23 @@ Afficher un album, ses metadonnees et la liste ordonnee de ses pistes.
   - combine une tracklist locale avec des metadonnees hero enrichies quand un mapping local <-> backend est connu
 
 ## Actions principales
-- `Play`
-- `Shuffle`
+- Lecture et lecture aléatoire : boutons par icônes, libellés accessibles.
+- Nuage en contour : demander tous les titres de la version canonique dans le
+  cloud AURA, sans récupération des fichiers sur le téléphone. Disposition validée
+  par l'utilisateur le 2026-12-08 ; texte `Play` retiré.
+- La demande est persistée dans WorkManager, unique par compte et album. Elle
+  continue hors de la page et reprend après interruption. Aucun jeton dans le job.
+- Les pistes sont distinguées par ID ; ni titre ni nom d'artiste ne dédupliquent
+  une demande. ISRC transmis sans remplacer les identités ou corrections existantes.
+- Les fichiers déjà possédés et visibles dans le cloud sont réutilisés ; le cache
+  global n'est pas une preuve d'ajout à la bibliothèque du compte courant.
+- Compteur discret `n/total` pendant la préparation ; coche uniquement quand tous
+  les titres sont effectivement disponibles dans le cloud privé. Erreur partielle
+  et choix de version restent distincts et permettent une reprise ciblée.
+- Une tracklist tronquée ne permet pas de lancer l'action globale. Quand une
+  tracklist canonique existe, quelques pistes locales ne doivent pas la masquer.
+- Toutes les variantes de nuage partagent les tracés en contour du prototype
+  validé ; téléchargement, envoi et disponibilité gardent leurs signes distincts.
 
 ## Liste des pistes
 - ordre canonique de l'album

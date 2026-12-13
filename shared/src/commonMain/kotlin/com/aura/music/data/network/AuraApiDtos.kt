@@ -92,7 +92,7 @@ data class TrackSummary(
     @SerialName("display_album_title")
     val displayAlbumTitle: String?,
     @SerialName("duration_ms")
-    val durationMs: Int,
+    val durationMs: Int? = null,
     @SerialName("cover_uri")
     val coverUri: String?,
     @SerialName("artist_id")
@@ -108,7 +108,9 @@ data class TrackSummary(
     @SerialName("is_downloaded_by_aura")
     val isDownloadedByAura: Boolean = false,
     @SerialName("is_available_in_cloud")
-    val isAvailableInCloud: Boolean = false
+    val isAvailableInCloud: Boolean = false,
+    val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 ) : BestMatchItem
 
 @Serializable
@@ -218,7 +220,9 @@ data class SourceHintDto(
     @SerialName("artist_name") val artistName: String? = null,
     @SerialName("album_title") val albumTitle: String? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
-    @SerialName("resolved_video_id") val resolvedVideoId: String? = null
+    @SerialName("resolved_video_id") val resolvedVideoId: String? = null,
+    val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
 )
 
 @Serializable
@@ -235,6 +239,17 @@ data class DownloadCreateResponseData(
 )
 
 @Serializable
+data class DownloadTrackMetadataDto(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("cover_uri") val coverUri: String? = null,
+    val artists: List<ArtistCreditDto> = emptyList(),
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+)
+
+@Serializable
 data class DownloadJobResponseData(
     @SerialName("id") val id: String,
     @SerialName("track_id") val trackId: String,
@@ -246,7 +261,9 @@ data class DownloadJobResponseData(
     @SerialName("attempt_count") val attemptCount: Int = 1,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
-    @SerialName("operation_type") val operationType: String = "download"
+    @SerialName("operation_type") val operationType: String = "download",
+    val metadata: DownloadTrackMetadataDto? = null,
+    @SerialName("audio_available") val audioAvailable: Boolean? = null,
 )
 
 @Serializable
@@ -357,7 +374,8 @@ data class SyncOperationResultDto(
     @SerialName("status") val status: String, // "applied", "merged", "conflict", "ignored_duplicate"
     @SerialName("server_updated_at") val serverUpdatedAt: String,
     @SerialName("resolved_entity") val resolvedEntity: JsonObject? = null,
-    @SerialName("conflict") val conflict: JsonObject? = null
+    @SerialName("conflict") val conflict: JsonObject? = null,
+    @SerialName("playlist_revision") val playlistRevision: Long? = null,
 )
 
 @Serializable
@@ -446,7 +464,8 @@ data class PlaylistItemResponse(
     @SerialName("position") val position: Int,
     @SerialName("added_at") val addedAt: String,
     @SerialName("added_from_context_type") val addedFromContextType: String? = null,
-    @SerialName("added_from_context_id") val addedFromContextId: String? = null
+    @SerialName("added_from_context_id") val addedFromContextId: String? = null,
+    @SerialName("source_metadata") val sourceMetadata: PlaylistTrackMetadata? = null,
 )
 
 @Serializable
@@ -462,6 +481,96 @@ data class PlaylistResponse(
 )
 
 @Serializable
+data class PlaylistSnapshotResponse(
+    @SerialName("user_id") val userId: String,
+    @SerialName("playlist_count") val playlistCount: Int,
+    @SerialName("item_count") val itemCount: Int,
+    val playlists: List<PlaylistSnapshotEntry>,
+    val revision: Long,
+    @SerialName("contract_version") val contractVersion: Int,
+)
+
+@Serializable
+data class PlaylistSnapshotEntry(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    val name: String,
+    @SerialName("cover_uri") val coverUri: String? = null,
+    @SerialName("is_pinned") val isPinned: Boolean,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    @SerialName("order_token") val orderToken: String,
+    val items: List<PlaylistItemResponse>,
+    @SerialName("item_count") val itemCount: Int,
+    @SerialName("source_provider") val sourceProvider: String? = null,
+    @SerialName("source_external_id") val sourceExternalId: String? = null,
+    @SerialName("source_revision") val sourceRevision: Long = 0,
+    @SerialName("last_refresh") val lastRefresh: PlaylistRefreshResult? = null,
+)
+
+@Serializable
+data class PlaylistSourceRequest(
+    val provider: String?,
+    @SerialName("external_id") val externalId: String?,
+    @SerialName("expected_revision") val expectedRevision: Long,
+)
+
+@Serializable
+data class PlaylistSourceResponse(
+    val provider: String?,
+    @SerialName("external_id") val externalId: String?,
+    @SerialName("source_revision") val sourceRevision: Long,
+)
+
+@Serializable
+data class PlaylistTrackMetadata(
+    val provider: String,
+    @SerialName("provider_id") val providerId: String,
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    @SerialName("cover_uri") val coverUri: String? = null,
+    @SerialName("requires_confirmation") val requiresConfirmation: Boolean = false,
+    @SerialName("track_id") val trackId: String? = null,
+    val artists: List<ArtistCreditDto> = emptyList(),
+    @SerialName("source_added_at") val sourceAddedAt: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+)
+
+@Serializable
+data class PlaylistRefreshRequest(
+    @SerialName("request_id") val requestId: String,
+    @SerialName("source_revision") val sourceRevision: Long,
+    val tracks: List<PlaylistTrackMetadata>,
+    @SerialName("confirmed_distinct") val confirmedDistinct: List<String> = emptyList(),
+    @SerialName("confirmed_links") val confirmedLinks: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class PlaylistRefreshResult(
+    @SerialName("request_id") val requestId: String,
+    @SerialName("source_revision") val sourceRevision: Long,
+    @SerialName("completed_at") val completedAt: String,
+    @SerialName("added_count") val addedCount: Int,
+    @SerialName("excluded_count") val excludedCount: Int,
+    @SerialName("present_count") val presentCount: Int,
+    val uncertain: List<PlaylistTrackMetadata> = emptyList(),
+    @SerialName("source_added_at_by_item") val sourceAddedAtByItem: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class PlaylistAcquisitionStatus(
+    @SerialName("track_id") val trackId: String,
+    val status: String,
+    val availability: String,
+    @SerialName("job_id") val jobId: String? = null,
+    @SerialName("job_status") val jobStatus: String? = null,
+    @SerialName("error_code") val errorCode: String? = null,
+    @SerialName("audio_track_id") val audioTrackId: String? = null,
+)
+
+@Serializable
 data class PlaybackSnapshotResponse(
     @SerialName("current_track_id") val currentTrackId: String? = null,
     @SerialName("playback_context_type") val playbackContextType: String? = null,
@@ -470,7 +579,8 @@ data class PlaybackSnapshotResponse(
     @SerialName("position_ms") val positionMs: Long,
     @SerialName("shuffle_enabled") val shuffleEnabled: Boolean,
     @SerialName("repeat_mode") val repeatMode: String,
-    @SerialName("updated_at") val updatedAt: String? = null
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("playlist_occurrence_id") val playlistOccurrenceId: String? = null,
 )
 
 @Serializable
@@ -514,6 +624,12 @@ data class PlaylistItemCreate(
 )
 
 @Serializable
+data class CloudArtistCorrection(
+    @SerialName("previous_name") val previousName: String,
+    @SerialName("previous_id") val previousId: String? = null,
+)
+
+@Serializable
 data class SyncedFileResponseData(
     @SerialName("track_id") val trackId: String,
     @SerialName("synced") val synced: Boolean = true,
@@ -527,7 +643,15 @@ data class SyncedFileResponseData(
     @SerialName("album_id") val albumId: String? = null,
     @SerialName("cover_uri") val coverUri: String? = null,
     @SerialName("uploaded_at") val uploadedAt: String? = null,
-    @SerialName("updated_at") val updatedAt: String? = null
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("artist_correction") val artistCorrection: CloudArtistCorrection? = null,
+    val artists: List<ArtistCreditDto> = emptyList(),
+    @SerialName("metadata_transition_version") val metadataTransitionVersion: Int = 0,
+    @SerialName("metadata_transition_status") val metadataTransitionStatus: String? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("recording_metadata") val recordingMetadata: RecordingMetadataDto? = null,
+    @SerialName("isrc_conflict") val isrcConflict: Boolean? = null,
+    @SerialName("library_visible") val libraryVisible: Boolean? = true,
 )
 
 @Serializable
@@ -550,7 +674,14 @@ data class SyncedFileMetadataUpdateRequest(
     @SerialName("duration_ms") val durationMs: Long? = null,
     @SerialName("artist_id") val artistId: String? = null,
     @SerialName("album_id") val albumId: String? = null,
-    @SerialName("cover_uri") val coverUri: String? = null
+    @SerialName("cover_uri") val coverUri: String? = null,
+    val artists: List<ArtistCreditDto>? = null,
+    @SerialName("fill_missing_only") val fillMissingOnly: Boolean = false,
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
+    @SerialName("metadata_transition_version") val metadataTransitionVersion: Int? = null,
+    @Serializable(with = IsrcSerializer::class) val isrc: String? = null,
+    @SerialName("replace_isrc") val replaceIsrc: Boolean = false,
+    @SerialName("expected_isrc") @Serializable(with = IsrcSerializer::class) val expectedIsrc: String? = null,
 )
 
 @Serializable

@@ -2,6 +2,7 @@ package com.aura.music.data.playlist
 
 import com.aura.music.data.local.TrackListRow
 import com.aura.music.domain.search.SearchNormalizer
+import com.aura.music.domain.identity.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -17,13 +18,16 @@ data class ExportedTrackJson(
     val title: String,
     val artist: String,
     val album: String? = null,
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    @Serializable(with = com.aura.music.data.network.IsrcSerializer::class) val isrc: String? = null
 )
 
 data class ParsedPlaylistItem(
     val rawTitle: String,
     val rawArtist: String?,
-    val durationSeconds: Int?
+    val durationSeconds: Int?,
+    val isrc: String? = null,
+    val album: String? = null,
 )
 
 data class ImportAnalysisResult(
@@ -119,33 +123,35 @@ object PlaylistImportExportEngine {
         val matchedTracks = mutableListOf<TrackListRow>()
         val unmatched = mutableListOf<ParsedPlaylistItem>()
 
+        // Cache text once and generate substring candidates through bounded grams, not a library scan per entry.
+        data class Candidate(val row: TrackListRow, val title: String, val artist: String)
+        val normalized = allLocalTracks.map { Candidate(it, SearchNormalizer.normalize(it.title), SearchNormalizer.normalize(it.artistName)) }
+        val grams = mutableMapOf<String, MutableList<Int>>()
+        normalized.forEachIndexed { i, value ->
+            if (value.title.isNotBlank()) value.title.windowed(minOf(3, value.title.length)).distinct().forEach {
+                grams.getOrPut(it) { mutableListOf() }.add(i)
+            }
+        }
+        val index = MusicalCandidateIndex(allLocalTracks, { it.isrc }, { emptyList() }, {
+            SearchNormalizer.normalize(it.title)
+        })
         for (item in parsedItems) {
-            val normalizedItemTitle = SearchNormalizer.normalize(item.rawTitle)
-            val normalizedItemArtist = item.rawArtist?.let { SearchNormalizer.normalize(it) }
-
-            val match = allLocalTracks.firstOrNull { local ->
-                val localTitleNorm = SearchNormalizer.normalize(local.title)
-                val localArtistNorm = SearchNormalizer.normalize(local.artistName)
-
-                val titleMatches = localTitleNorm == normalizedItemTitle ||
-                        localTitleNorm.contains(normalizedItemTitle) ||
-                        normalizedItemTitle.contains(localTitleNorm)
-
-                if (normalizedItemArtist != null) {
-                    val artistMatches = localArtistNorm == normalizedItemArtist ||
-                            localArtistNorm.contains(normalizedItemArtist) ||
-                            normalizedItemArtist.contains(localArtistNorm)
-                    titleMatches && artistMatches
-                } else {
-                    titleMatches
-                }
+            val title = SearchNormalizer.normalize(item.rawTitle)
+            val artist = item.rawArtist?.let(SearchNormalizer::normalize)
+            val strong = index.resolve(item.isrc)
+            val resolution = if (strong.selected != null) strong else {
+                val candidates = if (title.isBlank()) emptyList() else (1..minOf(3, title.length)).asSequence()
+                    .flatMap { title.windowed(it).asSequence() }.flatMap { grams[it].orEmpty().asSequence() }
+                    .distinct().map { normalized[it] }.filter {
+                        (it.title.contains(title) || title.contains(it.title)) &&
+                            (artist == null || artist == it.artist ||
+                                (artist.isNotEmpty() && it.artist.isNotEmpty() &&
+                                    (artist.contains(it.artist) || it.artist.contains(artist))))
+                    }.map { it.row }.toList()
+                selectMusicalCandidates(candidates, item.isrc, { it.isrc }, legacyMatch = true)
             }
-
-            if (match != null) {
-                matchedTracks.add(match)
-            } else {
-                unmatched.add(item)
-            }
+            val match = resolution.selected
+            if (match != null) matchedTracks.add(match) else unmatched.add(item)
         }
 
         return ImportAnalysisResult(
@@ -184,7 +190,8 @@ object PlaylistImportExportEngine {
                     title = it.title,
                     artist = it.artistName,
                     album = it.albumTitle,
-                    durationMs = it.durationMs
+                    durationMs = it.durationMs,
+                    isrc = it.isrc,
                 )
             }
         )

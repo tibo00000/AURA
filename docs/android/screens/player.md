@@ -1,5 +1,11 @@
 # Player Screen
 
+## Ajustements des commandes
+- Une action explicite `Suivant` reprend la lecture après le changement de piste,
+  même si le lecteur était en pause. Sans piste suivante, la fin de file reste un arrêt.
+- Les préréglages du minuteur sont `5 min`, `10 min`, `20 min` et `1 h`.
+  La durée personnalisée, la fin de morceau et les prolongations restent disponibles.
+
 ## Role
 Offrir le controle complet de la lecture en cours et rendre visible la relation entre piste courante, contexte source, priority queue et main queue.
 

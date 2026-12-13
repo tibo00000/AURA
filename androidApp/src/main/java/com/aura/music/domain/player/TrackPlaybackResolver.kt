@@ -86,11 +86,12 @@ class TrackPlaybackResolver(
             }
         }
 
-        if (track.trackId.isNotBlank()) {
-            val streamUrl = "${com.aura.music.data.network.BuildConfig.API_BASE_URL.trimEnd('/')}/me/sync/files/${track.trackId}"
+        if (track.trackId.isNotBlank() && track.playlistCloudAvailable != false) {
+            val streamTrackId = track.playlistCloudTrackId ?: track.trackId
+            val streamUrl = "${com.aura.music.data.network.BuildConfig.API_BASE_URL.trimEnd('/')}/me/sync/files/$streamTrackId"
             return PlayableResolution.CloudStream(streamUrl)
         }
 
-        return PlayableResolution.NotAvailable("Identifiant de piste manquant")
+        return PlayableResolution.NotAvailable("Aucune source audio confirmée")
     }
 }

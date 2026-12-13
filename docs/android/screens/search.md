@@ -1,174 +1,48 @@
-# Search Screen
+# Recherche Android
 
-## Role
-Permettre une recherche unique orientee intention utilisateur, avec evaluation conjointe des resultats locaux et online si le reseau est autorise.
+## Rôle et sources
+Une recherche globale présente dans un même défilement les résultats de la bibliothèque et du catalogue AURA. Aucun onglet de source ni filtre par type. Le backend reste l'unique accès Android aux fournisseurs ; les contrats d'acquisition et de métadonnées sont conservés.
 
-## Source online
-- Les resultats online v1 proviennent exclusivement du backend AURA.
-- L'application Android ne doit pas appeler Deezer directement.
-- Le backend mappe les resultats provider vers le modele AURA avant retour client.
+## Avant et pendant la saisie
+- Autocorrection du clavier désactivée pour conserver les noms d'artistes et titres saisis ; les suggestions musicales de la page restent disponibles.
+- Champ compact, raccourci de suivi des téléchargements et recherches récentes en lignes simples lorsque le champ est vide.
+- À partir de trois caractères : cinq suggestions locales au maximum, directement sous le champ, jamais dans une bande au-dessus du clavier. Aucun appel fournisseur pendant la frappe.
+- Après une recherche complète, modifier la requête réaffiche ces suggestions et masque les résultats de l'ancienne requête.
+- Toucher une suggestion ou une recherche récente remplit le champ et valide la recherche. Les récentes restent stockées localement dans Room (dix entrées).
+- Gboard ou le clavier Android choisi par l'utilisateur reste responsable de la saisie ; aucun clavier AURA personnalisé n'est installé.
 
-## Structure generale
-- ecran en scroll vertical unique
-- barre de recherche sticky en tete
-- zone de suggestions locales sous la barre pendant la saisie
-- bloc `Meilleur resultat`
-- navigation par onglets `Bibliotheque` / `En ligne` sous le hero
-- contenu local et contenu online se consultent par onglet, sans melange simultane dans le meme viewport
+## Validation et chargement
+- La validation IME `Search` ferme explicitement le clavier et retire le focus avant la soumission. Entrée et Entrée du pavé numérique suivent ce chemin, une seule fois au relâchement. Une confirmation de composition IME reste gérée par le clavier.
+- La recherche complète interroge le local et le backend en parallèle si la politique réseau l'autorise. Shimmer pendant le chargement, sans onglets ni choix supplémentaires.
+- Une erreur en ligne reste non bloquante : les résultats de bibliothèque disponibles restent consultables. Un état vide commun apparaît uniquement si les deux sources sont vides.
 
-## Comportement de saisie
-- aucune proposition avant trois caracteres saisis
-- a partir de trois caracteres, l'application affiche des suggestions locales uniquement
-- les suggestions sont basees sur les donnees locales deja connues par l'application
-- la validation clavier ou l'action de recherche lance l'affichage complet des resultats
-- si le reseau est autorise et disponible, la recherche complete interroge le local et le backend online en parallele
+## Résultats unifiés
+- Familles `Titres`, `Artistes` et `Albums` dans un seul défilement. La famille artiste ou album passe en tête si elle correspond au meilleur résultat identifié ; sinon les titres sont prioritaires.
+- Chaque famille entrelace le rang local et le rang catalogue ; le local précède l'en ligne à rang égal. Les rangs retournés par chaque source sont conservés, sans nouveau moteur de pertinence.
+- Dix titres et trois artistes/albums initialement ; un unique bouton `Voir tous les résultats` expose le reste, sans changer de source.
+- Artistes et albums : lignes compactes, image, nom et sous-titre ; toucher ouvre le détail existant. Les pages artiste et album ne changent pas.
+- Identifiants stables et clés distinctes par famille et source dans la liste paresseuse.
 
-## Barre de recherche
-- largeur complete avec forme pilule
-- icone loupe a gauche
-- texte `Rechercher...` quand le champ est vide
-- bouton `X` a droite uniquement quand la requete n'est pas vide
-- le focus ouvre le clavier et reserve un espace aux suggestions locales
+## Identité et déduplication d'affichage
+- Le rendu paresseux capture un instantané immuable de l'état et du résultat calculé ensemble ; historique, saisie, effacement et réponse tardive ne peuvent pas combiner deux états de recherche différents.
+- Le tri commun privilégie le titre/nom exact, puis son préfixe et sa présence dans le libellé, puis la couverture des mots de la requête dans titre/artiste/album. Une correspondance exacte du catalogue précède une correspondance partielle locale ; l'ordre de source sert seulement de départage stable. Le texte sert au classement, jamais à créer une identité.
+- Déduplication des répétitions du même identifiant dans chaque source.
+- Un titre du catalogue est représenté par la ligne de bibliothèque d'origine si son identifiant AURA est identique ou son ISRC valide correspond à une seule ligne locale. Un conflit d'ISRC ou une correspondance ambiguë reste séparé.
+- Titres, artistes et albums ne sont jamais rapprochés sur leur nom. Pour artistes/albums, seul un identifiant identique autorise à masquer la répétition ; des homonymes d'identifiants différents restent visibles.
+- Cette union est strictement visuelle : aucune fusion persistante, aucun nouveau lien de ressources ou de sources, aucune réécriture de crédits, d'ISRC ou de correction manuelle.
 
-## Suggestions locales
-- liste verticale compacte juste sous la barre de recherche
-- limitee a des correspondances locales rapides
-- chaque suggestion affiche type, titre principal et metadonnee secondaire
-- toucher une suggestion remplit la requete et lance la recherche complete
-- pas de suggestions online a ce stade
+## Actions et enrichissement
+- Les lignes de bibliothèque gardent lecture, favoris, playlist, file, édition et gestion des copies existantes. La file de lecture locale garde son contexte de bibliothèque.
+- Les lignes catalogue gardent leurs propres identifiants, artistes, albums, nuage et états de téléchargement existants. Un affichage ou une suggestion ne crée aucune acquisition ; l'action explicite du nuage utilise le parcours existant.
+- Les menus et conditions de disponibilité existants restent applicables. Aucune action automatique n'est ajoutée par la liste commune.
+- L'enrichissement d'image reste asynchrone et soumis à la politique réseau commune ; les images persistées sont reprises au retour d'un détail. Les suggestions locales ne déclenchent pas cet enrichissement.
 
-## Recherches récentes
-- affichees uniquement quand:
-  - la barre est vide (query = "")
-  - pas de suggestions affichees (query < 3 chars)
-  - pas de recherche en cours
-- liste verticale de requetes historiques
-- chaque ligne clickable affiche icone loupe + texte de requete
-- limite a 10 entrees (fenetre glissante, plus recent seulement)
-- stockage local uniquement (Room database, `recent_searches` table)
-- toucher une recherche recente remplit la requete et lance la recherche complete
-
-## Bloc Meilleur resultat
-- grande carte hero occupant toute la largeur utile
-- hauteur visuellement marquee pour dominer le haut de page
-- contenu adapte au type retenu
-
-## Politique de selection de `Meilleur resultat`
-- Android reste l'arbitre final du hero affiche
-- le `best_match` renvoye par `GET /search` est un indice online, pas une verite absolue pour l'UI
-- si une correspondance locale forte existe, elle doit passer avant l'online
-- une correspondance locale forte signifie un match exact ou tres proche sur le libelle principal de la piste, de l'artiste ou de l'album
-- a pertinence equivalente, le local gagne sur l'online
-- l'online gagne uniquement si aucun candidat local n'obtient un score comparable
-- cote backend, `best_match` doit etre choisi parmi `tracks`, `artists` et `albums` selon la meilleure correspondance textuelle avec la requete, pas selon un type privilegie par defaut
-
-## Meilleur resultat - piste
-- grande cover a gauche ou en fond selon le design final
-- titre, artiste, album
-- bouton `Play` visible
-- bouton `Like` visible
-- bouton `...` visible
-- toucher la carte hors boutons lance la lecture
-
-## Meilleur resultat - artiste
-- visuel artiste large et dominant
-- nom artiste tres visible
-- bouton d'ouverture de la page artiste
-- bouton secondaire `Lancer un mix` reserve si cette fonction est disponible
-
-## Meilleur resultat - album
-- grande cover album
-- titre album, artiste, nombre de pistes si connu
-- bouton d'ouverture de la page album
-- bouton `Play`
-
-## Dans votre bibliotheque
-- section locale toujours prioritaire quand des resultats pertinents existent
-- en-tete avec titre de section
-- l'onglet racine `Bibliotheque` expose directement les familles locales
-
-## Onglets locaux
-- `Titres`
-- `Albums`
-- `Artistes`
-
-## Contenu de l'onglet local
-- `Titres` : liste verticale de `TrackRow`
-- `Albums` : rail horizontal de cartes album
-- `Artistes` : rail horizontal de cartes artiste
-
-## Resultats locaux - pistes
-- `TrackRow` classique
-- bouton `Like` visible directement
-- les autres actions passent par `...`
-- toucher la ligne lance la lecture
-
-## Resultats locaux - albums et artistes
-- pas de rows textuelles simples
-- cartes carrees ou quasi carrees
-- largeur equivalente a une demi-row environ
-- hauteur equivalente a deux rows environ
-- scroll horizontal
-- artiste : image dominante + nom
-- album : cover dominante + titre + artiste
-
-## Enrichissement d'image des resultats locaux
-- un resultat local garde toujours la priorite d'affichage, meme si son image manque encore
-- si `picture_uri` ou `cover_uri` manque sur une entite locale visible dans `Search`, Android peut tenter un enrichissement metadata en arriere-plan
-- cet enrichissement n'est autorise que si `Recherche online` est activee et si `online_search_network_policy` autorise le reseau courant
-- l'enrichissement ecrit le resultat dans `Room` pour reutilisation ulterieure ; l'image ne doit pas rester seulement en memoire
-- au retour d'un detail `Artist` ou `Album`, l'ecran Search rafraichit les resultats locaux affiches afin de reprendre les images deja persistees dans `Room`
-- l'onglet racine selectionne (`Bibliotheque` ou `En ligne`) est conserve pendant l'aller-retour vers un detail
-- les suggestions locales pendant la saisie ne doivent jamais declencher cet enrichissement
-- la recherche complete peut enrichir seulement les elements visibles ou imminents pour eviter le spam reseau
-- en cas d'echec reseau ou d'absence de correspondance fiable, l'application garde le placeholder local sans bloquer l'UX
-
-## Sections online
-- affichees uniquement si le reseau est autorise et disponible
-- visibles dans l'onglet racine `En ligne`
-- ordre :
-  - `En ligne - Titres`
-  - `En ligne - Artistes`
-  - `En ligne - Albums`
-
-## Resultats online - titres
-- liste verticale de pistes ou petit rail horizontal selon le volume de resultats
-- `Like` non prioritaire si la piste n'est pas encore locale
-- `...` visible pour les actions secondaires
-- toucher la ligne ne doit pas lancer un telechargement implicite
-
-## Resultats online - artistes et albums
-- cartes visuelles, pas de rows
-- meme famille visuelle que les cartes locales
-- scroll horizontal
-- toucher la carte ouvre la page detail
-
-## Menu contextuel d'une piste dans Search
-- `Lire maintenant`
-- `Ajouter a la file d'attente`
-- `Ajouter a une playlist`
-- `Voir l'artiste`
-- `Voir l'album`
-- `Telecharger` uniquement si la piste n'est pas disponible localement
-- `Supprimer le telechargement` uniquement si la piste est deja disponible localement
-
-## Etats
-- vide avant saisie avec affichage des recherches recentes si disponibles
-- suggestions locales uniquement pendant la saisie (3+ chars)
-- recherches recentes cachees quand suggestions ou resultats actifs
-- resultats complets apres validation (keyboard submit ou bouton recherche)
-- l'onglet `Bibliotheque` est l'onglet par defaut apres affichage des resultats
-- local uniquement si le reseau n'est pas autorise ou indisponible
-- erreur online non bloquante si le provider echoue (local results persistent)
-- aucun resultat si ni local ni online ne correspondent
-
-## Comportement du curseur
-- le curseur textfield est positionne a la fin du texte saisi
-- apres selection d'une suggestion ou recherche recente, le curseur reste a la fin
-- cette behavior permet l'edition rapide de la requete selectionnee
-- `Search` ne distingue pas explicitement recherche locale et recherche online dans l'intention utilisateur
-- l'application privilegie local dans `Meilleur resultat` si la correspondance est forte
-- `Library` reste la surface de possession locale, `Search` reste la surface de recherche globale
+## Code et vérification
+- `SearchScreen.kt` : champ, historique, suggestions sous le champ et branchement des actions existantes.
+- `ui/search/UnifiedSearchResults.kt` : union d'affichage déterministe et déduplication prudente.
+- `UnifiedSearchContent.kt` : sections paresseuses, lignes compactes et état vide commun.
+- `SearchInputUiTest` et `UnifiedSearchUiTest` : clavier, sources mixtes, actions, identités, ISRC, hors ligne et retour à la saisie.
+- Changement Android uniquement : aucun contrat serveur, schéma Room, version, client Bureau ou migration modifié.
 
 ## Moteur de Recherche Locale Résilient (Zero-Jank Local Search Engine)
 - **Normalisation & Leetspeak musical (`SearchNormalizer`)** :

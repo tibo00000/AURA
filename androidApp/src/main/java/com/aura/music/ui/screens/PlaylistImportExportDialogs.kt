@@ -1,15 +1,19 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.aura.music.data.playlist.PlaylistSourceReference
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -68,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +98,76 @@ import com.aura.music.ui.theme.TextMuted
 import com.aura.music.ui.theme.TextPrimary
 import com.aura.music.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+
+@Composable
+fun PlaylistSourceDialog(
+    importManager: PlaylistImportExportManager,
+    spotifyAuthManager: SpotifyAuthManager,
+    onDismiss: () -> Unit,
+    onConfirm: (PlaylistSourceReference) -> Unit,
+    currentSourceName: String? = null,
+) {
+    var link by remember { mutableStateOf("") }
+    var showSpotify by remember { mutableStateOf(false) }
+    val connected by spotifyAuthManager.isConnected.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val spotifyPlaylists by produceState<List<com.aura.music.data.playlist.SpotifyPlaylistSummary>?>(
+        null, showSpotify, connected,
+    ) {
+        value = if (showSpotify && connected) importManager.getUserSpotifyPlaylists().filterNot { it.isLikedSongs }
+        else null
+    }
+    val reference = remember(link) { PlaylistSourceReference.parse(link) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Link, null) },
+        title = { Text(if (currentSourceName == null) "Associer une source" else "Changer la source $currentSourceName") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Cette source sera lue lors des prochaines actualisations. Les titres Aura sont conservés ; tes modifications dans Aura ne sont pas renvoyées à Spotify ou Deezer.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text("Lien Spotify ou Deezer") },
+                    singleLine = true,
+                    isError = link.isNotBlank() && reference == null,
+                    supportingText = {
+                        if (link.isNotBlank() && reference == null) {
+                            Text("Utilise le lien complet d’une playlist.")
+                        }
+                    },
+                )
+                TextButton(onClick = {
+                    showSpotify = true
+                    if (!connected) spotifyAuthManager.startAuthFlow(context)
+                }) {
+                    Text(if (connected) "Choisir une playlist Spotify" else "Connecter Spotify")
+                }
+                if (showSpotify && connected) {
+                    val playlists = spotifyPlaylists
+                    when {
+                        playlists == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        playlists.isEmpty() -> Text("Aucune playlist Spotify accessible.")
+                        else -> LazyColumn(Modifier.heightIn(max = 200.dp)) {
+                            items(playlists, key = { it.id }) { playlist ->
+                                TextButton(onClick = { link = "spotify:playlist:${playlist.id}" }) {
+                                    Text(playlist.name)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = reference != null, onClick = { reference?.let(onConfirm) }) {
+                Text(if (currentSourceName == null) "Associer" else "Changer la source")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}
 
 @Composable
 fun PlaylistImportDialog(
@@ -186,6 +261,10 @@ fun PlaylistImportDialog(
                         Toast.makeText(context, "Playlist « $customName » créée avec succès !", Toast.LENGTH_SHORT).show()
                         onPlaylistCreated(plId)
                         onDismiss()
+                    } catch (e: com.aura.music.data.playlist.PlaylistImportCreatedException) {
+                        Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+                        onPlaylistCreated(e.playlistId)
+                        onDismiss()
                     } catch (e: Exception) {
                         if (e !is kotlinx.coroutines.CancellationException) {
                             Toast.makeText(context, "Erreur création playlist : ${e.message}", Toast.LENGTH_LONG).show()
@@ -226,7 +305,7 @@ fun PlaylistImportDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudDownload,
+                        imageVector = AuraCloudIcons.CloudDownload,
                         contentDescription = null,
                         tint = BlazeOrange,
                         modifier = Modifier.size(24.dp)
@@ -562,7 +641,7 @@ fun PlaylistImportDialog(
                                                     }
 
                                                     Icon(
-                                                        imageVector = Icons.Rounded.CloudDownload,
+                                                        imageVector = AuraCloudIcons.CloudDownload,
                                                         contentDescription = "Importer",
                                                         tint = BlazeOrange,
                                                         modifier = Modifier.size(22.dp)
@@ -841,6 +920,7 @@ fun PlaylistImportSummaryDialog(
         onDismissRequest = onDismiss,
         containerColor = ElevatedGraphite,
         shape = RoundedCornerShape(24.dp),
+        icon = { Icon(Icons.Rounded.MusicNote, null, tint = BlazeOrange) },
         title = {
             Text(
                 text = "Résumé de l'import",
@@ -853,6 +933,7 @@ fun PlaylistImportSummaryDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -873,59 +954,28 @@ fun PlaylistImportSummaryDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(DarkGraphite)
-                        .padding(16.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Total de la playlist :", color = TextSecondary)
-                            Text("${report.totalTracks} morceaux", fontWeight = FontWeight.Bold, color = TextPrimary)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Déjà disponibles sur AURA :", color = TextSecondary)
-                            }
-                            Text("${report.matchedLocalCount} titres prêts", fontWeight = FontWeight.Bold, color = SemanticSuccess)
-                        }
-                        if (report.missingCount > 0) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = BlazeOrange, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("À télécharger sur le Cloud :", color = TextSecondary)
-                                }
-                                Text("${report.missingCount} nouveaux titres", fontWeight = FontWeight.Bold, color = BlazeOrange)
-                            }
-                        }
-                    }
+                Text("${report.totalTracks} titres · ${report.sourceDescription}",
+                    style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ImportSummaryCountRow("Références reconnues", report.matchedLocalCount,
+                        Icons.Rounded.CheckCircle, SemanticSuccess)
+                    if (report.possibleMatchCount > 0) ImportSummaryCountRow("Copies possibles",
+                        report.possibleMatchCount, Icons.Rounded.Link, BlazeOrange)
+                    if (report.unmatchedCount > 0) ImportSummaryCountRow("Sans correspondance",
+                        report.unmatchedCount, Icons.Rounded.MusicNote, TextSecondary)
                 }
 
                 if (report.missingCount > 0) {
                     Text(
-                        text = "💡 Les ${report.missingCount} nouveaux morceaux seront ajoutés à votre playlist et automatiquement téléchargés par le serveur sur votre Cloud personnel.",
+                        text = if (report.sourceReference != null)
+                            "La playlist restera liée à ${report.sourceDescription}. Tu pourras valider les copies proposées ensemble. Les fichiers manquants dépendent d'une source audio disponible."
+                        else "Les titres manquants seront ajoutés à la playlist et leur téléchargement cloud sera demandé.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                 } else {
                     Text(
-                        text = "Tous les morceaux de cette playlist sont déjà disponibles sur votre Cloud AURA.",
+                        text = "Tous les morceaux de cette playlist sont déjà connus dans AURA.",
                         style = MaterialTheme.typography.bodySmall,
                         color = SemanticSuccess
                     )
@@ -950,6 +1000,17 @@ fun PlaylistImportSummaryDialog(
             }
         }
     )
+}
+
+@Composable
+private fun ImportSummaryCountRow(label: String, count: Int, icon: ImageVector, color: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Text(count.toString(), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, color = color, softWrap = false)
+    }
 }
 
 @Composable

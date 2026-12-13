@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Orchestre la lecture en appliquant les regles play, pause, next, prev, seek.
@@ -56,6 +58,10 @@ class PlaybackOrchestrator(
     private val stateStore: PlaybackStateStore,
     private val repository: LocalLibraryRepository,
     private val playbackResolver: TrackPlaybackResolver = TrackPlaybackResolver(context, AuraDatabase.getInstance(context)),
+    private val playlistPlaybackProvider: (() -> PlaylistPlayback)? = null,
+    private val musicalResourcesProvider: (() -> MusicalPlaybackResources)? = null,
+    private val evictAudioResource: suspend (String) -> Unit = { MediaCacheManager.evictTrack(context, it) },
+    private val onListeningControl: (PlayerEvent, QueuedTrack?) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val SLEEP_TIMER_REQUEST_CODE = 10099
@@ -68,6 +74,10 @@ class PlaybackOrchestrator(
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var playlistPlayRequest: Job? = null
+    private var playbackSelection = 0L
+    private var resourceObserver: Job? = null
+    private val queuePreparation = kotlinx.coroutines.sync.Mutex()
 
     // Sticky error state to prevent controller.pause() from wiping the error out
     private var lastPlayerErrorMessage: String? = null
@@ -112,16 +122,8 @@ class PlaybackOrchestrator(
             val trackId = mediaItem?.mediaId
             if (trackId != null) {
                 scope.launch {
-                    val fresh = repository.getTrackById(trackId)
-                    updateLikedState(fresh?.isLiked ?: false)
-                    
-                    // Log to sync outbox for incremental history synchronization
                     val activeContext = queueManager.state.value.context
-                    repository.recordHistoryItem(
-                        trackId = trackId,
-                        contextType = activeContext?.type,
-                        contextId = activeContext?.id
-                    )
+                    updateLikedState(repository.recordTargetTransition(trackId, activeContext?.type, activeContext?.id))
                 }
             } else {
                 updateLikedState(false)
@@ -140,25 +142,25 @@ class PlaybackOrchestrator(
                 android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: ALLOWED external playlist change, resolving grid...")
             }
 
-            val transitionedTrackIdResolved = mediaItem?.mediaId ?: return
+            val transitionedItem = mediaItem ?: return
+            val transitionedTrackIdResolved = transitionedItem.mediaId
             
             val currentTrack = queueManager.state.value.currentTrack
             android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: queueManager currentTrack=${currentTrack?.trackId}")
             
-            if (transitionedTrackIdResolved != currentTrack?.trackId) {
-                val targetNextTrack = queueManager.state.value.priorityQueue.firstOrNull()
-                    ?: queueManager.getUpcomingContextTracks().firstOrNull()
+            if (currentTrack == null || !transitionedItem.matchesQueueTrack(currentTrack)) {
+                val targetNextTrack = queueManager.peekNext()
                 val targetPrevTrack = queueManager.state.value.history.lastOrNull()
                 
                 android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: mismatch! transitioned=$transitionedTrackIdResolved, targetNext=${targetNextTrack?.trackId}, targetPrev=${targetPrevTrack?.trackId}")
                 
-                if (transitionedTrackIdResolved == targetNextTrack?.trackId) {
+                if (targetNextTrack != null && transitionedItem.matchesQueueTrack(targetNextTrack)) {
                     android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: matches targetNextTrack. Shifting context to next...")
                     queueManager.next()
                     syncExoPlayerPlaylist()
                     saveSnapshot()
                     syncUiState()
-                } else if (transitionedTrackIdResolved == targetPrevTrack?.trackId) {
+                } else if (targetPrevTrack != null && transitionedItem.matchesQueueTrack(targetPrevTrack)) {
                     android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: matches targetPrevTrack. Shifting context to previous...")
                     queueManager.previous(0L)
                     syncExoPlayerPlaylist()
@@ -167,7 +169,7 @@ class PlaybackOrchestrator(
                 } else {
                     android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: external client transition detected to=$transitionedTrackIdResolved. Handling external transition...")
                     scope.launch {
-                        handleExternalTrackTransition(transitionedTrackIdResolved)
+                        handleExternalTrackTransition(transitionedTrackIdResolved, transitionedItem.occurrenceId())
                     }
                 }
             } else {
@@ -268,6 +270,11 @@ class PlaybackOrchestrator(
                     }
                 }
             }
+            val unavailable = queueManager.state.value.currentTrack?.takeIf { it.isAutomaticAudioSource }
+            if (unavailable != null && (isNotFound || isAuthError || isFileNotFound || isParserError)) {
+                queueManager.updateAudioSources(mapOf(unavailable.internalId to unavailable.copy(
+                    contentUri = null, playlistCloudAvailable = false)), mapOf(unavailable.internalId to unavailable))
+            }
             lastPlayerErrorMessage = friendlyMsg
             _uiState.update { current ->
                 current.copy(
@@ -286,6 +293,7 @@ class PlaybackOrchestrator(
      */
     fun connect() {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        observeMusicalResources()
         controllerFuture = MediaController.Builder(context, token).buildAsync().also { future ->
             future.addListener(
                 {
@@ -303,6 +311,8 @@ class PlaybackOrchestrator(
      */
     fun disconnect() {
         scope.launch { stateStore.flushPendingPlaybackSnapshot() }
+        resourceObserver?.cancel()
+        resourceObserver = null
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controller = null
@@ -322,28 +332,87 @@ class PlaybackOrchestrator(
      * Appelé lorsqu'une version audio a été réassignée avec succès.
      * Évince le cache de flux de la piste et rafraîchit immédiatement ExoPlayer si la piste est en cours de lecture.
      */
-    fun onAudioVersionReassigned(trackId: String) {
+    fun onAudioVersionReassigned(trackId: String, expectedOwner: com.aura.music.core.AuthSessionManager.Scope? = stateStore.sessionScope) {
         scope.launch {
-            // Complete disk invalidation before reopening the source; never block the UI on cache I/O.
+            val owner = expectedOwner
+            if (stateStore.sessionScope != owner) return@launch
+            val before = queueManager.state.value
             try {
-                MediaCacheManager.evictTrack(context, trackId)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                android.util.Log.w("PlaybackOrchestrator", "Invalidation du cache indisponible")
-                return@launch // Do not reopen a source whose old bytes could not be invalidated.
+                musicalResourcesProvider?.invoke()?.explicitReplacement(trackId, owner)
+                evictAudioResource(trackId)
+                val affected = before.allOccurrences().filter { it.isAutomaticAudioSource &&
+                    (it.trackId == trackId || it.playlistCloudTrackId == trackId) }
+                val updated = musicalResourcesProvider?.invoke()?.prepare(affected, remember = false).orEmpty()
+                if (stateStore.sessionScope != owner) return@launch
+                val current = queueManager.state.value
+                val expected = current.allOccurrences().filter { it.isAutomaticAudioSource }.associateBy { it.internalId }
+                val active = current.currentTrack
+                queueManager.updateAudioSources(updated.associateBy { it.internalId }, expected)
+                if (active?.trackId == trackId || active?.playlistCloudTrackId == trackId) reopenPreparedAudio()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                lastPlayerErrorMessage = "La nouvelle source audio n’a pas pu être confirmée."
+                controller?.pause()
+                syncUiState()
             }
-            val ctrl = controller ?: return@launch
-            if (_uiState.value.currentTrack?.trackId == trackId) {
-                val currentPos = ctrl.currentPosition
-                val isPlaying = ctrl.isPlaying
-                ctrl.clearMediaItems()
-                syncExoPlayerPlaylist(currentPos)
-                if (isPlaying) {
-                    ctrl.play()
+        }
+    }
+
+    private fun com.aura.music.data.player.QueueState.allOccurrences(): List<QueuedTrack> =
+        (listOfNotNull(currentTrack) + priorityQueue + context?.tracks.orEmpty() + history).distinctBy { it.internalId }
+
+    internal fun observeMusicalResources() {
+        if (resourceObserver?.isActive == true || musicalResourcesProvider == null) return
+        resourceObserver = scope.launch {
+            var owner = stateStore.sessionScope
+            musicalResourcesProvider.invoke().changes.collectLatest {
+                if (owner != stateStore.sessionScope) {
+                    owner = stateStore.sessionScope
+                    invalidatePreparedAccountSources(queueManager, controller)
+                    syncUiState()
+                    return@collectLatest
+                }
+                try {
+                    val before = queueManager.state.value
+                    val sources = before.allOccurrences().filter { it.isAutomaticAudioSource }
+                    if (sources.isEmpty()) return@collectLatest
+                    val updated = musicalResourcesProvider.invoke().prepare(sources, remember = false)
+                    if (owner != stateStore.sessionScope) return@collectLatest
+                    queueManager.updateAudioSources(updated.associateBy { it.internalId }, sources.associateBy { it.internalId })
+                    if (sourceChanged(before.currentTrack, queueManager.state.value.currentTrack)) {
+                        before.currentTrack?.let { evictAudioResource(it.playlistCloudTrackId ?: it.trackId) }
+                        if (owner == stateStore.sessionScope) reopenPreparedAudio()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    lastPlayerErrorMessage = "La disponibilité audio n’a pas pu être confirmée."
+                    controller?.pause()
+                    syncUiState()
                 }
             }
         }
+    }
+
+    private fun sourceChanged(before: QueuedTrack?, after: QueuedTrack?): Boolean =
+        before?.internalId == after?.internalId && (before?.contentUri != after?.contentUri ||
+            before?.playlistCloudTrackId != after?.playlistCloudTrackId ||
+            before?.playlistCloudAvailable != after?.playlistCloudAvailable ||
+            before?.automaticAudioSourceRevision != after?.automaticAudioSourceRevision)
+
+    private fun reopenPreparedAudio() {
+        val ctrl = controller ?: return
+        val active = queueManager.state.value.currentTrack
+        val position = ctrl.currentPosition
+        val playing = ctrl.isPlaying
+        ctrl.clearMediaItems()
+        if (active?.isAutomaticAudioSource == true && active.playlistCloudAvailable == false && active.contentUri == null) {
+            lastPlayerErrorMessage = "La ressource audio n’est plus disponible."
+        } else {
+            lastPlayerErrorMessage = null
+            syncExoPlayerPlaylist(position)
+            if (playing) ctrl.play()
+        }
+        syncUiState()
     }
 
     init {
@@ -354,6 +423,7 @@ class PlaybackOrchestrator(
      * Traite un evenement utilisateur.
      */
     fun onEvent(event: PlayerEvent) {
+        onListeningControl(event, queueManager.state.value.currentTrack)
         when (event) {
             is PlayerEvent.PlayTrack,
             is PlayerEvent.Pause,
@@ -428,11 +498,61 @@ class PlaybackOrchestrator(
                 positionMs = controller?.currentPosition ?: 0L,
                 shuffleEnabled = state.shuffleEnabled,
                 repeatMode = state.repeatMode,
+                playlistOccurrenceId = state.currentTrack?.internalId?.takeIf { state.context?.type == "playlist" },
             )
         }
     }
 
     private fun handlePlay(event: PlayerEvent.PlayTrack) {
+        playbackSelection++
+        playlistPlayRequest?.cancel()
+        if (event.contextTracks.isEmpty()) return
+        if (event.contextType == "playlist") {
+            val owner = stateStore.sessionScope
+            playlistPlayRequest = scope.launch {
+                var tracks = event.contextTracks
+                var selected = tracks.getOrNull(event.startIndex)
+                if (tracks.any { it.playlistCloudAvailable == null }) {
+                    val detail = repository.getPlaylistDetail(event.contextId) ?: return@launch
+                    val rows = detail.tracks
+                    val playback = playlistPlaybackProvider?.invoke()
+                    tracks = playback?.prepare(detail.summary.id, rows) ?: buildPlaylistQueue(rows, emptySet())
+                    playback?.verifyLater(detail.summary.id)
+                    val requested = rows.getOrNull(event.startIndex)?.takeIf { it.trackId == event.trackId }
+                        ?: rows.singleOrNull { it.trackId == event.trackId }
+                    selected = tracks.firstOrNull { it.internalId == requested?.playlistItemId }
+                }
+                if (stateStore.sessionScope != owner) return@launch
+                val index = tracks.indexOfFirst { it.internalId == selected?.internalId }
+                if (index >= 0) playResolved(event.copy(contextTracks = tracks, startIndex = index))
+                else {
+                    lastPlayerErrorMessage = "Aucune source audio confirmée pour ce titre."
+                    syncUiState()
+                }
+            }
+            return
+        }
+        val resources = musicalResourcesProvider
+        if (resources == null || event.contextType !in setOf("search_online_tracks", "artist_online", "album_online", "single_track") &&
+            event.contextTracks.none { it.isAutomaticAudioSource }) { playResolved(event); return }
+        val owner = stateStore.sessionScope
+        val selection = playbackSelection
+        playlistPlayRequest = scope.launch {
+            try {
+                val prepared = resources.invoke().prepare(event.contextTracks)
+                if (owner != stateStore.sessionScope || selection != playbackSelection) return@launch
+                val target = event.contextTracks.getOrNull(event.startIndex)?.internalId
+                val eligible = prepared.filter { it.playlistCloudAvailable != false || it.contentUri != null }
+                val index = eligible.indexOfFirst { it.internalId == target }
+                if (index >= 0) playResolved(event.copy(contextTracks = eligible, startIndex = index))
+                else { lastPlayerErrorMessage = "Aucune source audio confirmée pour ce titre."; syncUiState() }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { lastPlayerErrorMessage = "La source audio n’a pas pu être préparée."; controller?.pause(); syncUiState() }
+        }
+    }
+
+    private fun playResolved(event: PlayerEvent.PlayTrack) {
+        if (event.contextType == "weekly_mix_favorites" && queueManager.state.value.shuffleEnabled) queueManager.toggleShuffle()
         queueManager.setContext(
             type = event.contextType,
             id = event.contextId,
@@ -467,14 +587,12 @@ class PlaybackOrchestrator(
         if (state.repeatMode == RepeatMode.One) {
             android.util.Log.d("PlaybackOrchestrator", "handleNext: RepeatOne active, seeking to 0")
             controller?.seekTo(0)
+            controller?.play()
             return
         }
 
-        val hasNext = state.priorityQueue.isNotEmpty() || 
-            queueManager.getUpcomingContextTracks().isNotEmpty() ||
-            (state.repeatMode == RepeatMode.All && state.context?.tracks?.isNotEmpty() == true)
-
-        if (!hasNext) {
+        val next = queueManager.peekNext()
+        if (next == null) {
             android.util.Log.d("PlaybackOrchestrator", "handleNext: no next track, stopping player")
             controller?.stop()
             queueManager.next() // Update queueState (currentTrack = null, add current to history)
@@ -483,8 +601,17 @@ class PlaybackOrchestrator(
             return
         }
 
-        android.util.Log.d("PlaybackOrchestrator", "handleNext: delegating transition to ExoPlayer seekToNextMediaItem()")
-        controller?.seekToNextMediaItem()
+        val ctrl = controller ?: return
+        if (ctrl.hasNextMediaItem()) {
+            ctrl.seekToNextMediaItem()
+        } else {
+            // The native timeline can lag the queue while a controller command is pending.
+            queueManager.next()
+            syncExoPlayerPlaylist(0L)
+            saveSnapshot()
+            syncUiState()
+        }
+        ctrl.play()
     }
 
     private fun handlePrevious() {
@@ -509,9 +636,24 @@ class PlaybackOrchestrator(
     }
 
     private fun handleAddToQueue(track: QueuedTrack) {
-        queueManager.addToQueue(track)
-        syncExoPlayerPlaylist()
-        syncUiState()
+        val resources = musicalResourcesProvider
+        if (resources == null) { queueManager.addToQueue(track); syncExoPlayerPlaylist(); syncUiState(); return }
+        val owner = stateStore.sessionScope
+        val selection = playbackSelection
+        scope.launch {
+            queuePreparation.withLock {
+                try {
+                    val prepared = resources.invoke().prepare(listOf(track)).single()
+                    if (owner != stateStore.sessionScope || selection != playbackSelection) return@withLock
+                    if (prepared.playlistCloudAvailable == false && prepared.contentUri == null) {
+                        lastPlayerErrorMessage = "Aucune source audio confirmée pour ce titre."
+                    } else queueManager.addToQueue(prepared)
+                    syncExoPlayerPlaylist()
+                    syncUiState()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { lastPlayerErrorMessage = "La source audio n’a pas pu être préparée."; syncUiState() }
+            }
+        }
     }
 
     private fun handleRemoveFromQueue(index: Int) {
@@ -620,7 +762,21 @@ class PlaybackOrchestrator(
     }
 
     private suspend fun restoreSnapshot() {
+        val selection = playbackSelection
+        val owner = stateStore.sessionScope
         val snapshot = stateStore.restore() ?: return
+        if (playbackSelection != selection || stateStore.sessionScope != owner) return
+        if (snapshot.contextType == "playlist") {
+            val playlistId = snapshot.contextId ?: return
+            val tracks = reloadContextTracks("playlist", playlistId)
+            if (playbackSelection != selection || stateStore.sessionScope != owner || tracks.isEmpty()) return
+            val index = snapshot.currentTrackId?.let { findPlaylistResumeIndex(tracks, it, snapshot.playlistOccurrenceId) } ?: -1
+            queueManager.restoreModes(snapshot.shuffleEnabled, snapshot.repeatMode)
+            queueManager.setContext("playlist", playlistId, tracks, index.coerceAtLeast(0))
+            syncExoPlayerPlaylist(if (index < 0) C.TIME_UNSET else snapshot.positionMs)
+            syncUiState()
+            return
+        }
         queueManager.restoreModes(snapshot.shuffleEnabled, snapshot.repeatMode)
         
         snapshot.currentTrackId?.let { trackId ->
@@ -629,25 +785,33 @@ class PlaybackOrchestrator(
                 updateLikedState(trackRow.isLiked)
                 val queuedTrack = QueuedTrack(
                     trackId = trackRow.id,
+                    isrc = trackRow.isrc,
                     title = trackRow.title,
                     artistName = trackRow.artistName,
                     albumTitle = trackRow.albumTitle,
                     contentUri = trackRow.contentUri,
                     durationMs = trackRow.durationMs,
-                    coverUri = null,
-                    source = com.aura.music.domain.player.TrackSource.CONTEXT
+                    coverUri = trackRow.coverUri,
+                    source = com.aura.music.domain.player.TrackSource.CONTEXT,
+                    isDiscovery = snapshot.contextType == "weekly_mix" ||
+                        snapshot.contextType == "weekly_mix_favorites" && !trackRow.isLiked,
                 )
                 
                 val contextType = snapshot.contextType ?: "single_track"
                 val contextId = snapshot.contextId ?: trackRow.id
                 
                 var finalTracks = reloadContextTracks(contextType, contextId)
+                if (playbackSelection != selection || stateStore.sessionScope != owner) return
                 var startIndex = finalTracks.indexOfFirst { it.trackId == trackId }
                 if (startIndex == -1) {
                     finalTracks = listOf(queuedTrack)
                     startIndex = 0
                 }
                 
+                if (contextType in setOf("search_online_tracks", "artist_online", "album_online", "single_track")) {
+                    finalTracks = musicalResourcesProvider?.invoke()?.prepare(finalTracks).orEmpty().ifEmpty { finalTracks }
+                    if (playbackSelection != selection || stateStore.sessionScope != owner) return
+                }
                 queueManager.setContext(
                     type = contextType,
                     id = contextId,
@@ -670,6 +834,7 @@ class PlaybackOrchestrator(
             "favorites" -> repository.getLikedTracks().map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -679,21 +844,21 @@ class PlaybackOrchestrator(
                     source = TrackSource.CONTEXT
                 )
             }
-            "playlist" -> repository.getPlaylistDetail(id)?.tracks?.map { row ->
-                QueuedTrack(
-                    trackId = row.trackId,
-                    title = row.title,
-                    artistName = row.artistName,
-                    albumTitle = row.albumTitle,
-                    contentUri = row.contentUri,
-                    durationMs = row.durationMs,
-                    coverUri = row.coverUri,
-                    source = TrackSource.CONTEXT
-                )
-            } ?: emptyList()
+            "playlist" -> {
+                val detail = repository.getPlaylistDetail(id) ?: if (id.startsWith("playlist:")) {
+                    repository.getPlaylistDetail(id.removePrefix("playlist:"))
+                } else null
+                val playlistId = detail?.summary?.id ?: return emptyList()
+                val tracks = detail.tracks
+                val playlistPlayback = playlistPlaybackProvider?.invoke()
+                val known = playlistPlayback?.prepare(playlistId, tracks) ?: buildPlaylistQueue(tracks, emptySet())
+                playlistPlayback?.verifyLater(playlistId)
+                known
+            }
             "album" -> repository.getAlbumDetail(id)?.tracks?.map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -706,6 +871,7 @@ class PlaybackOrchestrator(
             "artist" -> repository.getArtistDetail(id)?.topTracks?.map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -718,6 +884,7 @@ class PlaybackOrchestrator(
             "library_tracks" -> repository.getAllTracks().map { row ->
                 QueuedTrack(
                     trackId = row.id,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -737,10 +904,10 @@ class PlaybackOrchestrator(
         val state = queueManager.state.value
         
         // Update native repeat mode based on AURA repeat mode
-        ctrl.repeatMode = when (state.repeatMode) {
-            RepeatMode.One -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
+        val nextTrack = queueManager.peekNext()
+        ctrl.repeatMode = if (state.repeatMode == RepeatMode.One ||
+            (state.repeatMode == RepeatMode.All && nextTrack?.internalId == state.currentTrack?.internalId)
+        ) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
         val currentTrack = state.currentTrack ?: run {
             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: currentTrack is null")
@@ -753,11 +920,10 @@ class PlaybackOrchestrator(
         }
 
         val rawPrev = state.history.lastOrNull()
-        val rawNext = state.priorityQueue.firstOrNull() ?: queueManager.getUpcomingContextTracks().firstOrNull()
+        val rawNext = nextTrack
 
-        // Filter out adjacent duplicates of the current track to avoid duplicates in the 3-item sliding window
-        val prev = if (rawPrev?.trackId != currentTrack.trackId) rawPrev else null
-        val next = if (rawNext?.trackId != currentTrack.trackId) rawNext else null
+        val prev = rawPrev?.takeIf { it.internalId != currentTrack.internalId }
+        val next = rawNext?.takeIf { it.internalId != currentTrack.internalId }
         
         if (ctrl.mediaItemCount < 1) {
             val desiredTracks = mutableListOf<QueuedTrack>()
@@ -766,7 +932,8 @@ class PlaybackOrchestrator(
             if (next != null) desiredTracks.add(next)
 
             val mediaItems = desiredTracks.mapNotNull { createMediaItem(it) }
-            val activeIndex = if (prev != null) 1 else 0
+            val activeIndex = mediaItems.indexOfFirst { it.matchesQueueTrack(currentTrack) }
+            if (activeIndex < 0) return
             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: empty playlist. Setting items: ${desiredTracks.map { it.trackId }}, activeIndex=$activeIndex, pos=$initialPositionMs")
             ctrl.setMediaItems(mediaItems, activeIndex, initialPositionMs)
             ctrl.prepare()
@@ -790,11 +957,11 @@ class PlaybackOrchestrator(
         // Safely resolve the index of the current track in ExoPlayer, preferring the active index if it matches.
         var currentIndexInPlayer = -1
         val activeIndex = ctrl.currentMediaItemIndex
-        if (activeIndex in 0 until ctrl.mediaItemCount && ctrl.getMediaItemAt(activeIndex).mediaId == currentTrack_.trackId) {
+        if (activeIndex in 0 until ctrl.mediaItemCount && ctrl.getMediaItemAt(activeIndex).matchesQueueTrack(currentTrack_)) {
             currentIndexInPlayer = activeIndex
         } else {
             for (i in 0 until ctrl.mediaItemCount) {
-                if (ctrl.getMediaItemAt(i).mediaId == currentTrack_.trackId) {
+                if (ctrl.getMediaItemAt(i).matchesQueueTrack(currentTrack_)) {
                     currentIndexInPlayer = i
                     break
                 }
@@ -804,7 +971,8 @@ class PlaybackOrchestrator(
         
         if (currentIndexInPlayer == -1) {
             val mediaItems = desiredTracks.mapNotNull { createMediaItem(it) }
-            val startIndex = if (prev != null) 1 else 0
+            val startIndex = mediaItems.indexOfFirst { it.matchesQueueTrack(currentTrack_) }
+            if (startIndex < 0) return
             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: track not in playlist. Rebuilding: ${desiredTracks.map { it.trackId }}, startIndex=$startIndex, pos=$initialPositionMs")
             ctrl.setMediaItems(mediaItems, startIndex, initialPositionMs)
             ctrl.prepare()
@@ -813,14 +981,15 @@ class PlaybackOrchestrator(
         
         val desiredNext = next
         val hasNextInPlayer = ctrl.mediaItemCount > currentIndexInPlayer + 1
-        val currentNextMediaId = if (hasNextInPlayer) ctrl.getMediaItemAt(currentIndexInPlayer + 1).mediaId else null
+        val currentNextItem = if (hasNextInPlayer) ctrl.getMediaItemAt(currentIndexInPlayer + 1) else null
         
         if (desiredNext != null) {
-            val nextMediaItem = createMediaItem(desiredNext)
+            val nextMediaItem = if (currentNextItem?.matchesQueueTrack(desiredNext) == true) currentNextItem
+                else createMediaItem(desiredNext)
             if (nextMediaItem != null) {
-                if (currentNextMediaId != desiredNext.trackId) {
+                if (currentNextItem?.matchesQueueTrack(desiredNext) != true) {
                     if (hasNextInPlayer) {
-                        android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: removing next item at index ${currentIndexInPlayer + 1} (was $currentNextMediaId)")
+                        android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: removing next item at index ${currentIndexInPlayer + 1}")
                         ctrl.removeMediaItem(currentIndexInPlayer + 1)
                     }
                     android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: adding next item ${desiredNext.trackId} at index ${currentIndexInPlayer + 1}")
@@ -845,12 +1014,13 @@ class PlaybackOrchestrator(
         
         val desiredPrev = prev
         val hasPrevInPlayer = currentIndexInPlayer > 0
-        val currentPrevMediaId = if (hasPrevInPlayer) ctrl.getMediaItemAt(currentIndexInPlayer - 1).mediaId else null
+        val currentPrevItem = if (hasPrevInPlayer) ctrl.getMediaItemAt(currentIndexInPlayer - 1) else null
         
         if (desiredPrev != null) {
-            val prevMediaItem = createMediaItem(desiredPrev)
+            val prevMediaItem = if (currentPrevItem?.matchesQueueTrack(desiredPrev) == true) currentPrevItem
+                else createMediaItem(desiredPrev)
             if (prevMediaItem != null) {
-                if (currentPrevMediaId != desiredPrev.trackId) {
+                if (currentPrevItem?.matchesQueueTrack(desiredPrev) != true) {
                     if (hasPrevInPlayer) {
                         for (i in 0 until currentIndexInPlayer) {
                             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: removing preceding item at index 0 (was ${ctrl.getMediaItemAt(0).mediaId})")
@@ -885,14 +1055,16 @@ class PlaybackOrchestrator(
         } else {
             null
         }
-        val isAlreadyPlayingCurrent = activeMediaItem?.mediaId == currentTrack_.trackId
+        val isAlreadyPlayingCurrent = activeMediaItem?.matchesQueueTrack(currentTrack_) == true
 
         if (initialPositionMs != C.TIME_UNSET) {
-            val targetActiveIndex = if (desiredPrev != null) 1 else 0
+            val targetActiveIndex = (0 until ctrl.mediaItemCount)
+                .firstOrNull { ctrl.getMediaItemAt(it).matchesQueueTrack(currentTrack_) } ?: return
             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: initial restore seek to index $targetActiveIndex, pos $initialPositionMs")
             ctrl.seekTo(targetActiveIndex, initialPositionMs)
         } else if (!isAlreadyPlayingCurrent || ctrl.playbackState == Player.STATE_ENDED) {
-            val targetActiveIndex = if (desiredPrev != null) 1 else 0
+            val targetActiveIndex = (0 until ctrl.mediaItemCount)
+                .firstOrNull { ctrl.getMediaItemAt(it).matchesQueueTrack(currentTrack_) } ?: return
             android.util.Log.d("PlaybackOrchestrator", "syncExoPlayerPlaylist: track changed or ended, seeking to index $targetActiveIndex")
             ctrl.seekTo(targetActiveIndex, 0L)
         }
@@ -904,8 +1076,13 @@ class PlaybackOrchestrator(
     }
 
     private fun createMediaItem(track: QueuedTrack): MediaItem? {
-        val resolution = playbackResolver.resolve(track)
-        val uri = when (resolution) {
+        val uri = if (track.playlistCloudAvailable != null) {
+            track.contentUri ?: if (track.playlistCloudAvailable == true) {
+                val base = java.net.URI(BuildConfig.API_BASE_URL)
+                runCatching { com.aura.music.core.PrivateStreamPolicy(base).uriFor(track.playlistCloudTrackId ?: track.trackId).toString() }
+                    .getOrNull() ?: return null
+            } else return null
+        } else when (val resolution = playbackResolver.resolve(track)) {
             is PlayableResolution.LocalFile -> resolution.uri
             is PlayableResolution.ScopedContent -> resolution.contentUri
             is PlayableResolution.CloudStream -> resolution.streamUrl
@@ -932,6 +1109,7 @@ class PlaybackOrchestrator(
             .setArtist(track.artistName)
             .setAlbumTitle(track.albumTitle)
             .setArtworkUri(artworkUri)
+            .withOccurrence(track.internalId)
             .build()
 
         return MediaItem.Builder()
@@ -941,10 +1119,12 @@ class PlaybackOrchestrator(
             .build()
     }
 
-    private suspend fun handleExternalTrackTransition(trackId: String) {
+    private suspend fun handleExternalTrackTransition(trackId: String, occurrenceId: String?) {
         val state = queueManager.state.value
         val context = state.context
-        val indexInContext = context?.tracks?.indexOfFirst { it.trackId == trackId } ?: -1
+        val indexInContext = context?.tracks?.indexOfFirst {
+            it.trackId == trackId && (occurrenceId == null || it.internalId == occurrenceId)
+        } ?: -1
         if (context != null && indexInContext != -1) {
             queueManager.setContext(
                 type = context.type,
@@ -959,6 +1139,7 @@ class PlaybackOrchestrator(
             if (track != null) {
                 val queuedTrack = QueuedTrack(
                     trackId = track.id,
+                    isrc = track.isrc,
                     title = track.title,
                     artistName = track.artistName,
                     albumTitle = track.albumTitle,

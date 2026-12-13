@@ -45,8 +45,17 @@ data class QueuedTrack(
     val durationMs: Long? = null,
     val coverUri: String? = null,
     val source: TrackSource = TrackSource.CONTEXT,
-    val internalId: String = generateUuid()
-)
+    val internalId: String = generateUuid(),
+    val playlistCloudAvailable: Boolean? = null,
+    val playlistCloudTrackId: String? = null,
+    val isrc: String? = null,
+    /** In-memory provenance/version; null for confirmed user/playlist choices. Never persisted as an authorization. */
+    val automaticAudioSourceRevision: String? = null,
+    /** Origin in the active discovery session, never a library flag or playback authorization. */
+    val isDiscovery: Boolean = false,
+) {
+    val isAutomaticAudioSource: Boolean get() = automaticAudioSourceRevision != null
+}
 
 /**
  * Contexte de lecture actif.

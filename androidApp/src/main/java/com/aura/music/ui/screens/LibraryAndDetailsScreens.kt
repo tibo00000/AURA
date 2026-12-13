@@ -1,6 +1,8 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import java.io.File
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,7 +71,6 @@ import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.ui.draw.scale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -250,9 +251,7 @@ fun LibraryScreen(
     }
 
     val isSearchActive = query.trim().length >= 2
-    val lookupIndex = remember(cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(emptyList(), cloudFiles, syncedCloudTrackIds)
 
     RouteScaffold(
         title = "Bibliothèque",
@@ -390,7 +389,8 @@ fun LibraryScreen(
                     }
                 } else {
                     item {
-                        PlaylistPreviewList(playlists = playlistsState.value.take(6), onOpenPlaylist = onOpenPlaylist)
+                        PlaylistPreviewList(playlists = playlistsState.value.take(6), onOpenPlaylist = onOpenPlaylist,
+                            sourceProviders = rememberPlaylistSourceProviders(repository))
                     }
                 }
                 
@@ -461,7 +461,7 @@ fun LibraryScreen(
                         onAddTrackToPlaylist = { track -> activeTrackForPlaylist = track },
                         onLikeTrack = { track ->
                             scope.launch {
-                                repository.toggleLike(track.id, track.isLiked, "library_search")
+                                repository.toggleLike(track.id, track.isLiked, "library_search", isrc = track.isrc)
                                 refreshTick++
                             }
                         },
@@ -491,6 +491,7 @@ fun LibraryScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "library_search",
                         title = track.title,
                         artistName = track.artistName,
@@ -709,18 +710,7 @@ fun FavoritesScreen(
         }
     }
     val snackbarHostState = remember { SnackbarHostState() }
-    val lookupIndex by produceState(
-        initialValue = remember { TrackLookupIndex.EMPTY },
-        key1 = cloudFiles,
-        key2 = syncedCloudTrackIds
-    ) {
-        value = TrackLookupIndex.buildAsync(
-            allLibraryTracks = emptyList(),
-            cloudFiles = cloudFiles,
-            syncedCloudTrackIds = syncedCloudTrackIds,
-            dispatcher = Dispatchers.Default
-        )
-    }
+    val lookupIndex = rememberTrackLookupIndex(cloudFiles = cloudFiles, syncedCloudTrackIds = syncedCloudTrackIds)
 
     val currentPlayerViewModel by rememberUpdatedState(playerViewModel)
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
@@ -961,7 +951,7 @@ fun FavoritesScreen(
                     val onUnlikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "favorites")
+                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "favorites", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -1131,6 +1121,7 @@ fun FavoritesScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "favorites",
                         title = track.title,
                         artistName = track.artistName,
@@ -1191,7 +1182,7 @@ fun FavoritesScreen(
                 } else {
                     val trackId = t.id
                     pendingDeleteTrackId = trackId
-                        scope.launch {
+                    scope.launch {
                         val pendingIntent = repository.deleteTrack(trackId)
                         if (pendingIntent != null) {
                             try {
@@ -1279,6 +1270,7 @@ fun PlaylistsScreen(
     onNavigateBack: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
 ) {
+    val sourceProviders = rememberPlaylistSourceProviders(repository)
     var refreshTick by remember { mutableIntStateOf(0) }
     val playlistsState = produceState<List<PlaylistListRow>?>(initialValue = null, repository, refreshTick) {
         value = repository.getPlaylists()
@@ -1316,7 +1308,7 @@ fun PlaylistsScreen(
         onNavigateBack = onNavigateBack,
         actions = {
             IconButton(onClick = { showImportDialog = true }) {
-                Icon(Icons.Rounded.CloudDownload, contentDescription = "Importer des playlists", tint = TextSecondary)
+                Icon(AuraCloudIcons.CloudDownload, contentDescription = "Importer des playlists", tint = TextSecondary)
             }
             IconButton(onClick = { showCreateDialog = true }) {
                 Icon(Icons.Rounded.Add, contentDescription = "Créer une playlist", tint = BlazeOrange)
@@ -1436,12 +1428,13 @@ fun PlaylistsScreen(
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
-                            val typeLabel = if (playlist.isPinned) "Épinglée • " else ""
+                            val typeLabel = playlistOriginLabel(sourceProviders[playlist.id], playlist.isPinned)
                             Text(
-                                text = "$typeLabel${playlist.itemCount} titre(s)",
+                                text = "$typeLabel · ${playlist.itemCount} titre(s)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(
@@ -1657,6 +1650,7 @@ fun PlaylistDetailScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = detail.summary.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         title = track.title,
                         artistName = track.artistName,
                         albumTitle = track.albumTitle,
@@ -1753,9 +1747,7 @@ fun ArtistRouteScreen(
     val cloudFiles = cloudFilesState.value
     val isOnline by appContainer.connectivityObserver.isOnline.collectAsState(initial = true)
     val snackbarHostState = remember { SnackbarHostState() }
-    val lookupIndex = remember(artist?.topTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(artist?.topTracks ?: emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(artist?.topTracks ?: emptyList(), cloudFiles, syncedCloudTrackIds)
 
     RouteScaffold(
         topBar = {
@@ -2060,13 +2052,13 @@ fun ArtistRouteScreen(
                         onAddToQueue = { playerViewModel.onEvent(PlayerEvent.AddToQueue(track.toQueuedTrack())) },
                         onLike = {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = false, contextType = "artist", contextId = artistId)
+                                repository.toggleLike(track.id, currentlyLiked = false, contextType = "artist", contextId = artistId, isrc = track.isrc)
                                 refreshTick++
                             }
                         },
                         onUnlike = {
                             scope.launch {
-                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "artist", contextId = artistId)
+                                repository.toggleLike(track.id, currentlyLiked = true, contextType = "artist", contextId = artistId, isrc = track.isrc)
                                 refreshTick++
                             }
                         },
@@ -2094,6 +2086,7 @@ fun ArtistRouteScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "artist",
                         title = track.title,
                         artistName = track.artistName,
@@ -2271,9 +2264,7 @@ fun AlbumRouteScreen(
             return@RouteScaffold
         }
 
-        val lookupIndex = remember(album.tracks, cloudFiles, syncedCloudTrackIds) {
-            TrackLookupIndex.build(album.tracks, cloudFiles, syncedCloudTrackIds)
-        }
+        val lookupIndex = rememberTrackLookupIndex(album.tracks, cloudFiles, syncedCloudTrackIds)
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
@@ -2421,7 +2412,7 @@ fun AlbumRouteScreen(
                 onAddTrackToPlaylist = { track -> activeTrackForPlaylist = track },
                 onLikeTrack = { track ->
                     scope.launch {
-                        repository.toggleLike(track.id, track.isLiked, "album", albumId)
+                        repository.toggleLike(track.id, track.isLiked, "album", albumId, isrc = track.isrc)
                         refreshTick++
                     }
                 },
@@ -2450,6 +2441,7 @@ fun AlbumRouteScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "album",
                         title = track.title,
                         artistName = track.artistName,
@@ -2967,25 +2959,7 @@ private fun DownloadJobRow(
                 // Status indicators
                 when (job.status) {
                     "running" -> {
-                        val progress = job.progressPercent ?: 0f
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        ) {
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = progress / 100f,
-                                color = BlazeOrange,
-                                trackColor = DarkGraphite,
-                                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                            )
-                            Text(
-                                text = "${progress.toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BlazeOrange,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        DownloadJobProgress(job.progressPercent, Modifier.padding(top = 6.dp))
                     }
                     "queued" -> {
                         Text(
@@ -3203,7 +3177,7 @@ fun PlaylistNameDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CloudDownload,
+                                imageVector = AuraCloudIcons.CloudDownload,
                                 contentDescription = null,
                                 tint = BlazeOrange,
                                 modifier = Modifier.size(20.dp)
@@ -3347,6 +3321,7 @@ private fun playPlaylist(
 
 fun PlaylistTrackRow.toTrackListRow(): TrackListRow = TrackListRow(
     id = trackId,
+    isrc = isrc,
     artistId = null,
     albumId = null,
     title = title,
@@ -3520,9 +3495,7 @@ fun LibraryTracksScreen(
 ) {
     var refreshTick by remember { mutableIntStateOf(0) }
     var localTracksList by remember { mutableStateOf<List<TrackListRow>?>(null) }
-    LaunchedEffect(repository, refreshTick, refreshToken) {
-        localTracksList = repository.getAllTracks()
-    }
+    val libraryRevision by repository.searchIndexRevision.collectAsState()
     val scope = rememberCoroutineScope()
     var activeTrackForPlaylist by remember { mutableStateOf<TrackListRow?>(null)}
     var pendingDuplicatePrompt by remember { mutableStateOf<AddToPlaylistResult.AlreadyExists?>(null) }
@@ -3557,12 +3530,13 @@ fun LibraryTracksScreen(
     val appContainer = remember(context) { (context.applicationContext as com.aura.music.AuraApplication).container }
     val cloudFileRepository = appContainer.cloudFileRepository
     val syncedCloudTrackIds by cloudFileRepository.syncedTrackIds.collectAsState(initial = emptySet())
-    val cloudFilesState = produceState(initialValue = emptyList<com.aura.music.data.network.SyncedFileResponseData>(), cloudFileRepository, refreshTick, refreshToken) {
-        cloudFileRepository.listCloudFiles().collect { res ->
-            res.onSuccess { value = it }
-        }
+    val cloudFiles by cloudFileRepository.cachedCloudFiles.collectAsState()
+    LaunchedEffect(repository, refreshTick, refreshToken, libraryRevision, cloudFiles) {
+        localTracksList = repository.getAllTracks()
     }
-    val cloudFiles = cloudFilesState.value
+    LaunchedEffect(cloudFileRepository, refreshTick, refreshToken) {
+        cloudFileRepository.getOrFetchCloudFiles()
+    }
     val isOnline by appContainer.connectivityObserver.isOnline.collectAsState(initial = true)
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -3571,9 +3545,7 @@ fun LibraryTracksScreen(
     var selectedFilter by remember { mutableStateOf("Tous") }
     var showFiltersSection by remember { mutableStateOf(false) }
 
-    val lookupIndex = remember(localTracksList, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracksList ?: emptyList(), cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(localTracksList ?: emptyList(), cloudFiles, syncedCloudTrackIds)
 
     val sortedTracks by remember(localTracksList, selectedSort, selectedFilter, lookupIndex) {
         derivedStateOf {
@@ -3847,7 +3819,7 @@ fun LibraryTracksScreen(
                     val onLikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, false, "library_tracks", "library_tracks")
+                                repository.toggleLike(track.id, false, "library_tracks", "library_tracks", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -3856,7 +3828,7 @@ fun LibraryTracksScreen(
                     val onUnlikeClick = remember(track.id) {
                         {
                             scope.launch {
-                                repository.toggleLike(track.id, true, "library_tracks", "library_tracks")
+                                repository.toggleLike(track.id, true, "library_tracks", "library_tracks", isrc = track.isrc)
                                 refreshTick++
                             }
                             Unit
@@ -3997,6 +3969,7 @@ fun LibraryTracksScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "library_tracks",
                         title = track.title,
                         artistName = track.artistName,

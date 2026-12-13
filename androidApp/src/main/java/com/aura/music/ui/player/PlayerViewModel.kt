@@ -149,6 +149,7 @@ class PlayerViewModel(
                 playlistId = playlistId,
                 trackId = trackId,
                 contextType = "player",
+                isrc = currentTrack?.takeIf { it.trackId == trackId }?.isrc,
                 allowDuplicate = allowDuplicate,
                 title = title,
                 artistName = artistName,
@@ -200,6 +201,7 @@ class PlayerViewModel(
                     currentlyLiked = currentlyLiked,
                     contextType = contextType,
                     contextId = contextId,
+                    isrc = currentTrack.isrc,
                     title = currentTrack.title,
                     artistName = currentTrack.artistName,
                     albumTitle = currentTrack.albumTitle,
@@ -241,6 +243,10 @@ class PlayerViewModel(
                 }
             }
         }
+    }
+
+    fun onAudioVersionReassigned(event: com.aura.music.data.repository.ScopedAudioReplacement) {
+        orchestrator.onAudioVersionReassigned(event.trackId, event.owner)
     }
 
     fun onAudioVersionReassigned(trackId: String) {

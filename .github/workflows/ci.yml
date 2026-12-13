@@ -122,15 +122,15 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Create local.properties if missing
-        run: touch local.properties
+      - name: Configure synthetic HTTPS origin for Android tests
+        run: printf '%s\n' 'API_BASE_URL=https://api.example.invalid' > local.properties
 
       - name: Compile Android Debug, run unit tests & Lint
         run: |
           ./gradlew :shared:testDebugUnitTest :androidApp:testDebugUnitTest :androidApp:compileDebugKotlin :androidApp:lintDebug \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dos.arch=amd64" \
             -Djava.awt.headless=true \
-            --no-daemon --console=plain
+            --no-daemon --console=plain --max-workers=1
 
       - name: Upload Android test & Lint reports
         if: always()
@@ -142,5 +142,7 @@ jobs:
             shared/build/test-results/testDebugUnitTest/*.xml
             androidApp/build/reports/tests/testDebugUnitTest/
             androidApp/build/test-results/testDebugUnitTest/*.xml
+            androidApp/build/reports/tests/testDebugSearchScalability/
+            androidApp/build/test-results/testDebugSearchScalability/*.xml
             androidApp/build/reports/lint-results-debug.*
           if-no-files-found: warn

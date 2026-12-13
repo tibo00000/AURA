@@ -39,9 +39,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,8 @@ import com.aura.music.ui.theme.TextMuted
 import com.aura.music.ui.theme.TextPrimary
 import com.aura.music.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 data class ReassignAudioTarget(
@@ -93,8 +97,45 @@ fun ReassignAudioVersionDialog(
     onDismiss: () -> Unit,
     onAudioReassigned: (jobId: String) -> Unit = {}
 ) {
+    key(trackId) {
+        ReassignAudioVersionDialogContent(
+            initialTitle = initialTitle,
+            initialArtist = initialArtist,
+            userToken = userToken,
+            searchCandidates = { query ->
+                downloadRepository.searchCandidates(userToken, initialArtist, initialTitle, query, limit = 10)
+            },
+            reassignAudio = { candidate ->
+                downloadRepository.reassignAudio(
+                    userToken = userToken,
+                    trackId = trackId,
+                    videoId = candidate.videoId,
+                    title = initialTitle,
+                    artistName = initialArtist,
+                    albumTitle = initialAlbum,
+                    coverUri = candidate.coverUri ?: initialCoverUri
+                )
+            },
+            onDismiss = onDismiss,
+            onAudioReassigned = onAudioReassigned
+        )
+    }
+}
+
+@Composable
+internal fun ReassignAudioVersionDialogContent(
+    initialTitle: String,
+    initialArtist: String,
+    userToken: String,
+    searchCandidates: suspend (String) -> Result<List<YtmCandidateDto>>,
+    reassignAudio: suspend (YtmCandidateDto) -> Result<String>,
+    onDismiss: () -> Unit,
+    onAudioReassigned: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val currentSearch by rememberUpdatedState(searchCandidates)
+    val currentReassignment by rememberUpdatedState(reassignAudio)
 
     var searchQuery by remember { mutableStateOf("$initialArtist $initialTitle".trim()) }
     var candidates by remember { mutableStateOf<List<YtmCandidateDto>?>(null) }
@@ -104,28 +145,31 @@ fun ReassignAudioVersionDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Recherche automatique avec debounce de 400 ms
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQuery, userToken) {
         val query = searchQuery.trim()
+        candidates = null
+        errorMessage = null
         if (query.isEmpty()) {
             candidates = emptyList()
             isLoading = false
             return@LaunchedEffect
         }
 
-        delay(400)
         isLoading = true
-        errorMessage = null
+        delay(400)
 
-        val results = downloadRepository.searchCandidates(
-            userToken = userToken,
-            artist = initialArtist,
-            title = initialTitle,
-            query = query,
-            limit = 10
-        )
-        candidates = results
+        val results = currentSearch(query)
+        currentCoroutineContext().ensureActive()
+        candidates = results.getOrNull()?.filter { it.videoId.isNotBlank() }?.distinctBy { it.videoId }
+        errorMessage = results.exceptionOrNull()?.message
+            ?: if (results.isFailure) "Impossible de rechercher les versions audio." else null
         isLoading = false
     }
+
+    // LazyColumn composes/measures later: capture an immutable list, never the
+    // nullable search state that the next keystroke clears in LaunchedEffect.
+    val displayedCandidates = candidates
+    val displayedError = errorMessage
 
     Dialog(onDismissRequest = { if (!isSubmitting) onDismiss() }) {
         Surface(
@@ -156,12 +200,18 @@ fun ReassignAudioVersionDialog(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = "Ce choix remplace la version partagée pour tous les utilisateurs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
 
                 // Champ de recherche
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
+                    enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Rechercher sur YouTube Music...", color = TextMuted) },
                     singleLine = true,
@@ -174,7 +224,7 @@ fun ReassignAudioVersionDialog(
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            IconButton(onClick = { searchQuery = "" }, enabled = !isSubmitting) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Effacer",
@@ -194,9 +244,9 @@ fun ReassignAudioVersionDialog(
                 )
 
                 // Message d'erreur éventuel
-                if (errorMessage != null) {
+                if (displayedError != null) {
                     Text(
-                        text = errorMessage!!,
+                        text = displayedError,
                         color = SemanticError,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -214,10 +264,11 @@ fun ReassignAudioVersionDialog(
                         isLoading -> {
                             CircularProgressIndicator(color = BlazeOrange, strokeWidth = 2.5.dp)
                         }
-                        candidates == null -> {
+                        displayedCandidates == null && displayedError != null -> Unit
+                        displayedCandidates == null -> {
                             CircularProgressIndicator(color = BlazeOrange, strokeWidth = 2.5.dp)
                         }
-                        candidates!!.isEmpty() -> {
+                        displayedCandidates.isEmpty() -> {
                             Text(
                                 text = "Aucune proposition trouvée pour cette recherche.",
                                 color = TextMuted,
@@ -229,7 +280,7 @@ fun ReassignAudioVersionDialog(
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(candidates!!, key = { it.videoId }) { candidate ->
+                                items(displayedCandidates, key = { it.videoId }) { candidate ->
                                     val isCurrentCandidateSubmitting = isSubmitting && selectedVideoId == candidate.videoId
 
                                     Card(
@@ -296,6 +347,7 @@ fun ReassignAudioVersionDialog(
 
                                             // Bouton d'écoute / aperçu sur YouTube externe
                                             IconButton(
+                                                enabled = !isSubmitting,
                                                 onClick = {
                                                     try {
                                                         val intent = Intent(
@@ -324,15 +376,7 @@ fun ReassignAudioVersionDialog(
                                                         isSubmitting = true
                                                         selectedVideoId = candidate.videoId
                                                         coroutineScope.launch {
-                                                            val result = downloadRepository.reassignAudio(
-                                                                userToken = userToken,
-                                                                trackId = trackId,
-                                                                videoId = candidate.videoId,
-                                                                title = initialTitle,
-                                                                artistName = initialArtist,
-                                                                albumTitle = initialAlbum,
-                                                                coverUri = candidate.coverUri ?: initialCoverUri
-                                                            )
+                                                            val result = currentReassignment(candidate)
                                                             if (result.isSuccess) {
                                                                 val newJobId = result.getOrThrow()
                                                                 onAudioReassigned(newJobId)

@@ -22,6 +22,8 @@ from app.core.aura_id_codec import parse_aura_id
 from app.core.id_generator import generate_id
 from app.domain.models import DownloadJob
 from app.providers.deezer.client import DeezerClient
+from app.services.catalogue_metadata import download_metadata, merge_metadata
+from app.services.audio_matching import artist_match_score, title_match_score
 from app.services.exceptions import AmbiguousMutation, BadRequest, Conflict, NotFound, ProviderUnavailable, RequiresResolutionException
 from app.services.download_lifecycle import (
     AdmissionIntent, DownloadAttempt, TaskSupervisor, blocking, cleanup_legacy_files, drain, legacy_audio, regular_file, validate_job_id,
@@ -34,6 +36,10 @@ from app.services.replacement_history import ReplacementHistory
 
 
 logger = logging.getLogger(__name__)
+
+class _DownloadStartUnavailable(ProviderUnavailable):
+    """The job could not enter its running state before touching audio."""
+
 
 def _resolve_downloads_dir() -> Path:
     env_dir = os.getenv("DOWNLOADS_DIR")
@@ -179,10 +185,10 @@ def _is_valid_audio_file(file_path: Path, min_size_bytes: int = 16) -> tuple[boo
         return False, "application/octet-stream"
 
 
-def _find_globally_cached_track(track_id):
+def _find_globally_cached_track(track_id, *, aliases=None):
     """Pure lookup in the native-published namespace; never backfill on read."""
     try:
-        return download_cache.lookup(_get_sync_base(), track_id)
+        return download_cache.lookup(_get_sync_base(), track_id, aliases=aliases)
     except (OSError, ValueError):
         return None
 
@@ -194,6 +200,7 @@ def _link_cached_track_to_user(
     cached_audio: Path,
     metadata: dict,
     override_metadata: Optional[dict] = None,
+    *, replace_audio: bool = False,
 ) -> bool:
     """
     Crée un hardlink atomique depuis le cache global vers le répertoire personnel d'un utilisateur.
@@ -203,27 +210,66 @@ def _link_cached_track_to_user(
     import json
     import shutil
     import tempfile
-    trusted = _find_globally_cached_track(track_id)
-    if not trusted or trusted[0] != cached_audio:
-        return False
-    metadata = trusted[1]
     try:
-        user_dir = _get_sync_base() / hashlib.sha256(user_id.encode('utf-8')).hexdigest()
-        if user_dir.is_symlink() or user_dir.is_junction():
-            return False
-        user_dir.mkdir(parents=True, exist_ok=True)
-        target_audio = user_dir / (_get_track_key(track_id) + '.audio')
-        target_json = target_audio.with_suffix('.json')
-        now = datetime.now(timezone.utc).isoformat()
-        user_meta = {**metadata, 'track_id': track_id, 'synced': True,
-                     'uploaded_at': now, 'updated_at': now, 'cache_origin': 'native_v1'}
-        if override_metadata:
-            for name in ('title', 'artist_name', 'album_title', 'cover_uri', 'duration_ms', 'artist_id', 'album_id'):
-                if override_metadata.get(name):
-                    user_meta[name] = override_metadata[name]
-        with cached_audio.open('rb') as stream:
-            user_meta['cache_sha256'] = __import__('hashlib').file_digest(stream, 'sha256').hexdigest()
         with _STORAGE_LOCK:
+            trusted = _find_globally_cached_track(track_id)
+            if not trusted or trusted[0] != cached_audio:
+                return False
+            metadata = trusted[1]
+            user_dir = _get_sync_base() / hashlib.sha256(user_id.encode('utf-8')).hexdigest()
+            if user_dir.is_symlink() or user_dir.is_junction():
+                return False
+            user_dir.mkdir(parents=True, exist_ok=True)
+            target_audio = user_dir / (_get_track_key(track_id) + '.audio')
+            target_json = target_audio.with_suffix('.json')
+            if any(path.is_symlink() or path.is_junction() for path in (target_audio, target_json)):
+                return False
+            existing = json.loads(target_json.read_text(encoding='utf-8')) if regular_file(target_json) else None
+            if existing is not None and (not isinstance(existing, dict) or existing.get('track_id') != track_id):
+                return False
+            with cached_audio.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            keep_audio = target_audio.exists() and not replace_audio
+            if keep_audio:
+                if not regular_file(target_audio) or not existing or existing.get('cache_origin') != 'native_v1':
+                    return False  # Automatic metadata enrichment never adopts a private upload.
+                with target_audio.open('rb') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                        return False
+            user_meta = merge_metadata(existing or metadata, metadata, source='native_cache:' + track_id, preserve_isrc=replace_audio)
+            user_meta = merge_metadata(user_meta, override_metadata or {}, source='acquisition_hint:' + track_id, preserve_isrc=replace_audio)
+            discovery_only = (override_metadata or {}).get('_discovery_only') is True
+            if not discovery_only and not (replace_audio and existing):
+                user_meta.update(library_visible=True, library_added_explicitly=True)
+            elif not existing:
+                user_meta['library_visible'] = False
+            now = datetime.now(timezone.utc).isoformat()
+            user_meta.update(track_id=track_id, synced=True, cache_origin='native_v1', cache_sha256=digest,
+                             size_bytes=cached_audio.stat().st_size,
+                             mime_type=metadata.get('mime_type') or 'audio/mpeg')
+            if not existing:
+                user_meta['uploaded_at'] = now
+            # Only a personal audio publication is an acquisition. Never inherit
+            # another owner's/global-cache date or date a metadata-only relink.
+            user_meta.pop('cloud_acquired_at', None)
+            if not keep_audio:
+                user_meta['cloud_acquired_at'] = now
+            elif existing and existing.get('cloud_acquired_at'):
+                user_meta['cloud_acquired_at'] = existing['cloud_acquired_at']
+            if keep_audio and user_meta == existing:
+                from app.services.personal_audio_catalogue import notify_personal
+                notify_personal(_get_sync_base(),user_id,track_id)
+                return True
+            user_meta['updated_at'] = now
+            if keep_audio:
+                staged_json = stage_json(target_json, user_meta)
+                try:
+                    os.replace(staged_json, target_json)
+                finally:
+                    staged_json.unlink(missing_ok=True)
+                from app.services.personal_audio_catalogue import notify_personal
+                notify_personal(_get_sync_base(),user_id,track_id)
+                return True
             fd, temporary = tempfile.mkstemp(dir=user_dir, prefix='_link_')
             os.close(fd)
             temp = Path(temporary)
@@ -241,14 +287,17 @@ def _link_cached_track_to_user(
                     staged_json.unlink(missing_ok=True)
             finally:
                 temp.unlink(missing_ok=True)
+        from app.services.personal_audio_catalogue import notify_personal
+        notify_personal(_get_sync_base(),user_id,track_id)
         return True
-    except OSError:
+    except (OSError, ValueError, TypeError):
         logger.warning('Personal cache link unavailable')
         return False
 
 
 def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, artist_name=None,
-        album_title=None, duration_ms=None, artist_id=None, album_id=None, cover_uri=None, *, attempt=None):
+        album_title=None, duration_ms=None, artist_id=None, album_id=None, cover_uri=None, *, artists=None,
+        recording_metadata=None, metadata_provenance=None, attempt=None, discovery_only=False):
     """Publish only an authorized attempt's private native output, never an arbitrary file."""
     if (attempt is None or attempt.job.user_id != user_id or attempt.job.track_id != track_id
             or attempt.cancelled.is_set() or attempt.workspace is None
@@ -263,10 +312,17 @@ def _auto_register_in_sync_files(user_id, track_id, audio_file, title=None, arti
     now = datetime.now(timezone.utc).isoformat()
     metadata = dict(track_id=track_id, synced=True, size_bytes=audio_file.stat().st_size,
         mime_type=mime, title=title, artist_name=artist_name, album_title=album_title,
-        duration_ms=duration_ms, artist_id=artist_id, album_id=album_id, cover_uri=cover_uri,
+        duration_ms=duration_ms, artist_id=artist_id, album_id=album_id, cover_uri=cover_uri, artists=artists or [],
         uploaded_at=now, updated_at=now)
-    cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata)
-    return _link_cached_track_to_user(user_id, track_id, cached, metadata)
+    if recording_metadata:
+        metadata['recording_metadata'] = recording_metadata
+    if metadata_provenance:
+        metadata['metadata_provenance'] = metadata_provenance
+    cached = download_cache.publish(_get_sync_base(), track_id, audio_file, metadata,
+                                    preserve_isrc=attempt.job.operation_type == "manual_reassign")
+    return _link_cached_track_to_user(user_id, track_id, cached, metadata,
+                                     override_metadata={'_discovery_only': True} if discovery_only else None,
+                                     replace_audio=attempt.job.operation_type == 'manual_reassign')
 
 
 def _propagate_reassigned_track_to_all_users(
@@ -277,6 +333,7 @@ def _propagate_reassigned_track_to_all_users(
     album_title: Optional[str] = None,
     duration_ms: Optional[int] = None,
     cover_uri: Optional[str] = None,
+    artists=None,
 ) -> None:
     """
     Met à jour les hardlinks et metadata.json pour tous les utilisateurs ayant déjà ce track_id
@@ -319,10 +376,7 @@ def _propagate_reassigned_track_to_all_users(
                         data['cache_sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
                     data['updated_at'] = datetime.now(timezone.utc).isoformat()
                     data['size_bytes'] = cached_audio.stat().st_size
-                    for name, value in dict(title=title, artist_name=artist_name, album_title=album_title,
-                                           duration_ms=duration_ms, cover_uri=cover_uri).items():
-                        if value:
-                            data[name] = value
+                    data = merge_metadata(data, trusted[1], source='native_reassignment:' + track_id, preserve_isrc=True)
                     staged_json = stage_json(meta, data)
                     try:
                         replace_pair(staged, audio, staged_json, meta, _get_sync_base())
@@ -491,7 +545,7 @@ class DownloadService:
             logger.warning("Could not execute startup stale jobs sweep: %s", e)
 
     def _resolve_official_video_id(
-        self, artist: str, title: str, album: Optional[str] = None
+        self, artist: str, title: str, album: Optional[str] = None, *, strict: bool = False
     ) -> Optional[str]:
         """
         Surgical targeting strategy for official releases on YouTube Music.
@@ -521,19 +575,8 @@ class DownloadService:
                         continue
                     found_artist = artists_found[0].get("name", "")
                     
-                    # Fuzzy match artist name (case-insensitive) with collaboration support
                     direct_ratio = fuzz.ratio(artist.lower(), found_artist.lower())
-                    max_ratio = direct_ratio
-                    if direct_ratio < 75:
-                        candidate_artists = [a.get("name", "").strip() for a in artists_found if a.get("name")]
-                        if found_artist:
-                            split_names = re.split(r",\s*|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+vs\.?\s+|\s+x\s+", found_artist, flags=re.IGNORECASE)
-                            for s in split_names:
-                                s_clean = s.strip()
-                                if s_clean and s_clean not in candidate_artists:
-                                    candidate_artists.append(s_clean)
-                        individual_ratios = [fuzz.ratio(artist.lower(), cand.lower()) for cand in candidate_artists if cand]
-                        max_ratio = max([direct_ratio] + individual_ratios) if individual_ratios else direct_ratio
+                    max_ratio = artist_match_score(artist, [a.get("name", "") for a in artists_found])
 
                     logger.info("YTM Step A: found album %r by artist %r, fuzzy ratio=%d%% (direct=%d%%)", item.get("title"), found_artist, max_ratio, direct_ratio)
                     
@@ -559,16 +602,7 @@ class DownloadService:
                             if not track_title or not track_video_id:
                                 continue
                                 
-                            score = -1
-                            # Case-insensitive perfect match (100)
-                            if track_title.strip().lower() == title.strip().lower():
-                                score = 100
-                            # Content match (99)
-                            elif title.strip().lower() in track_title.strip().lower():
-                                score = 99
-                            # Partial match (fuzz.ratio)
-                            else:
-                                score = fuzz.ratio(title.lower(), track_title.lower())
+                            score = title_match_score(title, track_title)
                                 
                             logger.info("YTM Step C: scoring album track %r (videoId=%s) -> score=%d", track_title, track_video_id, score)
                             
@@ -585,20 +619,22 @@ class DownloadService:
                             return resolved_id
             except Exception as e:
                 logger.error("YTM Targeted Search: Exception during album strategy: %s", e, exc_info=True)
+                if strict:
+                    raise ProviderUnavailable("Audio catalogue temporarily unavailable") from None
 
         # Fallback to smart song search
         if not resolved_id:
             logger.info("Album strategy failed or skipped, trying smart song search fallback")
-            resolved_id = self._smart_song_search(artist, title)
+            resolved_id = self._smart_song_search(artist, title, strict=True) if strict else self._smart_song_search(artist, title)
             
         if resolved_id:
             return resolved_id
             
         # If still not found or score < 75%, trigger RequiresResolutionException
-        candidates = self._fetch_5_candidates(artist, title)
+        candidates = self._fetch_5_candidates(artist, title, strict=True) if strict else self._fetch_5_candidates(artist, title)
         raise RequiresResolutionException(candidates=candidates)
 
-    def _smart_song_search(self, artist: str, title: str) -> Optional[str]:
+    def _smart_song_search(self, artist: str, title: str, *, strict: bool = False) -> Optional[str]:
         """
         Smart fallback searching songs and filtering for high confidence match.
         """
@@ -623,27 +659,8 @@ class DownloadService:
                 
                 # Compute fuzzy scores
                 direct_artist_ratio = fuzz.ratio(artist.lower(), found_artist.lower())
-                title_ratio = fuzz.ratio(title.lower(), found_title.lower())
-                
-                # Evaluation of artist match (direct or collaboration)
-                effective_artist_ratio = direct_artist_ratio
-                if direct_artist_ratio < 75 and title_ratio >= 80:
-                    candidate_artists = [a.get("name", "").strip() for a in artists_found if a.get("name")]
-                    if found_artist:
-                        split_names = re.split(r",\s*|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+vs\.?\s+|\s+x\s+", found_artist, flags=re.IGNORECASE)
-                        for s in split_names:
-                            s_clean = s.strip()
-                            if s_clean and s_clean not in candidate_artists:
-                                candidate_artists.append(s_clean)
-                    
-                    individual_ratios = [fuzz.ratio(artist.lower(), cand.lower()) for cand in candidate_artists if cand]
-                    max_individual_ratio = max(individual_ratios) if individual_ratios else 0
-                    
-                    # Strict guard: only accept collaboration if an individual artist matches >= 80%
-                    if max_individual_ratio >= 80:
-                        effective_artist_ratio = max_individual_ratio
-                        logger.info("YTM Smart Song Search: collaboration detected for %r in %r (individual ratio=%d%%)",
-                                    artist, found_artist, max_individual_ratio)
+                title_ratio = title_match_score(title, found_title)
+                effective_artist_ratio = artist_match_score(artist, [a.get("name", "") for a in artists_found])
                 
                 # Combined score
                 score = (effective_artist_ratio + title_ratio) / 2
@@ -661,6 +678,8 @@ class DownloadService:
             return None
         except Exception as e:
             logger.error("YTM Smart Song Search error: %s", e)
+            if strict:
+                raise ProviderUnavailable("Audio catalogue temporarily unavailable") from None
             return None
 
     def search_candidates(
@@ -669,6 +688,7 @@ class DownloadService:
         title: str = "",
         query: Optional[str] = None,
         limit: int = 10,
+        strict: bool = False,
     ) -> List[dict]:
         """Fetch candidate songs from YTM search for user choice (with 5-minute in-memory cache)."""
         clean_artist = (artist or "").strip()
@@ -719,11 +739,13 @@ class DownloadService:
             return candidates
         except Exception as e:
             logger.error("Failed to fetch YTM candidates: %s", e)
+            if strict:
+                raise ProviderUnavailable("Audio catalogue temporarily unavailable") from None
             return []
 
-    def _fetch_5_candidates(self, artist: str, title: str) -> List[dict]:
+    def _fetch_5_candidates(self, artist: str, title: str, *, strict: bool = False) -> List[dict]:
         """Fetch 5 candidate songs from YTM search for user choice."""
-        return self.search_candidates(artist=artist, title=title, limit=5)
+        return self.search_candidates(artist=artist, title=title, limit=5, strict=True) if strict else self.search_candidates(artist=artist, title=title, limit=5)
 
     def _job_gate(self, job_id: str) -> asyncio.Lock:
         return self._job_gates[hash(job_id) % len(self._job_gates)]
@@ -766,6 +788,47 @@ class DownloadService:
     async def create_job(self, user_id, track_id, provider_name='youtube', source_hint=None):
         return await self._command(self._admit_create(user_id, track_id, provider_name, source_hint))
 
+    async def admit_playlist_acquisition(self, user_id, track_id, reserved_job_id, linked_job_id, source_hint, lease_token, retry=False):
+        validate_job_id(reserved_job_id)
+        return await self._command(
+            self._admit_playlist_acquisition(user_id, track_id, reserved_job_id, linked_job_id, source_hint, lease_token, retry)
+        )
+
+    async def _admit_playlist_acquisition(self, user_id, track_id, reserved_job_id, linked_job_id, source_hint, lease_token, retry):
+        async with self._admission(user_id, track_id):
+            resumed = await self._resume_pending_pair(user_id, track_id)
+            if resumed is not None:
+                return resumed
+            job_id = linked_job_id or reserved_job_id
+            async with self._job_gate(job_id):
+                try:
+                    current = await blocking(self.get_job, user_id, job_id)
+                except NotFound:
+                    if linked_job_id is not None:
+                        raise
+                else:
+                    if current.track_id != track_id:
+                        raise Conflict('Download track changed concurrently')
+                    orphaned = current.status in ('queued', 'running') and current.id not in self._attempts
+                    retryable = retry and current.status in ('failed', 'cancelled', 'succeeded')
+                    if orphaned or retryable:
+                        if current.playlist_acquisition and current.id == reserved_job_id and source_hint is not None:
+                            return await self._restart_locked(current, increment=True, source_hint=source_hint, playlist_lease=lease_token)
+                        if current.playlist_acquisition and current.id == reserved_job_id and source_hint is None:
+                            return None
+                    # An independently started job keeps its own retry policy.
+                    # A playlist retry can admit a new, authorized attempt under its reservation.
+                    if not retryable or current.playlist_acquisition or source_hint is None:
+                        return current
+            rows = await blocking(lambda: self.supabase.table('download_jobs').select('*').eq(
+                'user_id', user_id).eq('track_id', track_id).in_(
+                    'status', ['queued', 'running', 'requires_resolution']).order('created_at', desc=True).limit(1).execute().data)
+            if rows or source_hint is None:
+                return DownloadJob.from_dict(rows[0]) if rows else None
+            return await self._create_job(
+                user_id, track_id, 'youtube', source_hint, reserved_job_id=reserved_job_id, playlist_lease=lease_token,
+            )
+
     async def _admit_create(self, user_id, track_id, provider_name, source_hint):
         if not track_id.startswith('trk_'):
             raise BadRequest('Invalid track ID format. Must start with trk_')
@@ -781,16 +844,28 @@ class DownloadService:
                 and actual.track_id == expected.track_id and actual.status == expected.status
                 and actual.attempt_count == expected.attempt_count
                 and actual.operation_type == expected.operation_type
+                and actual.playlist_acquisition == expected.playlist_acquisition
                 and actual.created_at == expected.created_at)
 
-    async def _write_admission(self, intent):
+    async def _write_admission(self, intent, playlist_lease=None):
         """Caller holds admission then job guard; replay targets the same ID/CAS."""
         job = intent.job
-        self._pending_admissions[job.id] = intent
+        if playlist_lease is None:
+            self._pending_admissions[job.id] = intent
         try:
             if intent.previous is None:
-                result = await blocking(lambda: self.supabase.table('download_jobs').insert(job.to_dict()).execute())
-                data = getattr(result, 'data', None)
+                if playlist_lease is None:
+                    result = await blocking(lambda: self.supabase.table('download_jobs').insert(job.to_dict()).execute())
+                    data = getattr(result, 'data', None)
+                else:
+                    result = await blocking(lambda: self.supabase.rpc('aura_insert_playlist_download_job', {
+                        'p_user_id': job.user_id, 'p_track_id': job.track_id,
+                        'p_lease_token': playlist_lease, 'p_job': job.to_dict(),
+                    }).execute())
+                    row = getattr(result, 'data', None)
+                    if row is None:
+                        raise Conflict('Playlist acquisition lease changed')
+                    data = [row]
                 if not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], dict):
                     raise AmbiguousMutation('Download insertion response is ambiguous')
                 try:
@@ -798,7 +873,17 @@ class DownloadService:
                 except Exception:
                     raise AmbiguousMutation('Download insertion could not be verified') from None
             else:
-                confirmed = await blocking(self._mutate_job, intent.previous, intent.changes)
+                if playlist_lease is None:
+                    confirmed = await blocking(self._mutate_job, intent.previous, intent.changes)
+                else:
+                    row = await blocking(lambda: self.supabase.rpc('aura_restart_playlist_download_job', {
+                        'p_user_id': job.user_id, 'p_track_id': job.track_id, 'p_lease_token': playlist_lease,
+                        'p_job_id': job.id, 'p_status': intent.previous.status,
+                        'p_attempt': intent.previous.attempt_count,
+                    }).execute().data)
+                    if row is None:
+                        raise Conflict('Playlist acquisition lease or attempt changed')
+                    confirmed = DownloadJob.from_dict(row)
             if not self._same_admission(confirmed, job):
                 raise AmbiguousMutation('Download admission could not be verified')
         except AmbiguousMutation:
@@ -826,9 +911,9 @@ class DownloadService:
         self._pending_admissions.pop(job.id, None)
         return confirmed
 
-    async def _insert_owned_job(self, job, source_hint=None):
+    async def _insert_owned_job(self, job, source_hint=None, playlist_lease=None):
         async with self._job_gate(job.id):
-            await self._write_admission(AdmissionIntent(job, source_hint=source_hint))
+            await self._write_admission(AdmissionIntent(job, source_hint=source_hint), playlist_lease)
 
     async def _resume_pending_pair(self, user_id, track_id):
         """Reconcile under admission before any pair mutation is allowed."""
@@ -873,7 +958,7 @@ class DownloadService:
         if any(row['id'] != job.id for row in rows):
             raise Conflict('Another download is already active for this track')
 
-    async def _create_job(self, user_id, track_id, provider_name, source_hint):
+    async def _create_job(self, user_id, track_id, provider_name, source_hint, *, reserved_job_id=None, playlist_lease=None):
         def read_existing():
             return (self.supabase.table('download_jobs').select('*').eq('user_id', user_id)
                     .eq('track_id', track_id).execute().data)
@@ -897,13 +982,23 @@ class DownloadService:
                 if existing.status in ('queued', 'running', 'requires_resolution'):
                     return existing
                 if existing.status == 'succeeded':
+                    if reserved_job_id is not None:
+                        continue
                     if await blocking(legacy_audio, DOWNLOADS_DIR, existing.id):
+                        if (source_hint or {}).get('_discovery_only') is not True:
+                            from app.services.discovery_library import library_visible, promote
+                            if not await blocking(library_visible, user_id, track_id):
+                                await blocking(promote, user_id, track_id)
                         return existing
                     return await self._restart_locked(existing, source_hint=source_hint)
         now = datetime.now(timezone.utc)
-        job = DownloadJob(id=generate_id('job'), user_id=user_id, track_id=track_id,
-                          provider_name=provider_name, status='queued', created_at=now, updated_at=now)
-        await self._insert_owned_job(job, source_hint)
+        job = DownloadJob(id=reserved_job_id or generate_id('job'), user_id=user_id, track_id=track_id,
+                          provider_name=provider_name, status='queued', created_at=now, updated_at=now,
+                          playlist_acquisition=playlist_lease is not None)
+        if playlist_lease is None:
+            await self._insert_owned_job(job, source_hint)
+        else:
+            await self._insert_owned_job(job, source_hint, playlist_lease)
         track_lock = await self._get_track_lock(track_id)
         if not track_lock.locked():
             async with track_lock:
@@ -1009,18 +1104,44 @@ class DownloadService:
             raise BadRequest('A shared replacement requires a new explicit video selection; resolve or reassign')
         return {**source_hint, 'resolved_video_id': video_id.strip()}
 
-    async def _restart_locked(self, job, *, increment=False, source_hint=None, explicit_resolution=False):
+    async def _restart_locked(self, job, *, increment=False, source_hint=None, explicit_resolution=False, playlist_lease=None):
+        if job.playlist_acquisition and playlist_lease is None:
+            raise Conflict('Retry this acquisition from the playlist')
         source_hint = self._restart_source(job, source_hint, explicit_resolution=explicit_resolution)
         await self._ensure_pair_available(job)
         changes = dict(status='queued', progress_percent=0.0, error_code=None,
                        error_message=None, candidates=[], attempt_count=job.attempt_count + int(increment))
         expected = DownloadJob.from_dict({**job.to_dict(), **changes})
-        updated = await self._write_admission(AdmissionIntent(expected, job, changes, source_hint))
+        if playlist_lease is None:
+            updated = await self._write_admission(AdmissionIntent(expected, job, changes, source_hint))
+        else:
+            updated = await self._write_admission(AdmissionIntent(expected, job, changes, source_hint), playlist_lease)
         self._start_download_task(updated, source_hint)
         return updated
 
     async def retry_job(self, user_id, job_id):
         return await self._command(self._admit_restart(user_id, job_id, increment=True))
+
+    async def resume_background_job(self, user_id, job_id, source_hint):
+        """Resume a persisted normal job after process restart (single API worker).
+
+        Internal scheduler only; existing owner/pair gates and SQL CAS still apply.
+        Active attempts, playlist leases and manual audio replacements are untouched.
+        """
+        async def resume():
+            snapshot = await blocking(self.get_job, user_id, job_id)
+            async with self._admission(user_id, snapshot.track_id):
+                resumed = await self._resume_pending_pair(user_id, snapshot.track_id)
+                if resumed is not None:
+                    return resumed
+                async with self._job_gate(job_id):
+                    current = await blocking(self.get_job, user_id, job_id)
+                    if current.playlist_acquisition or current.operation_type == 'manual_reassign':
+                        raise Conflict('Background job ownership changed')
+                    if job_id in self._attempts or current.status not in ('queued', 'running'):
+                        return current
+                    return await self._restart_locked(current, source_hint=source_hint)
+        return await self._command(resume())
 
     async def resolve_job(self, user_id, job_id, video_id):
         return await self._command(self._admit_restart(user_id, job_id,
@@ -1031,6 +1152,8 @@ class DownloadService:
         async with self._admission(user_id, snapshot.track_id):
             async with self._job_gate(job_id):
                 current = await blocking(self.get_job, user_id, job_id)
+                if current.playlist_acquisition:
+                    raise Conflict('Retry this acquisition from the playlist')
                 self._restart_source(current, source_hint, explicit_resolution=not increment)
                 if current.operation_type == 'manual_reassign' and any(
                         intent.job.user_id == user_id and intent.job.track_id == snapshot.track_id
@@ -1055,8 +1178,11 @@ class DownloadService:
         return await self._command(self._admit_reassign(user_id, track_id, video_id, source_hint))
 
     async def _admit_reassign(self, user_id, track_id, video_id, source_hint):
-        if not track_id.startswith('trk_'):
-            raise BadRequest('Invalid track ID format. Must start with trk_')
+        # Preserve persisted legacy identities; changing their prefix would target
+        # a different audio/cache key and leave the original recording untouched.
+        if (not isinstance(track_id, str) or len(track_id) > 250
+                or not re.fullmatch(r'(?:trk_|track[:_])[A-Za-z0-9_:-]+', track_id)):
+            raise BadRequest('Invalid track ID format for audio replacement')
         if not video_id or not video_id.strip():
             raise BadRequest('A valid video_id must be provided')
         async with self._admission(user_id, track_id):
@@ -1176,7 +1302,7 @@ class DownloadService:
             return True
         return await self._with_attempt(attempt, update)
 
-    async def _record_stopped_attempt(self, attempt, *, failed=False):
+    async def _record_stopped_attempt(self, attempt, *, failed=False, start_unavailable=False):
         """A stopped attempt may only finish its own still-active row, never publish.
 
         A completed DELETE has no row. A transient SQL failure must not strand a
@@ -1190,8 +1316,13 @@ class DownloadService:
                 if (current.attempt_count == attempt.job.attempt_count
                         and current.track_id == attempt.job.track_id
                         and current.status in ('queued', 'running')):
-                    self._mutate_job(current, dict(status='failed' if failed else 'cancelled',
-                        error_code='download_interrupted', error_message='Download interrupted; retry available'))
+                    resumable = current.playlist_acquisition and (self._closing or start_unavailable)
+                    error_code = 'download_interrupted'
+                    if resumable:
+                        error_code = 'playlist_worker_shutdown' if self._closing else 'playlist_worker_storage_unavailable'
+                    self._mutate_job(current, dict(status='queued' if resumable else ('failed' if failed else 'cancelled'),
+                        error_code=error_code,
+                        error_message=None if resumable else 'Download interrupted; retry available'))
             try:
                 await blocking(finish)
             except NotFound:
@@ -1236,7 +1367,8 @@ class DownloadService:
                             unchanged = unchanged and hashlib.file_digest(stream, 'sha256').hexdigest() == old_digest
                     return 'failed' if unchanged else 'partial'
                 try:
-                    ok = _auto_register_in_sync_files(current.user_id, current.track_id, audio, **metadata, attempt=attempt)
+                    extra = {'discovery_only': True} if (source_hint or {}).get('_discovery_only') is True else {}
+                    ok = _auto_register_in_sync_files(current.user_id, current.track_id, audio, **metadata, attempt=attempt, **extra)
                     if ok:
                         os.replace(audio, target)
                     if ok and shared:
@@ -1270,6 +1402,7 @@ class DownloadService:
 
     async def _run_download_job(self, attempt, source_hint=None):
         failed = False
+        start_unavailable = False
         try:
             if attempt.job.operation_type == 'manual_reassign':
                 def audit(current):
@@ -1284,20 +1417,21 @@ class DownloadService:
                         await self._run_download_job_impl(attempt, source_hint)
         except asyncio.CancelledError:
             attempt.cancelled.set()
-        except Exception:
+        except Exception as exc:
             failed = True
+            start_unavailable = isinstance(exc, _DownloadStartUnavailable)
             logger.warning('Download attempt failed for %s', attempt.job.id)
         finally:
-            attempt.finalizer = self._finalizers.start(self._finalize_attempt(attempt, failed))
+            attempt.finalizer = self._finalizers.start(self._finalize_attempt(attempt, failed, start_unavailable))
             await drain(attempt.finalizer, on_cancel=attempt.cancelled.set)
 
-    async def _finalize_attempt(self, attempt, failed):
+    async def _finalize_attempt(self, attempt, failed, start_unavailable=False):
         if attempt.native_future is not None:
             await drain(attempt.native_future, on_cancel=attempt.cancelled.set)
         if attempt.progress_tasks:
             await drain(asyncio.gather(*tuple(attempt.progress_tasks), return_exceptions=True))
         if failed or attempt.cancelled.is_set():
-            await self._record_stopped_attempt(attempt, failed=failed)
+            await self._record_stopped_attempt(attempt, failed=failed, start_unavailable=start_unavailable)
         if attempt.job.operation_type == 'manual_reassign':
             try:
                 await blocking(ReplacementHistory(_get_sync_base()).settle, attempt, attempt.cancelled.is_set())
@@ -1349,7 +1483,15 @@ class DownloadService:
             return path
 
     async def _run_download_job_impl(self, attempt: DownloadAttempt, source_hint=None):
-        if not await self._update_job_status(attempt, status='running', progress_percent=0.0):
+        try:
+            started = await self._update_job_status(attempt, status='running', progress_percent=0.0)
+        except ProviderUnavailable:
+            raise _DownloadStartUnavailable from None
+        if not started:
+            return
+        if attempt.job.playlist_acquisition and not (source_hint or {}).get('resolved_video_id'):
+            await self._update_job_status(attempt, status='failed', error_code='authorized_audio_source_missing',
+                                          error_message='Retry this acquisition from the playlist')
             return
         if attempt.job.operation_type == 'manual_reassign':
             video_id = (source_hint or {}).get('resolved_video_id')
@@ -1368,55 +1510,26 @@ class DownloadService:
     async def _execute_download_workflow(self, attempt: DownloadAttempt, source_hint: Optional[dict] = None) -> None:
         job = attempt.job
         job_id = job.id
-        # 1. Resolve track metadata to get the YouTube search query
-        query = None
-        artist = None
-        title = None
-        album = None
-        duration_ms = None
-        artist_id = None
-        album_id = None
-        cover_uri = None
-        ref = None
+        # Resolve catalogue metadata separately from the audio extractor's tags.
+        track_data = None
+        has_intent_metadata = (
+            job.playlist_acquisition
+            and source_hint is not None
+            and bool(source_hint.get("title") and source_hint.get("artist_name"))
+        )
         try:
             # Check if this is a valid encoded stateless AURA ID
             ref = parse_aura_id(job.track_id)
-            if ref.provider_name == "deezer":
+            if ref.provider_name == "deezer" and not has_intent_metadata:
                 logger.info("Resolving Deezer metadata for track: %s", ref.provider_id)
                 track_data = await self.deezer_client.get_track(ref.provider_id)
-                title = track_data.get("title", "")
-                artist = track_data.get("artist", {}).get("name", "")
-                album = track_data.get("album", {}).get("title", "")
-                duration_ms = int(track_data.get("duration", 0)) * 1000 if track_data.get("duration") else None
-                artist_id = f"artist:{artist.lower().strip()}" if artist else None
-                album_id = f"album:{artist.lower().strip()}:{album.lower().strip()}" if artist and album else None
-                cover_uri = (
-                    track_data.get("album", {}).get("cover_xl")
-                    or track_data.get("album", {}).get("cover_big")
-                    or track_data.get("album", {}).get("cover_medium")
-                    or track_data.get("album", {}).get("cover")
-                )
-                query = f"{artist} {title}".strip()
-                logger.info("Resolved query: %r, album: %r, cover: %r from Deezer ID: %s", query, album, cover_uri, ref.provider_id)
         except ValueError:
             # Fallback for manual/test IDs (e.g. trk_cloud_...)
             pass
 
-        if source_hint:
-            if not title and source_hint.get("title"):
-                title = source_hint["title"]
-            if not artist and source_hint.get("artist_name"):
-                artist = source_hint["artist_name"]
-            if not album and source_hint.get("album_title"):
-                album = source_hint["album_title"]
-            if not cover_uri and source_hint.get("cover_uri"):
-                cover_uri = source_hint["cover_uri"]
-            if artist and not artist_id:
-                artist_id = f"artist:{artist.lower().strip()}"
-            if artist and album and not album_id:
-                album_id = f"album:{artist.lower().strip()}:{album.lower().strip()}"
-            if artist and title and not query:
-                query = f"{artist} {title}".strip()
+        metadata = download_metadata(job.track_id, track_data, source_hint, playlist=job.playlist_acquisition)
+        artist, title, album = (metadata.get(key) for key in ('artist_name', 'title', 'album_title'))
+        query = f"{artist} {title}".strip() if artist and title else None
 
         # Try to resolve targeted YouTube Music videoId
         resolved_video_id = None
@@ -1455,10 +1568,10 @@ class DownloadService:
                 query = source_hint.get("title")
 
             if not query or len(query) < 3 or query.startswith("trk_"):
-                if artist and title:
-                    query = f"{artist} {title}"
-                else:
-                    query = "Booba DKR"  # Default fallback for testing
+                await self._update_job_status(attempt, status='failed',
+                    error_code='download_metadata_missing',
+                    error_message='No reliable track identity for audio acquisition')
+                return
                 
             download_target = query
             logger.info("Targeted search returned no candidate. Falling back to search query: %r", download_target)
@@ -1527,8 +1640,6 @@ class DownloadService:
         if result['status'] != 'succeeded':
             await self._update_job_status(attempt, **result)
             return
-        metadata = dict(title=title, artist_name=artist, album_title=album, duration_ms=duration_ms,
-                        artist_id=artist_id, album_id=album_id, cover_uri=cover_uri)
         published = await self._publish_audio(attempt, result['audio'], metadata, source_hint)
         if published and job.operation_type == 'manual_reassign':
             try:

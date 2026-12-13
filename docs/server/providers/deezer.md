@@ -18,3 +18,16 @@ Fournisseur de recherche online v1 pour titres, artistes et albums.
 ## Limites
 - Deezer ne doit pas dicter le modele metier AURA.
 - Les actions futures de telechargement ou streaming dependront d'autres briques que de cette seule integration.
+
+## Conservation du catalogue pour Exploration artistes
+
+Les réponses publiques reçues (recherche, artistes, albums, pistes et collections)
+alimentent un cache durable mutualisé sur le volume existant. Les détails et
+résumés gardent des niveaux de complétude/fraîcheur distincts ; les objets album/
+artiste d'une même référence conservent leurs champs déjà reçus. Les codes ISRC,
+UPC, dates, types de publication, genres, popularité, BPM/gain et crédits avec
+rôles source sont conservés lorsqu'ils sont fournis, hors tokens et URL audio.
+La collecte paginée de la discographie suit seulement l'origine configurée,
+avec reprise, budgets et contrôle de complétude. Une radio n'établit pas l'identité
+des artistes qui s'y trouvent. Le complément MusicBrainz et les limites du graphe
+sont définis dans `docs/architecture/artist-exploration.md`.

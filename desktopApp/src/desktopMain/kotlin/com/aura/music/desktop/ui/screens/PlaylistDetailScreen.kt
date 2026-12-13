@@ -47,6 +47,7 @@ fun PlaylistDetailScreen(
         playlistTracks.map { pt ->
             TrackListRow(
                 id = pt.trackId,
+                isrc = pt.isrc,
                 artistId = pt.artistId,
                 albumId = pt.albumId,
                 title = pt.title,
@@ -238,7 +239,7 @@ fun PlaylistDetailScreen(
             },
             onToggleLike = onToggleLike,
             keyProvider = { index, track ->
-                playlistTracks.getOrNull(index)?.let { "${it.playlistId}_${it.trackId}_${it.position}" } ?: "${track.id}_$index"
+                playlistTracks.getOrNull(index)?.playlistItemId ?: "${track.id}_$index"
             }
         )
     }

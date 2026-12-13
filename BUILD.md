@@ -21,6 +21,38 @@ Chaque item suit cette structure :
 
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| FIX-HOME-CACHE-002 | android, shared, backend, database | Conserver l’accueil, vérifier les mix et présenter les acquisitions cloud réelles | completed | FIX-SEARCH-REFINE-001, SRV-IMPORTED-CATALOGUE-001 | `docs/architecture/home-state-and-cloud-recency.md`, `docs/android/screens/home.md`, `docs/ops/home-cache-cloud-recents.md` | 421 Android/0 ignoré + benchmark2933/35/18ms,49 Shared,686 Linux et SQL17.12 réussis ; lint0 erreur ; migration/backend activés après accord,1209 audios/26 sans ISRC, candidat signé/SHA installé et retours/mix/réseau contrôlés ;0.14.0/code22/Room14 conservés |
+| FIX-SEARCH-REFINE-001 | android, docs | Rétablir l'historique de recherche, classer les résultats mixtes et simplifier mix/progression/ISRC | completed | AND-SEARCH-UNIFIED-001, ARTIST-MIX-001 | `docs/android/screens/search.md`, `docs/android/screens/mix-detail.md`, `docs/android/screens/downloads.md`, `docs/ops/search-and-ui-refinement.md` | 408 Android/0 ignoré et benchmark1070ms/10ms/6ms réussis, lint0 erreur ; candidat signé/SHA installé sur CPH2465 après accord, historique répété/3 recherches/mix/ISRC/130% contrôlés ; progression native simulée sans job actif,0.14.0/code22/Room14 conservés |
+| SRV-AUDIO-CATALOGUE-001 | backend, database, docs | Alimenter le catalogue SQL depuis les audios AURA prouvés et fournir une lecture audio seulement | completed | FIX-ARTIST-BUDGET-001 | `docs/architecture/audio-backed-catalogue.md`, `docs/server/database-postgres.md`, `docs/ops/audio-sql-catalogue.md` | Migration autorisée/appliquée,175 assets/172 Tracks/101 artistes/45 albums et3 à rattacher ;675 Linux réussis, backend actif et lecture réelle172 titres contrôlée, OTA22 conservée |
+| SRV-IMPORTED-CATALOGUE-001 | backend, database, docs | Indexer les imports cloud avec ISRC dans un catalogue privé par propriétaire | completed | SRV-AUDIO-CATALOGUE-001 | `docs/architecture/audio-backed-catalogue.md`, `docs/ops/imported-isrc-catalogue.md` | Migration/remplissage autorisés et effectués :1172 assets,1050 bibliothèque/122 découvertes ;681 Linux et679 Windows/2 ignorés réussis ; backend80237735bced actif, lecture1172 imports/172 communs et RLS réels contrôlés, OTA22 conservée |
+| FIX-ARTIST-BUDGET-001 | backend, docs | Reprendre les grandes collectes et réserver le budget des trois couches ; inventorier la base de titres AURA | completed | ARTIST-MIX-001, REL-0140 | `docs/architecture/artist-exploration.md`, `docs/architecture/aura-track-inventory.md`, `docs/ops/artist-exploration-resume.md` | 665 Windows/2 ignorés,3 ciblés finaux,667 Linux réussis ; reprise/grand catalogue/cibles/plafonds/source indisponible vérifiés ; SQL catalogue vide,175 entrées audio natives,2588 fiches publiques ; backend publié, santé200/privé401 et OTA22 conservée |
+| REL-0140 | backend, android, ops | Publier Exploration artistes en backend et OTA | completed | ARTIST-MIX-001, REL-0130 | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend et OTA0.14.0/code22 publiés ;661 tests Linux, assemblage/signature/SHA public conformes ; santé200/privé401 et notes UTF-8 vérifiées ; Room14/seuil2 conservés, aucun SQL distant/installation/push |
+| ARTIST-MIX-001 | backend, android, shared | Ajouter Exploration artistes à côté du mix hebdomadaire avec catalogue conservé et avis contextuels | completed | WEEK-MIX-001, WEEK-MIX-LIB-001, AND-MIX-PAGE-001 | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/artist-exploration-validation.md` | 659 backend/2 ignorés Windows, 405 Android puis21 ciblés finaux,49 partagés et benchmark2023ms réussis ; lint0 erreur/68 avertissements, données publiques et rendu natif vérifiés ; activation non effectuée,0.13.0/code21/Room14 conservés |
+| REL-0130 | android, backend, ops | Publier albums cloud et nouveaux écrans Android | completed | AND-ALBUM-CLOUD-001, AND-MIX-PAGE-001, AND-SEARCH-UNIFIED-001 | `docs/ops/release-0.13.0.md` | Backend et OTA 0.13.0/code21 publiés ; 646 Linux, assemblage/lint sans erreur, signature et SHA public contrôlés ; Room14 conservée, aucun SQL distant |
+| AND-MIX-PAGE-001 | android | Page de mix réutilisable, prête/en préparation, avec navigation vers la procédure existante | completed | AND-HOME-VISUAL-001 | `docs/android/screens/mix-detail.md`, `docs/android/navigation.md`, `docs/architecture/weekly-discovery.md`, `docs/ops/mix-detail-validation.md` | 401 tests + benchmark avant dernier ajustement ; 17 ciblés et assemblage final réussis pour avis compact/menu. Candidat signé/SHA vérifiés installé sur CPH2465 ; procédure et retour contrôlés, 0.12.2/code20 conservée |
+| AND-SEARCH-UNIFIED-001 | android | Réunir bibliothèque et catalogue sans onglets, avec suggestions sous le champ | completed | FIX-SEARCH-IME-001 | `docs/android/screens/search.md`, `docs/android/screens/search-layout.md`, `docs/ops/search-unified-validation.md` | 395 tests + benchmark et lint sans erreur ; 10 tests ciblés finaux + benchmark/assemblage réussis. Candidat signé/SHA vérifiés installé et contrôlé sur CPH2465, correction documentaire revue ship ; 0.12.2/code20 conservée |
+| FIX-SEARCH-IME-001 | android | Fermer le clavier et retirer le focus à la validation de recherche | completed | AND-STORAGE-001 | `docs/android/screens/search.md`, `docs/ops/search-unified-validation.md` | Trois cas clavier verts, validation tactile Gboard et fermeture native contrôlées ; intégré à la recherche unifiée et installé sur CPH2465. Page artiste conservée, page mix proposée séparément |
+| AND-STORAGE-001 | android | Séparer cloud et téléphone, protéger le nettoyage des copies locales | completed | AND-SETTINGS-001 | `docs/android/screens/cloud-sync.md`, `docs/android/screens/cloud-sync-layout.md`, `docs/ops/storage-screens-validation.md` | 384 tests + 4 UI finaux et benchmarks réussis, lint sans erreur ; candidat signé/SHA vérifiés installé sur CPH2465, revue ship des corrections ; 0.12.2/code20 et Room14 conservés, aucun déploiement |
+| AND-SETTINGS-001 | android | Épurer les paramètres et réunir les préférences réseau | completed | FIX-HOME-STATE-001 | `docs/android/screens/settings.md`, `docs/ops/settings-simplification-validation.md` | Visuel validé et installé sur CPH2465, réseau commun et outbox atomique ; 368 tests + benchmark réussis, lint sans erreur, signature/SHA téléphone vérifiés ; 0.12.2/code20 conservée, aucun déploiement |
+| FIX-HOME-STATE-001 | android | Éviter le rognage des sous-titres et distinguer chargement/préparation du mix | completed | AND-HOME-VISUAL-001 | `docs/android/screens/home-layout.md`, `docs/ops/home-visual-validation.md` | Masque extérieur retiré, shimmer initial ; 11 UI puis 2 cas finaux + benchmark réussis ; assemblage/signature/SHA téléphone validés ; 0.12.2/code20 conservée, aucun déploiement |
+| AND-HOME-VISUAL-001 | android | Illustrer l’accueil et replacer le mix sous Reprendre, enrichir les actions récentes | completed | AND-ALBUM-CLOUD-001 | `docs/android/screens/home.md`, `docs/android/screens/home-layout.md`, `docs/ops/home-visual-validation.md` | 9 UI + benchmark réussis et rejoués après ajustement ; lint 0 erreur ; candidat signé/SHA vérifiés puis installé sur CPH2465, contrôle normal et 130 % ; 0.12.2/code20 conservée, OTA non publiée |
+| AND-ALBUM-CLOUD-001 | android, shared, backend | Télécharger un album complet dans le cloud avec actions compactes et nuages en contour | completed | STATS-LISTEN-001 | `docs/android/screens/album.md`, `docs/android/screens/album-layout.md`, `docs/server/api-contract.md` | UI validée ; 356 Android + benchmark, 9 ciblés finaux, 49 Shared, 32 JVM et 87 backend réussis ; lint sans erreur ; publication non effectuée, 0.12.2/code20 conservée |
+| STATS-LISTEN-001 | android, shared | Mesurer temps joué, couverture, écoutes qualifiées et skips sans modifier les mix | completed | WEEK-MIX-LIB-001, REL-ISRC-REVIEW | `docs/architecture/listening-statistics.md` | OTA 0.12.2/code20 publiée ; 347 Android + benchmark, 49 Shared, 32 JVM et 56 backend ciblés réussis ; Room 14 additive, signature et SHA public contrôlés ; aucun SQL distant |
+| REL-OTA-PATCH-0121 | android, backend, shared, ops | Cadencer le mix parmi les favoris, signaler les découvertes et consulter la préparation | completed | REL-ISRC-REVIEW, WEEK-MIX-LIB-001 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-procedure-release.md` | Backend et OTA/code19 publiés ; 636 Linux, 342 Android + benchmark, 6 UI rejoués, 42 Shared et 32 JVM réussis ; lint/signature/SHA public vérifiés, ISRC conservé |
+| WEEK-MIX-LIB-001 | backend, android, shared | Séparer découverte et bibliothèque avec ajout explicite et conservation ISRC | completed | WEEK-MIX-001, AND-ISRC-L5 | `docs/architecture/weekly-discovery.md`, `docs/ops/discovery-library-release.md` | Base main 3fb63101 ; backend et OTA 0.11.0/code17 publiés ; 612 Linux, 325 Android + benchmark, 34 Shared, 32 JVM réussis ; lint sans erreur, SHA public vérifié ; aucun SQL distant |
+| INF-ISRC-L1 | shared, android, backend, desktop | Contrat ISRC facultatif et stockage additif | completed | none | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Base main ddfe2a83 isolée ; 87 Python, 20 shared, 16 JVM, 15 Android réussis ; L1 validé le 2026-12-02 ; L2 autorisé ; 0.8.0/code14 conservés |
+| SRV-ISRC-L2 | backend | Exposer et conserver ISRC dans les flux et RPC existants | completed | INF-ISRC-L1 | `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Refs #5/#6 ; 564 Python Linux, 562 Windows +2 couverts Linux ; PG17.11/97 assertions, 31 fixtures et 11 scénarios ; migration locale non appliquée |
+| AND-ISRC-L3 | android, shared | Capturer et synchroniser ISRC sans confondre cible et audio lié | completed | INF-ISRC-L1, SRV-ISRC-L2 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Refs #5/#6 ; 272 fonctionnels + benchmark dédié 1068 ms réussis ; 24 shared/21 JVM à jour ; validation débloquée, Tauri non modifié |
+| INF-ISRC-L3-VERIFY | android, tests | Diagnostiquer le benchmark 50k et rendre les deux vérifications obligatoires | completed | AND-ISRC-L3 | `docs/android/local-test-verification.md` | Main 3415 ms en suite ; médianes JVM neuves main/L3 1082/1081 ms ; seuils/moteur inchangés, deux tâches obligatoires |
+| DOM-ISRC-L4 | backend, shared, android, JVM | Centraliser et appliquer les comparaisons musicales ISRC | completed | AND-ISRC-L3 | `docs/architecture/musical-comparison-policy.md`, `docs/planning/isrc-comparison-inventory.md`, `docs/architecture/isrc-track-contract.md` | Base 93ccb519 ; 594 backend Linux, 592 Windows +2 couverts Linux, 30 shared, 15 JVM, 278 Android + benchmark 1961 ms ; L5 non commencé, Tauri #6 indépendant |
+| AND-ISRC-L41 | android, shared, JVM | Corriger admission et cycle de vie A→B, déporter les index UI | completed | DOM-ISRC-L4 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | 292 Android + benchmark 1147/14/6 ms, 32 shared, 32 JVM réussis ; 13 tests d’intégration ; validation fonctionnelle utilisateur attendue, L5 exclu ; parité #6 non commencée |
+| AND-ISRC-L5 | android, backend, shared | Enrichissement ISRC limité, reprenable et suivi non bloquant | completed | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | 602 backend Linux, 304 Android + benchmark 1145/18/7 ms, 32 shared/32 JVM ; migration nominative appliquée ; backend et OTA 0.9.0 publiés ; Tauri préservé |
+| TAU-ISRC-T | desktop-tauri | Parité ISRC indépendante | completed | INF-ISRC-L1, L2 | `docs/planning/isrc-tauri-parity.md` | Normalisation/conservation ISRC Rust+TS, crédits multi-artistes, `library_visible`, `/me/playlists/snapshot`, mix hebdomadaire & Exploration artistes livrés ; client officiel AURA Tauri promu |
+| AND-ISRC-LOCAL | android, backend | Rattrapage unique des pistes locales et revue des ISRC | completed | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md` | Source ff328692 ; 603 backend, 322 Android + benchmark 1129/10/3 ms, 32 shared/32 JVM ; publié via REL-ISRC-LOCAL |
+| REL-ISRC-LOCAL | backend, android, ops | Publier le rattrapage local et sa revue en OTA 0.10.0 | completed | AND-ISRC-LOCAL | `docs/ops/ota-deployment-guide.md`, `docs/architecture/isrc-track-contract.md` | Backend sain, OTA/code16, signature et SHA public vérifiés ; aucune migration, installation native ou publication Git |
+| FIX-ISRC-REVIEW | backend, android, shared, JVM | Débloquer les durées inconnues et corriger les choix ISRC avec historique | completed | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md` | Local : 624 backend Linux, 331 Android + benchmark 1082/11/4 ms, 39 shared/32 JVM ; choix mémorisé et badge vérifiés, publication non effectuée, version 0.11.0/code17 maintenue |
+| AND-ISRC-CHECK | backend, android, shared | Contrôler les anciennes décisions par recherche ISRC et filtrer les titres différents | completed | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Local : 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM ; registre v4 séparé, candidat non publié, 0.11.0/code17 conservés |
+| REL-ISRC-REVIEW | backend, android, ops | Publier recherche rétablie, historique/correction et contrôle rétrospectif des ISRC | completed | FIX-ISRC-REVIEW, AND-ISRC-CHECK | `docs/ops/isrc-review-release.md`, `docs/ops/ota-deployment-guide.md` | Backend sain, OTA 0.12.0/code18 publiée ; signature et SHA public contrôlés, lint sans erreur ; aucune migration distante ni installation native |
 
 Contraintes :
 - `ID` est stable et unique.
@@ -171,8 +203,27 @@ Resultat attendu :
 ## Code Work Board
 
 ### Android
+
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
 |---|---|---|---|---|---|---|
+| REL-072 | ops | Publier Android 0.7.2 avec tri récent et suggestions pendant l'édition | completed | AND-LIBRARY-RECENT-001, AND-METADATA-SUGGEST-001, SRV-YOUTUBE-071 | `docs/ops/ota-deployment-guide.md` | 23 tests et assembleDebug réussis ; OTA/code13, certificat et SHA public contrôlés à23:16 ; installation laissée à l'utilisateur |
+| AND-LIBRARY-RECENT-001 | android | Corriger les dates du tri récent sans promouvoir les retouches de métadonnées | completed | AND-AUDIO-SEARCH-071 | `docs/android/local-persistence.md` | Plus ancienne date connue cloud/locale, réuploads stables et retour d'édition daté ; 20 tests de données verts ; livré dans Android0.7.2/code13 |
+| AND-METADATA-SUGGEST-001 | android | Actualiser les suggestions pendant l'édition du titre et des artistes | completed | AND-ARTISTS-071 | `docs/architecture/multi-artist-transition.md` | Recherche 400 ms sur brouillon, réponses tardives écartées, sélection explicite de pochette ; 3 tests UI natifs Robolectric et capture vérifiés ; livré dans Android0.7.2/code13 |
+| SRV-YOUTUBE-071 | backend, ops | Actualiser yt-dlp et rétablir l'extraction du lecteur YouTube | completed | AND-AUDIO-VERSION-001 | `docs/server/jobs.md` | yt-dlp2026.11.23 déployé ; 456 tests et MP3 Khali/LONDON valides ; santé et 5 formats audio actifs vérifiés à22:34 ; OTA0.7.1 intacte |
+| AND-AUDIO-SEARCH-071 | android | Éviter le crash de saisie dans le choix de version audio et vérifier son parcours | completed | AND-AUDIO-VERSION-001 | `docs/android/screens/downloads.md` | Instantané stable et vidéos uniques ; 4 scénarios Compose +21 transport/auth/copie privée réussis, aucun ignoré ; essai téléphone laissé à l'utilisateur |
+| REL-071 | ops | Publier le correctif Android 0.7.1 | completed | AND-AUDIO-SEARCH-071 | `docs/ops/ota-deployment-guide.md` | 25 tests et assembleDebug réussis ; code12, certificat historique et SHA public contrôlés à 16:05 ; backend inchangé, installation laissée à l'utilisateur |
+| AND-PLAYER-071 | android | Relancer la lecture avec Suivant et proposer les nouveaux minuteurs | completed | AND-004 | `docs/android/screens/player.md` | Suivant reprend la lecture ; préréglages 5/10/20 min/1 h ; compilation APK et tests UI ciblés validés |
+| AND-ARTISTS-071 | android | Éditer une liste ordonnée d'artistes dans la feuille existante | completed | AND-027 | `docs/architecture/multi-artist-transition.md` | Champs séparés, ajout/retrait, virgules préservées, crédits manuels atomiques ; tests Room et UI à police 1,3 réussis |
+| AND-PLAYLIST-SORT-071 | android, backend | Trier les playlists et conserver les dates d'ajout à la source | completed | PLAYLIST-SYNC-C | `docs/android/screens/playlists.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Date source connue puis ajout Aura ; artiste principal ; ordre synchronisé intact ; migration nominativement autorisée et appliquée, droits vérifiés |
+| REL-070 | ops | Déployer le backend et publier Android 0.7.0 | completed | AND-AUDIO-VERSION-001, AND-PLAYER-071, AND-ARTISTS-071, AND-PLAYLIST-SORT-071 | `docs/ops/ota-deployment-guide.md` | Demande explicite utilisateur ; 22 Android, 456 backend Linux et PostgreSQL verts ; backend sain/configuration conservée, OTA/code 11 et SHA public vérifiés à 15:39 ; installation laissée à l'utilisateur |
+| AND-AUDIO-VERSION-001 | android, backend | Rétablir le choix manuel global de version audio pour les identités historiques | completed | SEC-005.1 | `docs/server/api-contract.md`, `docs/server/jobs.md`, `docs/android/screens/downloads.md`, `docs/android/local-persistence.md`, `docs/android/player/architecture.md` | HTTP400 observé, refus historique reproduit puis corrigé ; 43 backend et 21 Android x64 réussis ; remplacement privé atomique et révision idempotente ; aucun déploiement, migration, APK ou installation |
+| PLAYLIST-SYNC-A | android, desktop, backend | Réconcilier les playlists Aura par snapshot et préserver les mutations locales | completed | AND-012, SRV-007, DSK-010 | `docs/server/sync-batch-api.md`, `docs/android/room-schema.md` | PostgreSQL 17 isolé, 62 tests backend, 12 Desktop et migration Android v5 validés. Validation physique au lot F. |
+| PLAYLIST-SYNC-B | android, backend | Associer une source externe à une playlist Aura et synchroniser le lien | completed | PLAYLIST-SYNC-A | `docs/android/screens/playlists.md`, `docs/server/sync-batch-api.md` | 67 backend, 3 Android, 8 Desktop et scénarios PostgreSQL A/B en local |
+| PLAYLIST-SYNC-C | android, backend | Actualiser la source et appliquer les exclusions manuelles | completed | PLAYLIST-SYNC-B, PLAYLIST-SYNC-D1 | `docs/android/screens/playlists.md`, `docs/server/sync-conflict-resolution.md` | 68 backend, 6 Android, 6 Desktop et scénarios SQL en local |
+| PLAYLIST-SYNC-D1 | backend | Persister les intentions audio avec les mutations de playlist | completed | PLAYLIST-SYNC-A | `docs/server/jobs.md`, `docs/server/sync-batch-api.md` | Atomicité, unicité par compte/piste et droits testés sur PostgreSQL isolé |
+| PLAYLIST-SYNC-D | backend, android | Reprendre les acquisitions cloud et vérifier la disponibilité | completed | PLAYLIST-SYNC-D1, PLAYLIST-SYNC-C | `docs/server/jobs.md`, `docs/server/api-contract.md` | 104 tests backend, preuve de reprise SQL et compilation clients. Rejeu du cycle complet au lot F. |
+| PLAYLIST-SYNC-E | android | Intégrer les actions de playlist et filtrer la file Media3 | in_progress | PLAYLIST-SYNC-C, PLAYLIST-SYNC-D | `docs/android/screens/playlists.md`, `docs/android/player/queue-rules.md` | Téléchargement validé par l'utilisateur ; glissement, origine fournisseur et confirmations ajoutés. 211 tests réussis dont cinq UI à police agrandie. Essai physique du client mis à jour attendu. |
+| PLAYLIST-SYNC-F | ops | Valider le candidat et préparer le dossier de livraison | in_progress | PLAYLIST-SYNC-E | `docs/ops/playlist-sync-candidate.md` | Mode automatique activé sur demande, sans limite à Paroboy. 414 tests backend et 61 sur l'image déployée réussis. r3 seul APK local conservé. Sauvegarde VPS retenue et essai téléphone attendu. |
 | AND-APK-041-RC | android | Préparer le candidat local sessions/favoris et SEC-004/004.1 | completed | AND-SESSION-MEDIA-041, SEC-004.1 | `docs/android/player/architecture.md`, `docs/ops/ota-deployment-guide.md` | Réserves corrigées ;77 ciblés,38 ciblés figés et126 Android réussis ; APK debug0.4.1/code5 signé comme l'OTA précédente, SHA01701615 ;161 entrées figées,43 entrées de patch rejouées, GO test manuel seulement ; aucune installation/OTA/version/production/commit |
 | SEC-005 | backend | Protéger les uploads et tracer les remplacements audio collaboratifs | completed | SEC-003.3, SEC-002.4 | `docs/server/storage.md`, `docs/server/api-contract.md`, `docs/ops/security-lot5-local-validation.md` | 354 backend Linux/Python3.12,107 assertions PG et3 gates réussis ; Caddy2.8.4 adapté localement. Hardlinks audio déjà protégés ; réception/stockage coopératif et journal SQLite durable, spool tronqué corrigé. GO revue locale, seuils réels/proxy actif à confirmer ; aucun client/production/migration distante/commit |
 | SEC-005.1 | backend | Préserver les remplacements partagés dans les reprises retry/resolve | completed | SEC-005 | `docs/server/jobs.md`, `docs/server/storage.md`, `docs/server/api-contract.md`, `docs/ops/security-lot5-local-validation.md` | Autorité operation_type SQL ; retry manuel sans source persistée refusé, resolve explicite partagé et audité ;24 scénarios,216 ciblés puis378 backend Linux/Python3.12 réussis,0 ignoré ; GO revue locale, aucun geste externe |
@@ -284,11 +335,6 @@ Resultat attendu :
 | DSK-037 | desktop | Suppression de la déclaration dupliquée de canNavigateBack dans DesktopAppState | completed | DSK-036 | `docs/desktop/screens-layout.md` | Élimination de la déclaration en double résolvant l'ambiguïté de résolution d'overload dans DownloadsScreen |
 | DSK-038 | desktop | Verrou d'instance unique (Single Instance IPC), persistance du volume JavaFX, saut ciblé sans re-shuffle dans la file d'attente et reprise de lecture sans remise à zéro | completed | DSK-036 | `docs/desktop/app-architecture.md`, `docs/android/player/queue-rules.md`, `docs/architecture/engineering-rules.md` | Verrou OS FileLock + socket loopback 127.0.0.1 restaurant la fenêtre existante, conservation et persistance DPAPI du volume/mute sur chaque MediaPlayer JavaFX, jumpToPriorityTrack / jumpToUpcomingContextTrack sans re-mélange, et audioPlayer.resume() + pendingSeekMs pour reprendre à la position exacte |
 | WEB-001 | web | Remise en état complète du client Web AURA (Kotlin/Wasm + Compose Multiplatform) | completed | DSK-001 | `docs/adrs/007-desktop-client-cmp.md`, `docs/server/api-contract.md` | Découplage DatabaseFactory (driver Wasm InMemory), configuration Ktor JS / CORS FastAPI, gestionnaire WebAuthSessionManager (localStorage, Supabase), loader CSS et UI Web résiliente |
-| TAU-001 | desktop | Bootstrap client desktop online-only Tauri 2 + Rust (`desktop-tauri/`) et gouvernance multi-plateformes (ADR 008, matrice de parité, templates GitHub Issues/PR, CI ARM64/x64) | completed | DSK-001 | `docs/adrs/008-desktop-tauri-online-only.md`, `docs/architecture/multi-client-parity-and-github-workflow.md`, `docs/desktop/tauri-architecture.md` | Nouveau module isolé `desktop-tauri/`, templates `.github/`, workflow `.github/workflows/desktop-tauri-ci.yml`, `AGENTS.md` et `docs/README.md` mis à jour sans modifier `androidApp/`, `shared/`, `desktopApp/` ni `server/` |
-| TAU-002 | desktop | Coffre DPAPI natif (`vault.dpapi`), authentification Supabase + refresh automatique 401 sans exposition de secret au frontend, et états explicites serveur indisponible | completed | TAU-001 | `docs/desktop/tauri-architecture.md`, `docs/server/security-and-secrets.md`, `docs/architecture/engineering-rules.md` | `security.rs` (DPAPI Windows + masquage des secrets), `api.rs` (`/health`, normalisation HTTPS/HTTP local, gestion hors-ligne), validé sur `cargo test` ARM64 (`security` + `api`) |
-| TAU-003 | desktop | Proxy audio authentifié `aurastream://` (tickets éphémères, HTTP 200/206 Range, cache disque LRU borné 250 Mio sans bibliothèque locale persistante) | completed | TAU-001, TAU-002 | `docs/desktop/tauri-architecture.md`, `docs/server/api-contract.md` | `stream_proxy.rs` (Bearer injecté exclusivement côté Rust, validation magic bytes, éviction LRU, révocation à la déconnexion), validé sur `cargo test` ARM64 (`stream_proxy`) |
-| TAU-004 | desktop | Interface AURA Desktop React/TypeScript, architecture 3 îlots (`DESIGN.md`), recherche globale, favoris `♥`, invariants `QueueManager` et snapshot 1 500 ms | completed | TAU-001, TAU-002, TAU-003 | `docs/desktop/tauri-architecture.md`, `docs/desktop/screens-layout.md`, `desktop/DESIGN.md`, `docs/architecture/engineering-rules.md` | Refonte produit `desktop-tauri/src/` (TopBar `48 px`, 3 îlots `#121212` sur `#000000`, PlayerBar `80 px`, cœurs `♥`, sliders dynamiques, sans puces de filtre ni badges `E`), `npm test` (`10/10`), `tsc && vite build` et captures multi-tailles `1280×820` / `1000×680` validées |
-| TAU-005 | desktop | Packaging natif Windows 11 ARM64 (`0xAA64`) + installateur NSIS (`AURA Tauri (Preview)`), documentation d'installation/cohabitation et métriques d'empreinte mémoire au repos | completed | TAU-001, TAU-004 | `docs/desktop/tauri-install-and-test.md`, `.github/workflows/desktop-tauri-ci.yml` | `aura-desktop-tauri.exe` (7.37 MiB, PE `0xAA64`) et `AURA Tauri (Preview)_0.1.0_arm64-setup.exe` (2.55 MiB) isolés via `com.aura.music.desktop.tauri` (`%LOCALAPPDATA%\AURA Tauri (Preview)`), smoke test ARM64 5s (`49.02 MiB` WS / `10.11 MiB` privés hôte Rust, `177.02 MiB` privés totaux avec WebView2), `cargo check x64` OK |
 
 ### Infrastructure et gouvernance
 | ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
@@ -366,17 +412,870 @@ Resultat attendu :
 - Amélioration de la fluidité générale, de la recherche locale intelligente et de la réactivité instantanée des Favoris.
 - Résolution des crashs SQLite sur les likes/playlists et fiabilisation de la synchronisation des données distantes.
 
+## Correctifs après essai de grande playlist
+
+| ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
+|---|---|---|---|---|---|---|
+| PLAYLIST-SYNC-FIX-001 | android, backend | Conserver les dialogues, reconnaître les collaborations et réutiliser une occurrence déjà associée | completed | PLAYLIST-SYNC-E, PLAYLIST-SYNC-D | `docs/android/screens/playlists.md`, `docs/server/jobs.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | 216 tests Android complets puis 12 ciblés après le dernier garde-fou cloud, lint sans erreur ; 428 backend ; PostgreSQL 17 et huit scénarios playlist réussis. Mise en service non effectuée : client, backend et migration 20261119005133 requis. |
+| PLAYLIST-CLEANUP-001 | ops | Inventorier puis rapprocher les nouveaux doublons de Titi sans modifier les anciennes copies | completed | PLAYLIST-SYNC-FIX-001 | `docs/ops/playlist-sync-candidate.md` | Inventaire privé 49 ajouts/44 candidats, puis suppression autorisée de 23 nouvelles copies cloud confirmées par comparaison audio et réutilisation de 35 anciennes références. 264 occurrences/ordre/source conservés, autres playlists et originaux vérifiés ; cas non confirmés conservés. Correction Dalí approuvée séparément ; sauvegardes uniquement VPS retenues. |
+| PLAYLIST-CLOUD-FIX-002 | android, backend | Réparer les noms de jobs et rendre les demandes cloud et choix audio actionnables | completed | PLAYLIST-SYNC-FIX-001 | `docs/android/screens/playlists.md`, `docs/server/api-contract.md`, `docs/ops/playlist-sync-candidate.md` | 225 tests Android, 12 Shared Desktop et 432 backend ; lint sans erreur. Réparation de neuf entrées synthétiques vérifiée, diagnostic réel sauvegardé uniquement VPS après accord. Backend déployé `a40f7a7fe783`, APK candidat r3 signé prêt pour installation manuelle ; aucune migration ni OTA. |
+
+## Transition multi-artistes (19 novembre 2026)
+
+| ID | Statut | Périmètre | Référence |
+| --- | --- | --- | --- |
+| MULTI-001 | completed | Quatre copies audio confirmées réutilisées dans Titi ; 265 occurrences conservées, Parallèle non fusionné faute de preuve audio | `docs/architecture/multi-artist-transition.md` |
+| MULTI-002 | completed | Crédits ordonnés, relation Room 10, artistes invités consultables, prévention des copies cloud supplémentaires | même référence |
+| MULTI-003 | completed | Inventaire unique par compte/version, enrichissement des seuls champs manquants et reprise après interruption | même référence |
+
+## Réparation des parents locaux historiques
+
+| ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| SYNC-PARENTS-001 | android/shared | Restaurer les fiches artiste/album absentes sans modifier les pistes existantes | completed | MULTI-002 | `docs/android/room-schema.md` | 24 références artiste et 46 album déjà absentes en Room 9 ; erreur 787 reproduite sur téléphone Room 10 |
+
+## Mix découverte hebdomadaire
+
+| ID | Area | Work Item | Status | Dependencies | Canonical Docs | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| WEEK-MIX-001 | backend, android | Mix de 30 nouveaux titres prêt à écouter, renouvellement lundi/manuellement et mélange aux favoris | completed | SRV-006 | `docs/architecture/weekly-discovery.md` | Backend et OTA 0.8.0/code 14 publiés ; 502 tests Linux, 24 Android ciblés et 12 Shared réussis ; santé et SHA public contrôlés ; essai téléphone utilisateur |
+
+### 🚀 [RELEASE v0.14.0] - 2026-12-11 (versionCode: 22)
+
+**Nouveautés pour l’utilisateur :**
+
+- Nouveau mix Exploration artistes, disponible à côté de la découverte de la semaine.
+- Explore les albums et collaborations de tes artistes, avec la couverture de leur catalogue et les raisons de chaque choix.
+- Affine ce mix avec des avis réversibles sur les titres, leurs albums et leurs périodes.
+
+Backend activé à 12:42:51 puis OTA publiée à 12:46:04, heure de Paris ;661 tests
+Linux réussis. APK signé avec le certificat historique, SHA local/staging/public
+identiques et notes UTF-8 vérifiées. Room14 et seuil minimal2 conservés ; aucune
+migration distante ni installation native. Preuves : `docs/ops/artist-exploration-release.md`.
+
+### 🚀 [RELEASE v0.13.0] - 2026-12-10 (versionCode: 21)
+
+**Nouveautés pour l’utilisateur :**
+
+- Téléchargement d’un album entier vers le cloud, avec suivi de progression.
+- Accueil remanié, pochettes et actions des titres récents améliorées.
+- Recherche unique réunissant bibliothèque et catalogue, avec suggestions sous le champ et fermeture du clavier à la validation.
+- Nouvelle page du mix, avis compacts et accès rapide aux artistes, albums et détails de préparation.
+- Paramètres épurés et gestion séparée du cloud et du téléphone, avec nettoyage protégé des copies locales.
+
+Backend et OTA publiés ; 646 tests Linux et assemblage/lint Android réussis.
+Signature et SHA public vérifiés, Room14 et seuil minimal 2 conservés, aucun SQL
+distant. Preuves : `docs/ops/release-0.13.0.md`.
+
+### 🚀 [RELEASE v0.12.2] - 2026-12-08 (versionCode: 20)
+
+**Nouveautés pour l’utilisateur :**
+
+- AURA conserve désormais le temps réellement joué et la part écoutée de chaque morceau.
+- Les écoutes, fins de morceau et skips sont distingués, y compris en arrière-plan.
+- Les mesures sont conservées hors ligne et synchronisées selon tes réglages réseau.
+- Les mix gardent leur fonctionnement actuel pendant cette collecte.
+
+Collecte Android publiée sans modification de la création des mix. Room 13→14
+additive automatique ; aucun SQL distant ni changement du backend. Signature,
+configuration de production et SHA public vérifiés, seuil minimal 2 conservé.
+Preuves : `docs/ops/listening-statistics-release.md`.
+
+### 🚀 [RELEASE v0.12.1] - 2026-12-06 (versionCode: 19)
+
+**Nouveautés pour l’utilisateur :**
+
+- Écoute une découverte après deux favoris dans le mode mix + favoris.
+- Deux étincelles orange repèrent les découvertes dans le lecteur et la file.
+- Consulte les artistes choisis, les radios reçues et les titres retenus depuis « Voir la préparation du mix ».
+- Les derniers outils et correctifs d’identification ISRC sont conservés.
+
+Publication explicitement demandée après ajout des trois évolutions du mix.
+Backend et OTA vérifiés ; signature historique et empreinte publique identiques
+au candidat. Room 13 et seuil minimal 2 conservés, aucune migration distante
+ni installation native. Preuves : `docs/ops/discovery-procedure-release.md`.
+
+### 🚀 [RELEASE v0.12.0] - 2026-12-06 (versionCode: 18)
+
+**Nouveautés pour l’utilisateur :**
+
+- La recherche ne se bloque plus lorsqu’un résultat n’a pas de durée.
+- Retrouve tes choix d’identification et corrige un ISRC déjà attribué.
+- Les anciens ISRC sont vérifiés progressivement ; un filtre signale les titres différents.
+- Passe un morceau temporairement et reprends sa vérification plus tard.
+
+Backend et OTA publiés après autorisation explicite. Signature historique,
+configuration de production et SHA-256 local/distant/public vérifiés ; seuil
+minimal 2 inchangé. Room 12→13 additive automatique, aucune migration distante
+ni installation native. Vérifications : 634 backend, 340 Android + benchmark
+50k dédié 1217 ms, 40 shared, 32 JVM ; compilation/signature/lint réussis.
+Preuves et reprise : `docs/ops/isrc-review-release.md`.
+
+### 🚀 [RELEASE v0.11.0] - 2026-12-05 (versionCode: 17)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les titres des mix restent hors de ta bibliothèque jusqu’à ce que tu les ajoutes.
+- Dans le lecteur du mix, le pouce vers le haut ajoute le titre à ta bibliothèque ; le pouce vers le bas l’écarte des prochaines recommandations.
+- Un titre peut revenir dans un mix tant qu’il n’est pas ajouté ou refusé.
+- Les titres déjà préparés restent immédiatement disponibles à l’écoute, sans nouveau téléchargement.
+
+Backend et OTA publiés sur demande explicite ; signature historique et empreinte
+du retéléchargement public vérifiées. Version minimale 2 conservée, Room 11→12
+additive, aucun SQL distant ni installation native automatique. Les métadonnées
+et les octets audio des 30 propositions existantes contrôlées restent identiques.
+Preuves et reprise : `docs/ops/discovery-library-release.md`.
+
+### 🚀 [RELEASE v0.10.0] - 2026-12-04 (versionCode: 16)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les morceaux ajoutés depuis votre téléphone peuvent désormais recevoir un ISRC lorsqu’une correspondance très sûre est trouvée.
+- Un écran « Identifier les morceaux » permet de confirmer les autres propositions ou de laisser un morceau sans ISRC.
+- Vos choix sont mémorisés ; vos titres, pochettes, favoris et sources audio sont conservés.
+
+Publication explicitement autorisée après livraison locale ff328692. Backend
+et OTA publiés le 4 décembre 2026 à 13:47:56Z ; signature, descripteur et SHA
+du retéléchargement public vérifiés. Résultat suivi dans REL-ISRC-LOCAL.
+Aucun nouveau schéma distant.
+
+### 🚀 [RELEASE v0.9.0] - 2026-12-04 (versionCode: 15)
+
+**Nouveautés pour l’utilisateur :**
+
+- Les rapprochements entre catalogues reconnaissent mieux les enregistrements, tout en conservant vos éditions, favoris et playlists.
+- Un morceau peut utiliser une copie audio équivalente tout en gardant son titre, sa pochette et son album.
+- Les informations musicales manquantes sont complétées progressivement, avec un suivi visible et une reprise après interruption.
+- Le mix de découverte reconnaît mieux les enregistrements déjà connus et les versions différentes.
+- Les rapprochements de la recherche et de la bibliothèque sont préparés en arrière-plan.
+
+## Livraison ISRC L5 et publication 0.9.0
+
+Autorisation utilisateur de terminer L5 et l’activation, puis choix explicite de publier en OTA à la place du transfert USB.
+Migration nominative confirmée par « Oui, appliquer à AURA production ». Aucun push ou merge, aucune installation native automatique.
+
+### Vérifications finales
+
+| Périmètre | Résultat |
+|---|---|
+| Backend ciblé Windows | 40 réussis |
+| Backend complet Linux, image locale existante hors réseau | 602 réussis, zéro ignoré/échec |
+| Android complet, dernier passage après couverture des alias | 304 réussis, zéro ignoré/échec |
+| Benchmark dédié obligatoire | 1 réussi ; index 50k 1145 ms (<3000), recherches 18/7 ms (<250) |
+| shared / Desktop JVM complets | 32 / 32 réussis, zéro ignoré/échec |
+| UI native Compose | Préparation/progression, attente, détails, fermeture et changement de compte ; captures 360dp inspectées, contraste corrigé |
+| APK de production | Signature historique, package/version, URL API et clé client publiable, SHA local/distant/public vérifiés |
+
+Dix tests d’enrichissement couvrent cache hors ligne, références exactes/alias, conflits, absence de transfert depuis un autre audio, reprise durable, plafonds réseau/tentatives, changement de compte et modification concurrente ; deux tests UI couvrent progression, contrôles et lecture non bloquée.
+L5 réutilise metadata_transition_state/runs version locale 2, sans migration Room supplémentaire ni avance de la transition serveur 1.
+Lots de 100 états, dix résolutions ISRC maximum par passage ; codes du cache réutilisés sans réseau, y compris les alias techniques ; cinq éléments maximum de l’ancienne transition par passage réseau.
+Reprise après 60 secondes pour les passages distants, 500 ms pour les lots locaux, selon les réglages réseau ; états durables et trois essais par titre après erreur fournisseur.
+Les changements et états d’un lot sont regroupés dans une transaction immédiate, avec invalidation coalescée ; aucune mutation audio/favori/occurrence ou appel réseau de comparateur.
+L’ISRC existant et les changements concurrents restent protégés ; les morceaux sans code restent utilisables. Aucune fusion, Recording, certification audio ou reconstruction globale bloquante au démarrage.
+
+### Historique de vérification
+
+- Sélection Python initiale : fichier de tests inexistant, zéro test ; sélection corrigée vers test_multi_artist_transition.py, 40 réussis.
+- Android ciblé initial : erreur de smart cast intermodule ; première relance arrêtée sur une fixture incomplète et le constructeur avec lambda finale ; compatibilité restaurée, seconde/dernière relance 22+1 réussis (1195/16/6 ms).
+- Après inspection native et regroupement des écritures : suites complètes 32 shared, 32 JVM et 303+1 Android réussies (1141/23/6 ms) ; test supplémentaire d’alias/conflits cache, puis dernier passage 304+1 réussi (1145/18/7 ms).
+- Linux complet : première collecte sans racine du dépôt (trois fixtures/outils manquants) ; première relance 532 réussis/70 échecs de stockage, dus au tmpfs restreint et à la racine du conteneur en lecture seule ; seconde/dernière relance avec stockage jetable réel, sources toujours read-only et réseau coupé, 602 réussis. Aucun seuil/assertion modifié.
+- Build APK initial sur configuration volontairement factice des tests, non publié ; rebuild de publication avec les seules quatre propriétés publiques client de la configuration canonique, sans secret serveur.
+- Contrôle automatique de transfert : archive de vérification trop large refusée ; paquet réduit aux seuls 22 fichiers runtime et manifeste/Dockerfile accepté, 57749 octets, sans documentation/infrastructure/configuration/secret.
+- Précontrôle Compose corrigé pour le service réel aura-api et la variable d’image historique requise ; premier remplacement annulé automatiquement par une comparaison de listes d’environnement dépendant de l’ordre, ancienne image saine confirmée ; contrôle corrigé par comparaison intégrale des clés/valeurs et des montages indépendamment de l’ordre, relance réussie.
+
+Les limites de relance sont conservées ; aucun échec n’est masqué. Logs, XML, captures et reçus : reports/local/isrc-l5.
+Les tests restent sans credentials/volumes de production ; aucun changement de dépendance, moteur de recherche, seuil, D3, statistiques ou favoris.
+
+### Migration appliquée
+
+Projet AURA production : artefact 20261202212729_track_isrc_and_playlist_metadata.sql, SHA-256 d9351a338b615f49de04253a1b5e12c3ef883687dfc1d08c70723a63ff1e5811, enregistré sous 20261204122547/track_isrc_and_playlist_metadata.
+Précondition b6e5b9c5a49704b2ea7e1d6f94b4ca58 confirmée avant application ; isrc nullable, index non unique, format validé, RLS inchangée, refresh refusé à anon et accordé à authenticated, normalisation et conservation en conflit vérifiées.
+Le client REST backend voit la colonne par une requête retournant zéro ligne ; aucune donnée utilisateur de test créée.
+Les advisors Supabase signalent aussi des conditions de privilèges/GraphQL et d’authentification inchangées, hors périmètre ; aucune correction opportuniste (référence : https://supabase.com/docs/guides/database/database-linter).
+
+### Backend et OTA publiés
+
+- Backend : aura-api:isrc-0.9.0-20261204, ID sha256:ab0ee1f5b8a26b8e05db6f08134807927a05ff52670aafbecaca635106ebc2be, dérivé sans installation du runtime sha256:1d297a096643fb99a9bee97d275a4f258986c3977e75e476ac704b4efc772d10.
+- Les 22 empreintes runtime sont vérifiées dans l’image ; code hors périmètre identique à main après normalisation des fins de ligne/BOM ; configuration, commandes, environnement et montages conservés, mono-processus et autres conteneurs inchangés.
+- Préflight sans téléchargement queued/running, arrêt gracieux avant recréation, santé publique 200, fichiers/mix anonymes 401. Staging privé et reçus : /root/aura-isrc-0.9.0-20261204 ; configurations contenant des secrets restent uniquement sur le VPS, mode privé.
+- APK com.aura.music 0.9.0/code15, 94028828 octets, certificat SHA-256 historique 9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307.
+- APK public immuable /app/updates/aura-0.9.0.apk ; SHA-256 fdd143f00d82dff49460d6c5212e9c2d4e37c3b4c73a8039a196653f2398ddb9. Copie distante puis descripteur remplacés atomiquement, ancien APK/descripteur conservés, min_supported_version=2 inchangé.
+- Publication 2026-12-04T12:34:40Z ; descripteur public et retéléchargement intégral vérifiés, empreintes égales au candidat signé, santé et contrôles privés concluants.
+
+**Actions requises :** côté utilisateur, Paramètres → Vérifier les mises à jour puis confirmer l’installation Android ; ouvrir AURA connecté selon les réglages réseau pour le rattrapage différé (30 secondes après lancement), sans attendre son achèvement pour écouter.
+Aucune autre action serveur ou migration requise pour cette livraison ; essais d’écoute/seek/Bluetooth, remplacements A/B, restauration et fluidité 50k sur téléphone restent à effectuer après installation.
+Main et checkout Tauri préservés ; #5 reste ouvert jusqu’à la parité #6, Tauri non commencé et non bloquant, aucun binaire JVM/Tauri publié.
+
+## Vérification locale L4.1 — 4 décembre 2026
+
+Base : c2f0a55f, conservé ; nouveau commit local autorisé après succès des contrôles.
+AND-ISRC-L41 est terminé techniquement ; la validation fonctionnelle utilisateur reste attendue avant L5.
+
+### Commandes et résultats
+
+JDK 21.0.11 x64 existant (JAVA_HOME), wrapper du worktree, aucune tâche de packaging applicatif :
+
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :androidApp:testDebugUnitTest --max-workers=1
+```
+
+La seconde commande est la vérification Android complète finale après corrections ; son finaliseur obligatoire exécute le benchmark en JVM distincte.
+
+| Contrôle | Résultat final |
+|---|---|
+| shared desktopTest complet | 32 réussis, zéro échec/ignoré |
+| Desktop JVM desktopTest complet | 32 réussis, zéro échec/ignoré |
+| Android testDebugUnitTest non filtré | 292 réussis, zéro échec/ignoré |
+| Android testDebugSearchScalability | 1 réussi ; index 50k 1147 ms (<3000), recherches 14/6 ms (<250) |
+| Backend/Python/SQL | Inchangés, non réexécutés L4.1 ; résultats L4 historiques conservés |
+| Cohérence documentaire/Git | diff --check, liens, 76 familles + 9 compléments, six sections du bundle actualisées et 87 autres préservées |
+
+Le moteur/normaliseur de recherche, le benchmark, ses assertions/seuils et les paramètres de vérification L3 restent inchangés.
+
+### Couverture d’intégration
+
+Treize tests Room/Media3 couvrent la matrice de douze cas local/cloud × A présent/absent de Room × recherche/artiste/album, les métadonnées/pochette/album/ISRC, le favori et l’historique de A, les rejets externe/faux internalId/URI étrangère/session obsolète, les remplacements explicites et concurrents, le remplacement/invalidation de B à ID/URI inchangés, logout, restauration et refus 403.
+Le test de lecture atteint READY avec un tampon positif et vérifie l’ouverture de B pendant que Media3 conserve A : fichier WAV local réel, transport cloud déterministe simulé ; les tests TLS/cache/provenance existants restent obligatoires dans la suite complète, sans service distant.
+Deux tests shared de publication réelle Compose vérifient le rejet d’un calcul obsolète et un index partagé à 1000 consommateurs sans reconstruction sur état sans rapport, puis une reconstruction pour chaque nouveau snapshot/compte.
+Les assertions de thread lors du parcours de 50k lignes et des consultations vérifient Default, hors thread appelant/UI ; l’audit des écrans confirme l’absence de construction complète par ligne.
+
+### Mesures TrackLookupIndex Android 50k
+
+Mesures informatives dans la JVM de test, aucun nouveau seuil :
+
+| Opération | Temps final |
+|---|---|
+| Construction 50000 pistes | 263.658 ms |
+| 50000 consultations par ISRC | 65.382 ms |
+| Construction groupe de 50000 mêmes ISRC | 77.282 ms |
+| 10000 consultations de ce groupe | 4.367 ms |
+| 10 replis textuels ambigus sur 50000 candidats | 415.239 ms |
+
+Le repli faible reste linéaire et sans sélection erronée ; la préparation audio Android l’exécute hors UI.
+Les listes d’éditions sont conservées et le représentant URI d’un grand groupe est préindexé.
+Delta heap brut : +54897320 octets, comprenant index/temporaires/allocations de test et dépendant du GC ; aucune mesure précise d’allocations, de RSS, de pic mémoire ou de fluidité sur téléphone.
+La construction observée au premier passage complet était 354.973 ms ; les variations de JVM sont conservées dans les XML.
+
+### Historique des vérifications et relances
+
+| Étape | Échec et résolution |
+|---|---|
+| Compilation initiale | ISRC passé à now:Long ; argument nommé corrigé |
+| Publication shared ciblée | Notification Snapshot manquante du harnais ; relance corrigée 2/2 |
+| Android ciblé initial | 17/18 ; surcharge JUnit double sans delta remplacée par delta 0.0, sémantique inchangée |
+| Première relance ciblée | 21/22 ; source marquée indisponible encore réadmise par le mapper, rejet explicite ajouté |
+| Seconde et dernière relance ciblée | 22/22 réussis ; benchmark 1159/18/10 ms (précédents : 2057/32/7 puis 2053/26/11) |
+| Suites complètes initiales | shared 32/32, JVM 32/32 ; Android 289/290, assertion L4 attendait cloud malgré le nouveau choix local prioritaire ; benchmark 1935/29/9 ms réussi |
+| Première relance complète | Test adapté avec assertions explicites de la copie locale ET du cas cloud seul ; compilation arrêtée sur liste locale vide omise dans ce nouveau cas |
+| Seconde et dernière relance complète | 292+1 réussis après correction de cet argument ; aucune neutralisation d’assertion/seuil, aucun nouvel essai après ce succès |
+
+Les limites de deux relances correctives par vérification en échec sont respectées ; la suite complète requise suit le succès ciblé.
+Logs/XML : `reports/local/isrc-l4-1/`, notamment `android-targeted-final.log`, `full-verification.log`, `android-full-corrected.log`, `android-full-final.log`, `final-verification.json` et les répertoires XML archivés de chaque passage disponible.
+
+### Frontières, limites et actions requises
+
+Track/API/Room/SQL, historique/completion_percent=1.0, D3, favoris et choix manuels inchangés ; aucune certification audio ou empreinte acoustique.
+Une révision facultative en mémoire de QueuedTrack est nécessaire pour distinguer l’automatisme et détecter un remplacement à ID/URI inchangés, à partir des révisions/attributs existants.
+L’intention locale de remplacement explicite est conservée par compte et sérialisée ; aucun droit/URI cloud n’est persisté dans le snapshot, la priorité garde sa non-persistance existante.
+Les métadonnées de A peuvent être mémorisées dans Room sans URI B ni nouvelle mutation synchronisée ; les autorisations restent attachées à B et ne découlent jamais de l’ISRC.
+Les index sont construits sur Default, les résultats obsolètes rejetés et les données lues sur IO ; le cache de lecture est borné au snapshot courant, sur demande, sans indexation globale bloquante au démarrage ni réseau ajouté.
+
+Main ddfe2a83 et checkout Tauri HEAD 80820aac/diff suivi inchangés ; branche ISRC dédiée, version 0.8.0/code14 conservée.
+#5 et #6 restent ouverts ; Tauri not_started, indépendant/non bloquant ; aucun L5 ni regroupement visuel ISRC.
+Aucun push, merge, déploiement, migration distante, packaging applicatif ou installation.
+
+Essais ultérieurs sur téléphone : écoute/seek/écran verrouillé/Bluetooth avec A→B, remplacements A/B en lecture, suppression/refus réseau, changement de compte pendant chargement, restauration à froid et défilement/recherche 50k avec profil mémoire.
+Actions requises pour activation L4.1 : compilation/installation des clients concernés après autorisation séparée ; aucune nouvelle migration ou activation backend L4.1, prérequis distant L2 existant indépendant.
+
+## Livraison locale AND-ISRC-LOCAL — 4 décembre 2026
+
+Après essai de 0.9.0, l'utilisateur autorise explicitement l'ajout automatique des
+correspondances très sûres, puis une revue manuelle des autres. Les 35 ajouts
+affichés ne comptent pas les ISRC déjà présents ; un état `unidentified` L5 indique
+l'absence de preuve exacte, pas l'absence de code dans le catalogue. Le parcours
+« Modifier les infos » historique ne transportait pas l'ISRC d'une proposition.
+Le nouveau parcours dédié réutilise la même recherche catalogue sans modifier
+ce parcours d'édition ni écrire les tags physiques.
+
+Après L5 exact, inventaire unique version logique 3 dans le registre existant,
+cinq pistes par minute, trois essais transitoires au plus, cache de recherche et
+de détail borné. Un candidat unique doit confirmer titre complet (qualificatifs
+conservés), artiste complet, album connu et durée à 1 500 ms près, puis un détail
+Deezer exact avec ISRC valide et mêmes champs. Réponse saturée/partielle,
+référence fournisseur déjà problématique, ambiguïté ou contradiction : revue.
+La résolution `isrc_only` expose les champs de détail facultatifs déjà prévus,
+sans nouvel endpoint ni GET supplémentaire pour ces champs. Un serveur ancien
+sans détail complet ne permet pas l'attribution automatique ; le choix manuel
+reste possible si son code exact est confirmé.
+
+Écran « Identifier les morceaux » accessible depuis paramètres/bannière : choisir
+un enregistrement ou « Laisser sans ISRC ». Les décisions sont persistées sur
+cet appareil par compte et ne sont pas reproposées après redémarrage. Elles ne
+sont pas exportées comme nouveau registre cloud ; une réinstallation peut donc
+nécessiter une nouvelle revue. Les pistes ajoutées après l'inventaire unique
+n'ouvrent pas automatiquement une seconde campagne.
+
+Seuls l'ISRC cible et l'état de revue changent. Titres, artistes, album, pochette,
+favoris, IDs, occurrences et choix audio/liaison/distinction restent conservés.
+Une copie cloud de la cible exacte est confirmée conditionnellement avant sa
+mise en cache Room ; la ressource audio B n'est jamais utilisée comme ID cible.
+Sans copie cloud, écriture locale ; le futur upload existant transporte le code.
+Aucun nouveau dual-write local puis cloud. Compte/époque et ligne attendue sont
+recontrôlés, code connu et modifications concurrentes protégés. Transactions
+immédiates, sérialisation des décisions et aucune I/O de ce parcours sur UI.
+Pas de nouvelle indexation globale au démarrage ni requête réseau à chaque scan.
+
+Vérifications (JDK x64 21.0.11, wrapper, un worker, propriétés de test isolées) :
+- Ciblée : 11 tests de données +3 UI réussis, benchmark 1148/20/4 ms.
+- Première suite complète concluante : 319 Android, 32 shared, 32 JVM ; benchmark
+  1103/10/5 ms. Relecture : contrôle de contradiction à compléter sur détail déjà
+  en cache ; corrigé puis test de régression ajouté, sans changer le moteur.
+- Finale : **322 Android fonctionnels + benchmark dédié obligatoire**, zéro
+  échec/ignoré ; index 50k **1129 ms <3000**, recherches **10/3 ms <250**.
+  **32 shared et 32 JVM** restent concluants et UP-TO-DATE sur les mêmes sources.
+  Treize nouveaux tests de données et cinq UI couvrent critères/versions,
+  ambiguïtés, absence de code, cache/contradictions, plafond/reprise, refus durable,
+  réseau, compte/concurrence, cloud avant Room et parcours de revue.
+- Backend : **9 tests ciblés Windows**, puis **603 Linux complets** réussis,
+  zéro échec/ignoré, 104.79 s. Image locale existante, réseau désactivé et sources
+  montées en lecture seule ; aucun service distant ni installation.
+- Captures natives à 360 dp inspectées pour revue, erreur et bannière. L'état
+  terminé passe ses assertions de présence/affichage mais sa capture native est
+  partielle/noire selon le passage : limite du rendu du harnais, non utilisée
+  comme preuve visuelle concluante. Essai sur téléphone restant avant validation
+  subjective ; aucun émulateur/appareil n'a été installé.
+
+Commandes requises :
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+La tâche Android finalise obligatoirement par `testDebugSearchScalability`,
+seuils/assertions inchangés. Pour le backend : `python -m pytest -q tests`
+depuis `server/`, avec les dépendances existantes et TESTING=1 ; exécution finale
+Linux isolée décrite dans `reports/local/isrc-local/python-full-linux.log`.
+Rapports XML, journaux de toutes les commandes et captures :
+`reports/local/isrc-local/` (ignorés par Git).
+
+Échecs de vérification conservés : le premier lancement Python sandbox est resté
+sans processus ni sortie, interrompu ; lancement via le venv existant hors
+sandbox concluant. La première commande globale utilisait à tort
+`:desktopApp:test` ; échec de sélection de tâche en 3 s, aucun test exécuté.
+Correction vers `:desktopApp:desktopTest` documenté, suite complète concluante ;
+dernier passage après correction du cache concluant également. Trois invocations
+globales au total, aucune relance supplémentaire ni seuil affaibli.
+
+Room v11, Track, schéma SQL et version serveur de transition 1 inchangés.
+Version Android **0.9.0/code15 maintenue**. Main et checkout Tauri préservés
+(HEAD `80820aac`, empreinte diff suivi
+`b71c74faa6adcdeefd5246a4d489df2db883b3cccf6d51af77f2f11b76ae643b`).
+#5/#6 restent ouverts ; parité Tauri complémentaire documentée, `not_started`
+et non bloquante. Aucun push, merge, déploiement, migration, packaging ou
+installation effectué pour ce complément.
+
+Actions requises : autorisation distincte puis publication backend et nouvelle
+mise à jour Android/OTA pour activer ce parcours sur le téléphone. Aucune nouvelle
+migration ni configuration serveur requise. L'autorisation précédente de 0.9.0
+et de la migration nominative reste consignée dans sa livraison historique.
+
+## Publication REL-ISRC-LOCAL — 4 décembre 2026
+
+Après la livraison locale ff328692, accord explicite « oui vasy » pour déployer
+le complément serveur et publier sa mise à jour OTA. Nouvelle capacité visible :
+version mineure **0.10.0**, **versionCode 16** ; notes utilisateur ci-dessus
+extraites des changements depuis la dernière publication 0.9.0/131381ca.
+Aucune modification métier supplémentaire pendant cette publication.
+
+### Vérification et artefacts
+
+- Résultats fonctionnels de ff328692 conservés : 603 backend Linux, 322 Android,
+  32 shared, 32 JVM ; benchmark obligatoire 1129/10/3 ms, zéro échec/ignoré.
+- Compilation ciblée `:androidApp:assembleDebug --max-workers=1` réussie au
+  premier essai en 1 min 23 s, via wrapper et JDK x64 21.0.11 existant.
+- Configuration publique de production vérifiée sans exposition de valeurs ;
+  rôle client anon/projet attendu, quatre paramètres compilés présents dans le
+  DEX et API de test absente. Nouveau parcours et coordinateur présents dans l'APK.
+- Package `com.aura.music`, 0.10.0/code16, **93530220 octets** ; signature v2
+  valide et certificat historique SHA-256 inchangé :
+  `9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307`.
+- APK immuable : `https://aura-prod.duckdns.org/app/updates/aura-0.10.0.apk`.
+  SHA-256 **f1cce0eead35902413ab8b4591482acb22f96ef691d92f4bfe489196dfcad281**,
+  identique à la sortie Gradle, à la copie de staging, au fichier du volume
+  distant et au retéléchargement HTTPS intégral. Notes publiques identiques à
+  BUILD.md, version/minimum/hash/URL du descripteur entièrement comparés.
+
+### Backend et bascule
+
+Comparaison des 62 fichiers applicatifs du runtime 0.9.0 : un seul changement,
+`app/services/metadata_transition.py`, correspondant au diff ff328692. Base
+`sha256:ab0ee1f5b8a26b8e05db6f08134807927a05ff52670aafbecaca635106ebc2be`.
+Archive limitée au seul fichier runtime, Dockerfile et manifeste (3566 octets),
+SHA `9536ba42aea6dddb59eff75a744f3bdacc039a30de0c9770ed57348e7e553d7c` ;
+aucun secret, donnée utilisateur, test ou archive générale du dépôt transféré.
+
+Image dérivée hors réseau, sans installation ni changement de dépendances :
+`aura-api:isrc-local-0.10.0-20261204`, ID
+`sha256:b45957a00c3a133be35d8dee8550d81e5a643823020077322822d4378f416302`.
+Fichier embarqué vérifié par SHA ; contrôles de résolution exacte/détail en un
+appel et code connu sans appel réussis dans l'image isolée, sans réseau.
+Configuration d'image conservée ; le diff Compose résolu porte uniquement sur
+le choix de l'image du service cible.
+
+Zéro job audio queued/running lors des préflights ; ancien worker arrêté avant
+recréation du seul service aura-api, nouveau backend healthy à13:46:53Z.
+Environnement complet, commandes, montages et identifiants des autres conteneurs
+comparés et inchangés ; aucun redémarrage Caddy. Santé publique 200, fichiers et
+mix privés anonymes 401. Pas de rollback requis, échec de build ou relance.
+
+Publication OTA atomique à13:47:56Z après comparaison du SHA dans le staging
+privé, puis du fichier copié dans le volume. Ancien descripteur sauvegardé et
+APK 0.9.0 conservé ; `min_supported_version=2` inchangé, compatibilité maintenue.
+La configuration précédente et les reçus restent en mode privé sur le VPS dans
+`/root/aura-isrc-local-0.10.0-20261204/` ; ne pas exporter les configurations
+résolues contenant l'environnement. Journaux/reçus publics de vérification :
+`reports/local/isrc-local-release/` (ignorés par Git).
+
+### Suivi et actions requises
+
+Main ddfe2a83 et checkout Tauri HEAD 80820aac/diff suivi b71c74fa inchangés.
+Publication issue du worktree dédié, sans push ni merge. #5/#6 restent ouverts,
+Tauri non commencé, indépendant et non bloquant. Aucun binaire JVM/Tauri publié.
+Room v11, migrations et configuration serveur inchangés ; aucune migration
+distante exécutée ou nécessaire pour ce complément.
+
+**Actions requises :** Paramètres → Vérifier les mises à jour → installer 0.10.0
+sans désinstaller AURA, puis ouvrir l'app connecté selon les réglages réseau.
+La passe exacte reprend avant le rattrapage local ; après le délai différé
+habituel, progression par petits lots pendant l'utilisation. Les cas restants
+se traitent dans « Identifier les morceaux ». Aucune installation native
+automatique ; essai subjectif sur téléphone et réserve de capture de l'état
+terminé du harnais conservés. Aucune autre action serveur ou migration requise.
+
+## Réparation locale FIX-ISRC-REVIEW — 6 décembre 2026
+
+Base main 9e50551b (0.11.0/code17 déjà publiée dans l'intervention découverte),
+branche dédiée fix/isrc-review-recovery dans le worktree ISRC préservé. Aucun
+changement préexistant inclus. Main et les autres worktrees ne sont pas modifiés.
+
+### Diagnostic reproduit
+
+Deux recherches publiques en lecture seule : « Bang PNL » retourne 25 pistes,
+dont les indices 10,15,17 ont duration_ms=null ; l'indice 10 (« On t'has ficat
+aquesta nit? », La Ludwig Band) correspond exactement au chemin signalé par
+l'utilisateur. « BOKeTE Bad Bunny » ne contient pas de durée absente dans la
+réponse observée. Le contrat Python autorisait ce null mais TrackSummary Kotlin
+exigeait un Int sans défaut : un résultat annexe empêchait de lire toute la liste.
+Aucune bibliothèque utilisateur n'a été lue ou modifiée pour ce diagnostic.
+
+Le contrat Kotlin accepte maintenant omission/null ; les vues/lecteurs exigeant
+un Long utilisent 0 et les rapprochements stricts rejettent l'inconnu. La
+projection backend renvoie aussi 0 pour les clients anciens. La réponse publique
+reproduite sert de fixture commune Python/Kotlin. Une recherche de contournement
+avancée a donné zéro résultat : aucun contournement non vérifié proposé.
+
+### Reprise, historique et corrections
+
+- Passer temporairement un morceau sans enregistrer un refus durable ; annuler
+  les recherches remplacées et rejeter leurs publications obsolètes.
+- Accès « Déjà traités », recherche locale bornée (100 résultats), lecture/tri/
+  décodage sur IO. Revoir une identification ou une décision de laisser sans code.
+- Dernier choix futur mémorisé par piste : ID, titre, artiste, album, durée,
+  ISRC confirmé, origine automatique/manuelle et date. Le choix reste distinct
+  des métadonnées et de l'audio cibles ; il n'est pas une nouvelle entité Recording.
+- Indicateur « Titre différent » dans les propositions, le choix mémorisé et la
+  confirmation. Confirmation explicite avant tout choix ; informations/audio
+  conservés. Une correction d'ISRC existant compare l'ancien code/révision cloud,
+  puis la ligne locale attendue ; aucune écriture du cache global ou d'un autre
+  propriétaire. Le code et son snapshot sont écrits ensemble après accusé distant.
+- Les upserts ordinaires continuent de préserver les codes connus. La correction
+  locale utilise un UPDATE conditionnel réservé au parcours explicite ; elle ne
+  change ni IDs, favoris, occurrences, appartenance à la bibliothèque ou audio.
+- Room 12→13 additive : choice_json et decided_at nullables dans le registre
+  existant ; version logique de campagne 3 conservée, aucun nouveau backfill.
+  Les anciens choix n'avaient pas de snapshot : afficher le code et « Choix
+  d'origine non mémorisé », sans reconstruire une édition à partir du seul ISRC.
+  Cette limite est annoncée à l'utilisateur. Un snapshot illisible ne bloque pas
+  la liste. Les décisions restent locales par compte ; aucun registre cloud ajouté.
+
+API existante, mode explicite replace_isrc/expected_isrc/expected_updated_at.
+Les champs null par défaut ne sont pas encodés pour cette correction : un ancien
+serveur ignorant le drapeau conserve aussi album/pochette/titre, puis le client
+refuse de remplacer son code faute d'accusé exact. Un test HTTP Ktor réel local
+vérifie ce corps et le maintien du contrat explicit-null des demandes ordinaires.
+
+### Vérifications et limites
+
+| Contrôle | Résultat |
+|---|---|
+| Backend ciblé Windows | 36 réussis, dont correction conditionnelle, données personnelles et ancien serveur |
+| Backend complet Linux, image locale existante/réseau coupé | 624 réussis, aucun échec/ignoré ; 116.59 s ; 12 cas de réparation inclus |
+| Backend réparation Linux ciblée finale | 13 réussis, 11.78 s, y compris le cas d'ancienne API |
+| shared desktopTest complet | 39 réussis ; fixture Bang/null, omission, sérialisation, vraie migration v12 et contrat HTTP inclus |
+| JVM desktopTest complet | 32 réussis, compilation des mappers nullable réussie |
+| Android fonctionnels complets | 331 réussis, aucun échec/ignoré |
+| Benchmark dédié obligatoire 50k | 1082 ms <3000, recherches 11/4 ms <250 ; assertions/moteur/paramètres inchangés |
+| UI native à 360 dp | 7 tests réussis, captures choix/historique/confirmation et badge inspectées |
+
+625 cas backend Linux distincts vérifiés au total : les 624 de la suite complète
+et le cas supplémentaire de compatibilité ancienne API, repris dans les 13 ciblés.
+
+Commandes finales (JDK 21.0.11 x64 et dépendances existants, pas d'installation) :
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+Le finaliseur Android lance obligatoirement la méthode 50k en JVM dédiée.
+Backend : `python -m pytest -q tests` puis réparation ciblée dans l'image locale
+existante, réseau désactivé et source montée en lecture seule, sans volume ni
+credential de production. Rapports XML/journaux/captures :
+`reports/local/isrc-review-recovery/`. Configuration publique de production locale
+restaurée après tests ; aucune valeur n'a été exposée.
+
+Historique : diagnostic shell initial interrompu par une erreur de quoting avant
+toute requête, remplacé par un script. Premier ciblé Python 34/35 : chemin de
+mock incorrect, corrigé ; relance 35/35 puis cas supplémentaire final 36/36.
+Premier ciblé Kotlin : 3 shared réussis, 15/24 Android (9 échecs issus du snapshot
+Serializable placé dans le module Android sans plugin de génération). Le DTO a
+été déplacé dans shared déjà configuré ; relance ciblée 4 shared et 24 Android
+réussis, benchmark 1265/11/4 ms ; première suite complète suivante concluante
+en 3 min 50 s. Aucun seuil/assertion affaibli, une seule relance corrective ciblée.
+La première commande a subi une longue attente de daemon et une interruption du
+runtime d'outils, puis repris sans arrêt forcé ; traces JVM conservées, durée
+murale affichée 3 h 58 min 36 s non exploitable comme mesure de performance.
+Son benchmark dédié avait réussi à1178/12/4 ms ; aucun autre build arrêté.
+
+Version 0.11.0/code17 maintenue, aucun APK construit ni installé, aucun push,
+merge, déploiement ou migration distante. Checkout Tauri HEAD 80820aac et diff
+suivi b71c74fa inchangés. #5/#6 suivent le correctif et sa parité indépendante ;
+aucun fichier Tauri touché. Essai sur téléphone restant après publication.
+
+**Actions requises :** après autorisation, publier backend puis Android/OTA ; la
+migration Room additive se fait à l'ouverture du client mis à jour. Aucun SQL
+distant, changement de configuration ou enrichissement global à relancer.
+
+## Contrôle rétrospectif AND-ISRC-CHECK — 6 décembre 2026
+
+Base locale : `fix/isrc-review-recovery`, parent `4fcdd7fc` (correctif recherche,
+historique et correction explicite), issue de main `9e50551b`. Complément demandé
+pour retrouver les titres correspondant aux ISRC déjà choisis, sans nouvelle
+attribution. Version déployée 0.11.0/code17 conservée ; candidat non publié.
+
+- Backend : `lookup_isrc` facultatif, un appel au détail `track/isrc:<code>` via
+  le client existant, titre/crédits/album/durée et `catalogue_track_id` retournés.
+  Contradictions de cible privée et de code fournisseur explicites, aucune écriture.
+  Le mode `isrc_only` historique reste sans réseau lorsque le code est connu.
+- Android/shared : registre de contrôle version 4 séparé des décisions version 3,
+  sans nouveau schéma (Room 13 du correctif précédent inchangé). Résultat et absence
+  mémorisés ; réutilisation par code, cinq recherches maximum par minute, trois
+  échecs transitoires par piste maximum. Contradictions propres à une cible et
+  indisponibilités ne polluent pas les résultats réutilisés pour une autre piste.
+- Affichage : « Votre choix » lorsque le snapshot existe, « Retrouvé par ISRC »
+  pour une ancienne décision reconstruite, badge « Titre différent », filtre
+  appliqué avant la limite de 100. Accès permanent par Paramètres → Vérifier les
+  ISRC → Déjà traités. Confirmation manuelle disponible pour corriger ; titre,
+  pochette, album, favoris et ressource audio restent conservés.
+- Exécution IO, mutex du contrôleur et protections de session/révision ; aucun
+  travail réseau par ligne ou recomposition. Boucle automatique après 30 s,
+  ouverture explicite de l’historique partageant le même budget réseau. Un choix
+  récent alimente le contrôle local sans requête supplémentaire.
+
+Vérifications (rapports ignorés `reports/local/isrc-history-lookup/`) :
+
+| Vérification | Résultat |
+|---|---|
+| Backend ciblé Windows | 31 réussis, sans ignoré |
+| Backend complet Linux, image locale existante et réseau désactivé | 634 réussis, sans ignoré, 115.02 s ; avertissement de dépréciation Starlette existant |
+| Ciblage shared + Android | 2 shared et 33 Android réussis ; benchmark dédié 1202/13/5 ms |
+| Suites complètes shared/JVM/Android | 40 / 32 / 340 réussis, zéro échec/erreur/ignoré ; Gradle 3 min 8 s |
+| Benchmark dédié obligatoire après la suite fonctionnelle | 1 réussi ; index 50k 1217 ms < 3000 ; recherches 14/8 ms < 250, moteur/test/seuils identiques à main |
+| Rendu Android natif 360 dp | Source du résultat, comparaison des titres, filtre et badge contrôlés visuellement (`ui-isrc-lookup.png`) |
+
+Couverture nouvelle : lookup exact sans recherche textuelle, ancien contrat sans
+nouvel appel, absence/incomplétude/conflit catalogue, contrôle de cible propriétaire
+sans écriture ; migration héritée et filtre au-delà de 100 résultats ; séparation
+choix/observation, réutilisation persistée d’un code et des absences, budget partagé
+entre ouvertures, arrêt après trois échecs, ancien serveur sans capacité de lookup,
+édition concurrente et changement de compte, aucun réseau pour un vrai choix mémorisé.
+
+Historique de validation conservé : accès initial au cache Gradle bloqué par le
+sandbox avant lancement, puis wrapper autorisé ; premier run ciblé en échec de
+compilation (deux smart casts de propriétés nullable publiques d’un autre module),
+corrigé par variables locales. Deuxième run : 32/33 Android, un échec révélant la
+réutilisation d’une indisponibilité ; restriction du cache aux observations
+exploitables/absences et troisième run concluant. Le bytecode du deuxième run
+contenait encore l’ancien prédicat, la correction source ayant été enregistrée
+pendant sa compilation. Deux relances correctives au total, aucune assertion ni
+seuil affaibli. Les résultats du deuxième run et les XML finaux sont conservés.
+
+Commandes requises (JDK x64 local, wrapper et `--max-workers=1`) :
+
+```powershell
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest --tests com.aura.music.IsrcReviewStorageTest :androidApp:testDebugUnitTest --tests com.aura.music.data.metadata.IsrcHistoryVerifierTest --tests com.aura.music.data.metadata.LocalIsrcReviewTest --tests com.aura.music.ui.screens.IsrcReviewScreenTest --max-workers=1
+.\gradlew.bat "-Dorg.gradle.java.home=$env:JAVA_HOME" :shared:desktopTest :desktopApp:desktopTest :androidApp:testDebugUnitTest --max-workers=1
+```
+
+Backend ciblé : Python local existant, `TESTING=1`, `PYTHONPATH=<checkout>/server`,
+`-m pytest -q server/tests/test_isrc_history_lookup.py server/tests/test_isrc_enrichment.py server/tests/test_isrc_review_recovery.py -p no:cacheprovider`.
+Suite complète : image locale `aura-api:release-0.7.0-20261201`, Linux amd64,
+`--network none`, sources montées en lecture seule et rapports montés séparément,
+`python -m pytest -q tests -p no:cacheprovider --junitxml=/reports/python-full-linux.xml`.
+
+Limites : une édition actuelle du catalogue n’est pas une preuve de l’édition
+cliquée à l’époque ; un titre différent est à vérifier, pas une erreur certifiée.
+Les décisions déjà présentes dans le registre local sont contrôlées après mise à
+jour/connexion ; aucune liste personnelle de divergences n’est prétendue vérifiée
+depuis les tests synthétiques. Pas de nouvel historique de décisions cloud.
+Sans résultat vérifiable, la revue manuelle existante reste accessible.
+
+Actions externes requises : publier le backend et une mise à jour Android après
+autorisation ; migration Room 12→13 automatique à l’ouverture du nouveau client,
+aucune migration distante/configuration supplémentaire. Aucun push, merge,
+packaging, installation ou déploiement effectué. Parité Tauri #6 indépendante,
+non commencée ; contrat et suivi local complétés, aucun code Tauri modifié.
+Configuration `local.properties` restaurée à l’identique après les tests (contrôle
+SHA-256). Checkout Tauri conservé à `80820aac`, diff suivi inchangé
+`b71c74faa6adcdeefd5246a4d489df2db883b3cccf6d51af77f2f11b76ae643b`.
+Vérification finale concluante et contrôle de cohérence documentaire réalisés ;
+commit local autorisé conformément à AGENTS.md. Aucun artefact APK construit.
+
 ## Journal des changements
 
-- 2026-12-13T16:35:00+01:00 | desktop, ui, code, docs | `desktop-tauri/src-tauri/src/models.rs`, `desktop-tauri/src-tauri/src/api.rs`, `desktop-tauri/src/components/Sidebar.tsx`, `desktop-tauri/src/components/HomeScreen.tsx`, `desktop-tauri/src/components/FavoritesScreen.tsx`, `desktop-tauri/src/components/LibraryScreen.tsx`, `desktop-tauri/src/components/TrackRow.tsx`, `desktop-tauri/src/utils/libraryCatalog.ts`, `desktop-tauri/src/App.tsx`, `desktop/DESIGN.md`, `docs/desktop/screens-layout.md`, `BUILD.md` | Raffinement UX suite aux retours utilisateur : barre latérale épurée (Accueil, Recherche, Favoris/Titres likés et Playlists uniquement), Accueil allégé (grille rapide + Découvertes + 6 Ajouts récents avec accès `Tout voir`), tri strict par date d'ajout (`uploaded_at` et `liked_at`, jamais `updated_at`) et dégradés Hero/Accueil passés en orange chaud AURA.
+- 2026-12-13T21:20:00+01:00 | desktop, governance, ci, docs | `desktop-tauri/`, `desktopApp/` (retiré), `settings.gradle.kts`, `.github/workflows/ci.yml`, `AGENTS.md`, `docs/adrs/008-desktop-tauri-online-only.md`, `docs/desktop/*`, `BUILD.md` | Promotion définitive de `desktop-tauri/` en client Bureau officiel **AURA** (`productName = "AURA"`, conservation du coffre DPAPI `com.aura.music.desktop.tauri`), retrait de l'ancien module JVM `desktopApp/` du dépôt/Gradle/CI (tâche `:shared:desktopTest` conservée), et fusion avec `main`.
 
-- 2026-12-13T16:15:00+01:00 | desktop, code, test, docs | `desktop-tauri/src-tauri/src/isrc.rs`, `desktop-tauri/src-tauri/src/models.rs`, `desktop-tauri/src-tauri/src/api.rs`, `desktop-tauri/src-tauri/src/lib.rs`, `desktop-tauri/src/utils/isrc.ts`, `desktop-tauri/src/utils/discoveryMix.ts`, `desktop-tauri/src/utils/libraryCatalog.ts`, `desktop-tauri/src/state/queueManager.ts`, `desktop-tauri/src/components/*`, `desktop-tauri/src/App.tsx`, `desktop-tauri/src/styles/aura.css`, `docs/desktop/tauri-architecture.md`, `docs/desktop/screens-layout.md`, `BUILD.md` | Adaptation complète du client Bureau `desktop-tauri/` sur `feat/desktop-tauri` aux évolutions de `main` : support ISRC canonique (normalisation et conservation non destructive Rust/TypeScript), crédits multi-artistes ordonnés sans découpage sur ponctuation, filtrage `library_visible !== false` hors vues de bibliothèque et priorité `source_added_at` via `/me/playlists/snapshot`, correction de désérialisation `/search` (`is_explicit`/`duration_ms` nullables, `picture_uri`, `primary_artist_name`), recherche unifiée classée avec déduplication ID/ISRC, détails artiste/album en ligne avec téléchargement Cloud explicite, et intégration complète de `Ta découverte de la semaine` et `Exploration artistes` (préparation, couverture/couches, avis `+1`/`-1`, ajout bibliothèque, entrelacement 2:1 avec les favoris et vue de procédure).
+- 2026-12-13T17:02:00+01:00 | desktop, ui, code, docs | `desktop-tauri/src/components/MixScreen.tsx`, `desktop-tauri/src/App.tsx`, `desktop-tauri/src/styles/aura.css`, `docs/desktop/screens-layout.md`, `BUILD.md` | Suppression de la colonne bibliothèque redondante dans `MixScreen` : les pouces (`+1`/`-1`) pilotent directement l'ajout à la bibliothèque ou l'exclusion des prochains mix.
 
-- 2026-11-17T22:02:30+01:00 | desktop, ui, docs | `desktop/DESIGN.md`, `.agents/rules/aura-desktop-ui.md`, `docs/desktop/screens-layout.md`, `docs/desktop/tauri-architecture.md`, `desktop-tauri/src/styles/aura.css`, `desktop-tauri/src/types.ts`, `desktop-tauri/src/api/tauriBridge.ts`, `desktop-tauri/src/api/previewFallback.ts`, `desktop-tauri/src/utils/libraryCatalog.ts`, `desktop-tauri/src/utils/libraryCatalog.test.ts`, `desktop-tauri/src/components/*`, `desktop-tauri/src/App.tsx`, `BUILD.md` | Refonte complète de la direction artistique et de l'interface `desktop-tauri/` sur architecture à 3 îlots arrondis (`#121212` sur `#000000`) avec usage chirurgical 5 % de `#FF6B00` (`desktop/DESIGN.md`) : barre supérieure `48 px` avec recherche globale `Ctrl+K` sans pastille `. Cloud` permanente, bibliothèque directe sans puces de filtrage, vues Hero `Playlist`/`Album`/`Artiste`/`Titres likés`/`Tous les titres` sans badges explicites `E` et avec cœurs favoris `♥`, file d'attente repliable limitée à la piste active et aux titres à suivre, barre de lecture `80 px` avec sliders de progression et de volume à remplissage dynamique blanc/`#FF6B00`, résolution de contexte de snapshot playlist/album/artiste, bandeau hors-ligne affiché uniquement en cas de perte de connexion Cloud, et adaptation responsive `1280×820` -> `1000×680` (`npm test` 10/10, `tsc && vite build` OK, captures visuelles Playwright/Edge vérifiées sur 8 écrans sans débordement ni erreur console).
+- 2026-12-13T16:35:00+01:00 | desktop, ui, code, docs | `desktop-tauri/src-tauri/src/models.rs`, `desktop-tauri/src-tauri/src/api.rs`, `desktop-tauri/src/components/Sidebar.tsx`, `desktop-tauri/src/components/HomeScreen.tsx`, `desktop-tauri/src/components/FavoritesScreen.tsx`, `desktop-tauri/src/components/LibraryScreen.tsx`, `desktop-tauri/src/components/TrackRow.tsx`, `desktop-tauri/src/utils/libraryCatalog.ts`, `desktop-tauri/src/App.tsx`, `desktop/DESIGN.md`, `docs/desktop/screens-layout.md`, `BUILD.md` | Raffinement UX : barre latérale épurée (Accueil, Recherche, Titres likés et Playlists), Accueil allégé, tri strict par date d'ajout (`uploaded_at` et `liked_at`, jamais `updated_at`) et dégradés Hero/Accueil orange chaud AURA.
 
-- 2026-11-14T18:12:00+01:00 | desktop, packaging, docs | `desktop-tauri/src-tauri/tauri.conf.json`, `desktop-tauri/src-tauri/src/security.rs`, `desktop-tauri/src-tauri/src/lib.rs`, `desktop-tauri/index.html`, `desktop-tauri/src/components/TitleBar.tsx`, `docs/adrs/008-desktop-tauri-online-only.md`, `docs/desktop/tauri-architecture.md`, `docs/desktop/tauri-install-and-test.md`, `BUILD.md`, `llms-full.txt` | Isolation complète du client Preview pour cohabitation sans collision avec l'ancienne application AURA JVM (`desktopApp/` intact) : `productName` = `AURA Tauri (Preview)`, `identifier` = `com.aura.music.desktop.tauri`, répertoire d'installation `%LOCALAPPDATA%\AURA Tauri (Preview)`, raccourcis distincts, clé de désinstallation `HKCU\...\Uninstall\AURA Tauri (Preview)` et coffre/cache dans `%LOCALAPPDATA%\com.aura.music.desktop.tauri\` (`npm test` 8/8, `vite build`, `cargo test` ARM64 9/9, `AURA Tauri (Preview)_0.1.0_arm64-setup.exe` 2.55 MiB / `aura-desktop-tauri.exe` PE `0xAA64` 7.37 MiB).
+- 2026-12-13T16:15:00+01:00 | desktop, code, test, docs | `desktop-tauri/`, `docs/desktop/tauri-architecture.md`, `docs/desktop/screens-layout.md`, `BUILD.md` | Adaptation complète de `desktop-tauri/` aux évolutions de `main` : ISRC canonique Rust/TS, crédits multi-artistes ordonnés, filtrage `library_visible !== false`, `/me/playlists/snapshot` + `source_added_at`, correction `/search` et recherche unifiée avec téléchargement Cloud explicite, détails artiste/album en ligne, `Ta découverte de la semaine` et `Exploration artistes` avec mélange 2:1.
 
-- 2026-11-14T17:19:30+01:00 | desktop, governance, docs, ci | `desktop-tauri/`, `.github/`, `AGENTS.md`, `BUILD.md`, `llms.txt`, `llms-full.txt`, `docs/adrs/008-desktop-tauri-online-only.md`, `docs/adrs/007-desktop-client-cmp.md`, `docs/architecture/multi-client-parity-and-github-workflow.md`, `docs/desktop/tauri-architecture.md`, `docs/desktop/tauri-install-and-test.md`, `docs/desktop/app-architecture.md`, `docs/desktop/screens-layout.md`, `docs/README.md`, `.gitignore` | TAU-001 à TAU-005 : livraison de la première tranche verticale du client Desktop AURA online-only sous Tauri 2 + Rust (DPAPI `vault.dpapi`, proxy `aurastream://` HTTP 206 + LRU 250 Mio, auth Supabase + refresh automatique, bibliothèque Cloud, recherche, favoris, invariants file d'attente, snapshot 1 500 ms) + gouvernance multi-plateformes GitHub Issues/PR + CI ARM64/x64 (`Vitest 8/8`, `cargo test ARM64 9/9`, `cargo check x64` OK, `pytest server 376 passed, 2 skipped`, bundle NSIS ARM64 2.55 MiB, smoke test ARM64 5s).
+- 2026-11-17T22:02:30+01:00 | desktop, ui, docs | `desktop/DESIGN.md`, `.agents/rules/aura-desktop-ui.md`, `docs/desktop/screens-layout.md`, `docs/desktop/tauri-architecture.md`, `desktop-tauri/`, `BUILD.md` | Refonte de la direction artistique et de l'interface `desktop-tauri/` sur architecture à 3 îlots arrondis (`#121212` sur `#000000`) avec usage chirurgical 5 % de `#FF6B00`.
+
+- 2026-12-13T13:34:59+01:00 | code, docs | FIX-SEARCH-REFINE-001 completed | `docs/android/screens/search.md`, `docs/android/screens/mix-detail.md`, `docs/android/screens/downloads-layout.md`, `docs/ops/search-and-ui-refinement.md` | 408 tests/0 ignoré, benchmark1070ms/10ms/6ms et lint0 erreur réussis ; candidat source df73b269 livré au chemin fixe et installé après accord, certificat/SHA Gradle/copie/téléphone conformes. Historique répété sans crash, trois requêtes exactes validées via Gboard tactile, Exploration/accès ISRC/préparation et police130% puis restauration vérifiés ; barre contrôlée sur états natifs simulés sans acquisition active. Version0.14.0/code22/Room14 conservés, aucun serveur/SQL/OTA/push.
+
+- 2026-12-13T13:12:21+01:00 | code, docs | FIX-SEARCH-REFINE-001 in_progress | `docs/android/screens/search.md`, `docs/android/screens/mix-detail.md`, `docs/android/screens/downloads.md`, `docs/android/screens/home.md`, `docs/ops/search-and-ui-refinement.md` | NPE réel du13 décembre corrigé par capture de l'état de recherche, classement commun par pertinence et progression inconnue indéterminée ; Exploration allégée et bandeau ISRC global retiré.33 ciblés puis408 fonctionnels/0 ignoré et benchmark50k1206ms/15ms/6ms réussis sous JDK21 x64 ; lint/assemblage en cours après autorisation de construire et installer un candidat0.14.0/code22.
+
+- 2026-12-13T00:44:39+01:00 | code, docs | SRV-IMPORTED-CATALOGUE-001 completed | `docs/architecture/audio-backed-catalogue.md`, `docs/architecture/aura-track-inventory.md`, `docs/server/database-postgres.md`, `docs/ops/imported-isrc-catalogue.md` | Backend80237735bced/source86a2ed61 activé après accord et681 tests Linux ;70 modules conformes, santé200/privé401, lecture réelle1172 imports dont1050 bibliothèque/122 découvertes et172 titres communs, RLS propriétaire/tiers1172/0 vérifiée. Réconciliation SQL observée au démarrage, configuration/volumes/OTA22 conservés, aucune installation/push ; classement contextuel distinct.
+
+- 2026-12-13T00:40:40+01:00 | schema, api, docs | SRV-IMPORTED-CATALOGUE-001 in_progress | `docs/architecture/audio-backed-catalogue.md`, `docs/server/database-postgres.md`, `docs/server/api-contract.md`, `docs/ops/imported-isrc-catalogue.md` | Accord nominatif « Oui, appliquer, remplir et activer » reçu ; migration20261212231853_personal_audio_catalogue appliquée sous historique20261212234040, RLS propriétaire/écritures serveur vérifiées ; aperçu final1172 audios ISRC. PostgreSQL17.12 et679 Windows/2 ignorés réussis, candidat Linux final en cours.
+
+- 2026-12-13T00:19:38+01:00 | decision, docs | SRV-IMPORTED-CATALOGUE-001 in_progress | `docs/architecture/audio-backed-catalogue.md` | Étendre l'indexation aux imports cloud avec ISRC en gardant les fichiers privés ; contrôle du compte via sa playlist visible :1198 paires dont966 ISRC. Cas Iverson lu sur téléphone175272ms contre168000ms Deezer : écart7272ms au-delà du seuil automatique1500ms, aucune décision utilisateur modifiée.
+
+- 2026-12-13T00:11:07+01:00 | code, docs | SRV-AUDIO-CATALOGUE-001 completed | `docs/ops/audio-sql-catalogue.md` | Backend3c72c40e714c activé après accord migration/remplissage/déploiement et675 tests Linux ;69 modules, santé200/privé401 et lecture réelle172 titres conformes. Catalogue SQL175 assets rempli, worker initial observé, configuration/volumes/OTA22 conservés, aucune installation/push.
+
+- 2026-12-13T00:08:03+01:00 | schema, code, docs | SRV-AUDIO-CATALOGUE-001 in_progress | `docs/architecture/audio-backed-catalogue.md`, `docs/architecture/aura-track-inventory.md`, `docs/server/database-postgres.md`, `docs/server/api-contract.md`, `docs/ops/audio-sql-catalogue.md` | Après accord nominatif explicite, migration audio_backed_catalogue appliquée (historique20261212230553, artefact20261212224125) puis remplissage :175 assets/172 Tracks/101 artistes/45 albums/172 liens,3 à rattacher et0 Track sans audio ; RLS et RPC serveur uniquement contrôlés. PostgreSQL17.12 et675 tests Linux réussis ; activation backend préparée, Android/Room conservés.
+
+- 2026-12-12T23:44:00+01:00 | decision, docs | SRV-AUDIO-CATALOGUE-001 in_progress | `docs/architecture/audio-backed-catalogue.md` | Clarification utilisateur : catalogue SQL central rempli, candidats futurs exclusivement avec audio disponible ; les métadonnées Deezer seules sont exclues.
+
+- 2026-12-12T23:33:57+01:00 | code, docs | FIX-ARTIST-BUDGET-001 activation | `docs/ops/artist-exploration-resume.md` | Correctif sourcea58d24bc activé sur aura-api après667 tests Linux et vérification67 modules ; aucune acquisition active, arrêt gracieux, configuration/volumes/autres conteneurs conservés ; santé200, privé401, descripteur OTA0.14.0/code22/empreinte inchangés. Aucun SQL, installation client, renouvellement forcé de mix prêt ou push.
+
+- 2026-12-12T23:32:12+01:00 | code, docs | FIX-ARTIST-BUDGET-001 completed | `docs/architecture/artist-exploration.md`, `docs/architecture/aura-track-inventory.md`, `docs/server/database-postgres.md`, `docs/ops/artist-exploration-resume.md` | Budgets réservés et reprise durable validés sur160 sorties/artiste avec échec acquisition, redémarrage et46 sources indisponibles ;665 Windows/2 ignorés puis3 ciblés finaux et667 Linux réussis. Inventaire de production lu sans données personnelles : quatre tables catalogue vides,175 paires audio natives et2588 fiches Deezer ; aucun moteur contextuel, SQL, APK ou push.
+
+- 2026-12-12T23:15:00+01:00 | decision, docs | FIX-ARTIST-BUDGET-001 in_progress | `docs/architecture/artist-exploration.md` | Corriger la reprise après budget et l'alimentation des couches depuis main178ea15e ; vérifier les catalogues et disponibilités audio existants sans créer de moteur contextuel ni migration.
+
+- 2026-12-11T12:48:15+01:00 | release, docs | REL-0140 completed, [RELEASE v0.14.0] | `docs/ops/artist-exploration-release.md`, `docs/architecture/artist-exploration.md` | Backend sain et OTA/code22 publiés après autorisation explicite ;661 tests Linux, assemblage, certificat historique, SHA local/distant/public d5ab727900352880d537af6d848e61558acba3222ee98ebaa2abb47bd6e698b3 et notes de version conformes. Configuration, volumes, autres conteneurs, Room14 et seuil2 conservés ; aucune migration, installation native ou publication Git.
+
+- 2026-12-10T15:42:00+01:00 | code, docs, api | ARTIST-MIX-001 completed | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home-layout.md`, `docs/android/screens/mix-detail.md`, `docs/ops/artist-exploration-validation.md` | Second mix indépendant validé : génération synthétique à trente avec échec/reprise, métadonnées publiques et crédits de production conservés ; 659 backend (2 ignorés Windows),405 Android puis21 ciblés finaux,49 partagés, benchmark et lint réussis. Six refus du harnais HTTP corrigés par configuration HTTPS synthétique, gardes inchangées ; aucun déploiement, SQL, APK, installation, version ou push.
+
+- 2026-12-10T15:16:47+01:00 | code, docs, api | ARTIST-MIX-001 in_progress | `docs/architecture/artist-exploration.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/android/navigation.md` | Ajout d'un second moteur Exploration artistes, de son cache de catalogue et de crédits durable et de son parcours Android, avec génération synthétique à trente vérifiée ; contrôle Android et non-régressions en cours, aucun déploiement ou changement de version.
+
+- 2026-12-10T14:50:42+01:00 | release, docs | REL-0130 completed, [RELEASE v0.13.0] | `docs/ops/release-0.13.0.md` | Backend sain et OTA/code21 publiés ; 646 tests Linux, assemblage/lint 0 erreur/68 avertissements et SHA public 93baa8b9de324506a3baac4263d8cf9931d085c511b18ceb2e12f0cb8477551d contrôlés. Signature historique, Room14, configuration/volumes et autres conteneurs conservés ; aucun SQL distant, audio de test, installation native ou push Git.
+
+- 2026-12-10T14:44:35+01:00 | release, docs | REL-0130 in_progress | `docs/ops/release-0.13.0.md` | Publication backend/Android demandée depuis main d3aed0c1 ; préparation 0.13.0/code21, contrôles isolés et conservation des artefacts précédents, aucun SQL distant ni push Git.
+
+- 2026-12-10T13:59:15+01:00 | android, ui, docs | AND-MIX-PAGE-001 completed | `MixDetailScreen.kt`, `WeeklyMixSection.kt`, `DiscoveryFeedback.kt`, `HomeScreen.kt`, `AuraApp.kt`, `docs/android/screens/mix-detail.md`, `docs/ops/mix-detail-validation.md` | Page mix/weekly de type playlist, modèle de présentation réutilisable et états prêt/préparation réels ; mini-lecteur conservé et Voir la préparation vers le WeeklyProcedureScreen existant. Derniers choix utilisateur : un déclencheur d'avis compact ouvrant une bulle, pouce unique après sélection, menu artiste/album avec icônes Person/Album des autres titres. Navigation par identifiants du cache et garde de compte ; aucun rapprochement sur les noms. 401 tests + benchmark sur la page avec pouces, puis 17 ciblés + benchmark 1201/21/14 ms pour l'ajustement compact ; dernier assemblage réussi après icônes, sans nouvelle campagne générale comme demandé. Candidat final0.12.2/code20, 97 783 069 octets, certificat historique et SHA Gradle/livraison/téléphone 14b0696e393dd18c01aa5eeed7757b5f1a73c77a914274b99a8db563c2329e34 identiques ; installation USB autorisée. Parcours prêt/procédure/retour observé sur téléphone ; préparation synthétique Android/Robolectric, aucun renouvellement ni vote réel exécuté. Revue initiale sans défaut visuel matériel, corrections documentaires appliquées ; dernier ajustement limité aux vérifications ciblées à la demande utilisateur. Aucun backend, schéma, migration, configuration, push ou OTA modifié.
+
+- 2026-12-09T21:57:15+01:00 | android, ui, docs | AND-MIX-PAGE-001 in_progress | `MixDetailScreen.kt`, `WeeklyMixSection.kt`, `HomeScreen.kt`, `AuraApp.kt`, `docs/android/screens/mix-detail.md`, `docs/android/navigation.md`, `docs/architecture/weekly-discovery.md` | Visuels prêts/en préparation validés ; destination mix/weekly avec mini-lecteur conservé et modèle de présentation commun aux futures méthodes. Voir la préparation délègue au WeeklyProcedureScreen existant ; aucun accordéon intégré. Lecture, mélange, ajout bibliothèque et avis utilisent les commandes existantes ; ouverture de page en GET sans enregistrement ni intention d'acquisition. Compilation et tests ciblés réussis, vérification complète du dernier ajustement et candidat téléphone en cours. Version 0.12.2/code20 conservée.
+
+- 2026-12-09T21:42:40+01:00 | android, ui, docs | FIX-SEARCH-IME-001, AND-SEARCH-UNIFIED-001 completed | `SearchScreen.kt`, `UnifiedSearchContent.kt`, `ui/search/UnifiedSearchResults.kt`, `SearchViewModel.kt`, `docs/android/screens/search.md`, `docs/android/screens/search-layout.md`, `docs/android/ui/design-system.md`, `docs/ops/search-unified-validation.md` | Recherche sans onglets ni filtres : sources mêlées dans les mêmes sections, suggestions locales sous le champ, historique plat, lignes artiste/album compactes. Déduplication d'affichage par identifiant exact ou ISRC valide non ambigu ; aucune fusion persistante ni acquisition à l'affichage. 395 tests + benchmark et lint 0 erreur/68 avertissements ; après retrait du dernier appel réseau pendant la frappe, 10 ciblés + benchmark 1536/16/6 ms et assemblage réussis. Signature historique et SHA Gradle/livraison/téléphone e63e9c82628c0d1e7a283946ec4e6483ae2845d6a5abad7fa62cec1ef957e7e6 identiques ; validation tactile Gboard, fermeture du clavier, suggestions et liste mixte contrôlées sur CPH2465 en thème sombre/police1.0, sans lecture ni téléchargement réel. Revue indépendante conforme sur les captures ; unique contradiction de documentation corrigée et revue ship à cette portée. Page artiste conservée, page mix réutilisable proposée en aperçu distinct. Version 0.12.2/code20 et Room14 inchangées ; aucune action backend, migration, configuration, publication OTA ou push.
+
+- 2026-12-09T21:20:09+01:00 | android, ui, docs | AND-SEARCH-UNIFIED-001 in_progress | `SearchScreen.kt`, `UnifiedSearchContent.kt`, `ui/search/UnifiedSearchResults.kt`, `SearchViewModel.kt`, `docs/android/screens/search.md` | Choix utilisateur intégré : aucune séparation par onglets, résultats des deux sources entrelacés dans les mêmes sections ; suggestions locales sous le champ et retour à celles-ci lors d'une nouvelle saisie. Titres représentés par la ligne locale d'origine uniquement sur identifiant exact ou ISRC valide non ambigu ; conflits et homonymes conservés séparés, sans fusion persistante. Lignes artiste/album compactes et historique plat, pas de modification des pages de détail. Compilation puis 9 tests ciblés et benchmark réussis après correction d'un import ; vérification complète du dernier ajustement et candidat téléphone en cours. Aucun backend, acquisition ou changement de version.
+
+- 2026-12-09T20:55:43+01:00 | android, ui, docs | FIX-SEARCH-IME-001 in_progress | `SearchScreen.kt`, `SearchInputUiTest.kt`, `docs/android/screens/search.md` | Validation IME et Entrée physique unifiées : fermeture du clavier, retrait forcé du focus puis soumission unique ; la confirmation d’une composition IME reste au clavier. Trois tests ciblés + benchmark réussis après ajout de l’annotation expérimentale exigée par l’API de test Compose. Vérification complète et candidat téléphone en cours ; propositions de recherche (avant/pendant/après) et page mix réutilisable séparées du correctif, en attente du choix utilisateur. Version 0.12.2/code20 conservée.
+
+- 2026-12-09T19:50:01+01:00 | android, ui, docs | AND-STORAGE-001 completed | `docs/android/screens/cloud-sync.md`, `docs/android/screens/cloud-sync-layout.md`, `docs/android/screens/settings.md`, `docs/ops/storage-screens-validation.md`, `PRODUCT.md`, `DESIGN.md` | Deux écrans cloud/téléphone et accès directs depuis Paramètres ; recherche/tri, menus, envoi explicite et retrait des copies locales sans effacer bibliothèque, crédits, ISRC, favoris ou playlists. Nettoyage avec inventaire frais/identifiants exacts, protections auto relues avant suppression, contrôle compte/génération/ressource partagée et bilan des refus Android. 17 tests ciblés puis 384 complets + benchmark, lint 0 erreur/69 avertissements ; 4 UI finaux + benchmark et assemblage rejoués après précision du dialogue. Signature historique et SHA Gradle/livraison/téléphone 7667f09cee42b1d129246af4b94e555ef079df72efca46764f1be9e186662122 identiques ; installation USB autorisée, police normale/130 % puis 1.0 restaurée, confirmations annulées sans suppression réelle. Revue indépendante ship sur les trois corrections ; indices produit/design renvoyant aux références existantes. Version 0.12.2/code20 et Room14 inchangées ; aucun backend, SQL distant, push ou OTA.
+
+- 2026-12-09T11:46:25+01:00 | android, ui, docs | AND-SETTINGS-001 completed | `docs/android/screens/settings.md`, `docs/ops/settings-simplification-validation.md` | Paramètres épurés validés : compte et synchronisation manuelle, stockage VPS explicite, un réglage mobile pour recherche/synchronisation, sous-écrans YouTube et mises à jour, accès ISRC conservé. Services automatiques ; normalisation prudente des anciennes politiques, écriture préférence/outbox atomique, force ne contourne plus le réseau. 368 tests Android + benchmark réussis, lint 0 erreur/70 avertissements ; fixtures réseau de deux suites playlists explicitées sans affaiblir leurs assertions. APK signé installé avec autorisation USB existante ; SHA Gradle/livraison/téléphone aa667c6122db16ba6f199bd630a206291a8bfad80196f83c367cc2193292b621 identique, contrôle normal/130 % puis police 1.0 restaurée. Version 0.12.2/code20 et Room 14 inchangées ; aucun lancement volontaire d’audio/acquisition de test, backend, SQL distant, push ou OTA.
+
+- 2026-12-08T21:52:00+01:00 | android, ui, docs | FIX-HOME-STATE-001 completed | `docs/android/screens/home-layout.md`, `docs/ops/home-visual-validation.md` | Arrondis limités aux pochettes de Reprendre ; squelette shimmer animé au chargement du mix ; progression uniquement sur pending/preparing confirmés, jamais sur absence de données ou état inconnu. 11 UI + 2 cas rejoués après intégration du modifier shimmer commun, benchmark et APK réussis. Installation de test dans l’autorisation existante, signature et SHA Gradle/copie/téléphone 2deb4a3f40c74a00b109402a2e79b71cf7488a583ff682b3fb8766076015c5f1 contrôlés ; textes et transition vus sur CPH2465, Paramètres affichés pour prochaine revue. Version inchangée, aucun audio, backend, SQL distant, push ou OTA.
+
+- 2026-12-08T21:38:00+01:00 | android, ui, docs | AND-HOME-VISUAL-001 completed | `docs/android/screens/home.md`, `docs/android/screens/home-layout.md`, `docs/ops/home-visual-validation.md` | Reprendre avant le mix, mosaïques réelles, favoris orange/graphite, carte prête/préparation et détail complet, lignes récentes avec actions existantes et ISRC conservé. 9 tests UI + benchmark réussis, lint 0 erreur/69 avertissements existants, assemblage final et signature validés. Installation USB explicitement autorisée et contrôlée sur CPH2465 à police normale/130 %, réglage initial restauré. SHA Gradle/livraison/téléphone identique 3f200481a3c902421f6caa79f5a9a5e89049f8903c71e87a6078c0c299c8f06a ; version 0.12.2/code20, aucun audio de test, déploiement backend, SQL distant, push ou OTA.
+
+- 2026-12-08T20:13:02+01:00 | code, api, docs | AND-ALBUM-CLOUD-001 completed | `docs/android/screens/album.md`, `docs/android/screens/album-layout.md`, `docs/android/ui/design-system.md`, `docs/server/api-contract.md`, `docs/ops/album-cloud-validation.md` | Album entier vers le cloud via demande persistante par compte, progression privée et reprises ; liste canonique avec corrections manuelles conservées, pagination complète et nuages en contour validés. 356 Android + benchmark, 9 ciblés finaux, 49 Shared, 32 JVM et 87 backend réussis (1 skip Windows existant) ; lint sans erreur après correction. Version 0.12.2/code20 et Room 14 conservés ; backend/app à publier, aucun SQL distant ni audio réel de test.
+
+- 2026-12-08T18:51:19+01:00 | code, schema, api, docs, release | STATS-LISTEN-001 completed, [RELEASE v0.12.2] | `docs/architecture/listening-statistics.md`, `docs/android/room-schema.md`, `docs/android/player/architecture.md`, `docs/server/api-contract.md`, `docs/ops/listening-statistics-release.md` | Collecte native temps joué/couverture/écoutes/skips, journal Room 14 et outbox atomiques avec politique réseau ; OTA/code20 publiée. 347 Android + benchmark, 49 Shared, 32 JVM et 56 backend ciblés réussis ; lint sans erreur, signature historique et SHA public 84891aee2f311925ded23f08b4e68bf3667d0d770ea144816b14b841ecaba5ba vérifiés. Mix et backend inchangés ; aucun SQL distant, audio réel de test, push Git ou installation native.
+
+- 2026-12-06T02:00:46+01:00 | release, code, api, docs | REL-OTA-PATCH-0121 completed, [RELEASE v0.12.1] | `docs/architecture/weekly-discovery.md`, `docs/android/screens/home.md`, `docs/server/api-contract.md`, `docs/ops/discovery-procedure-release.md` | Cadence deux favoris puis découverte, provenance avec étincelles et procédure privée consultable publiées ; 636 backend Linux, 342 Android + benchmark, 6 UI finaux, 42 Shared et 32 JVM réussis. Lint sans erreur, certificat historique et SHA public aacf6526468f364af21bddffc38b6b9206f148b5bbaad34cf58e1de831a9aa45 vérifiés ; santé 200, procédure anonyme 401. Base main 6396f171 et ISRC conservés ; aucun SQL distant ni installation native.
+
+- 2026-12-06T01:25:32+01:00 | decision, docs, git | REL-ISRC-REVIEW | `docs/ops/isrc-review-release.md` | Autorisation explicite d’intégration de la livraison ddfb4520 dans main et de push ; contrôles worktrees propres, main locale 9e50551b et distante 3fb63101 ancêtres du candidat, Tauri inchangé ; code et versions déjà vérifiés, seule trace documentaire ajoutée.
+
+- 2026-12-06T01:09:17+01:00 | release, code, docs | REL-ISRC-REVIEW completed, [RELEASE v0.12.0] | `docs/ops/isrc-review-release.md`, `docs/architecture/isrc-track-contract.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Publication backend et OTA/code18 autorisée puis vérifiée : santé 200, privé anonyme 401, Bang PNL sans durée null, lookup ISRC réel en lecture seule ; signature historique et SHA public 0dde4d04866382f38e938e38401156055397cc0f05694e599912e5af85d8c367 identiques au candidat. Lint sans erreur (69 avertissements) ; Room 12→13 automatique, aucun SQL distant, push ou installation native.
+
+
+- 2026-12-06T00:41:19+01:00 | code, api, docs | AND-ISRC-CHECK | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Contrôle rétrospectif par ISRC séparé des choix, filtre des titres différents et résultats mémorisés ; 634 backend, 340 Android + benchmark 1217/14/8 ms, 40 shared/32 JVM concluants ; candidat local sans publication.
+
+- 2026-12-06T00:05:19+01:00 | code, api, schema, docs | FIX-ISRC-REVIEW | `docs/architecture/isrc-track-contract.md`, `docs/android/room-schema.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Réparation locale du null duration_ms reproduit sur Bang PNL, reprise/correction des choix et snapshot avec badge Titre différent ; Room 12→13 additive, vérifications concluantes, aucune publication.
+
+- 2026-12-05T01:04:30+01:00 | release, code, schema, api, docs | WEEK-MIX-LIB-001 completed, [RELEASE v0.11.0] | `docs/architecture/weekly-discovery.md`, `docs/android/room-schema.md`, `docs/server/api-contract.md`, `docs/android/screens/home.md`, `docs/ops/discovery-library-release.md` | Backend et OTA/code17 publiés après validation : 612 Linux, 325 Android + benchmark, 34 Shared et 32 JVM réussis, lint sans erreur. Empreinte publique 780be0389f6e5b331f87904bdc0973f2d3c3cd87a367ed7f7eb1708002a3ef99 identique au candidat signé ; santé 200, privé anonyme 401. Visibilité seule modifiée pour 30 propositions existantes, ISRC/crédits/audio conservés ; aucun SQL distant, push ou installation native. Mise à jour OTA et écoute quotidienne laissées à l'utilisateur.
+
+- 2026-12-05T00:14:02+01:00 | code, schema, api, docs | WEEK-MIX-LIB-001 in_progress | Séparation personnelle bibliothèque/disponibilité avec Room 11→12 additive, ajout explicite et pouces dans le lecteur ; retours de titres autorisés hors bibliothèque sauf refus explicite par ID/ISRC cible. Base main 3fb63101 préservant la 0.10.0 ISRC ; aucun SQL distant ni changement de politique musicale. 611 tests Linux, 325 Android et benchmark 50k réussis ; validation partagée/JVM et publication en préparation.
+
+- 2026-12-04T23:36:31+01:00 | decision, docs | REL-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md` (contrat inchangé), BUILD.md | Sur demande explicite, main intègre par avance rapide les huit commits ISRC jusqu'à efbf5ece ; arbre identique à la 0.10.0 vérifiée, push origin/main autorisé, checkout Tauri préservé et aucune nouvelle action serveur nécessaire.
+
+- 2026-12-04T14:50:00+01:00 | release, docs | REL-ISRC-LOCAL, [RELEASE v0.10.0] | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Après autorisation, backend et OTA/code16 publiés, signature et SHA public identiques au candidat ; aucune migration ni installation native.
+
+- 2026-12-04T14:34:58+01:00 | code, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md`, `docs/planning/isrc-tauri-parity.md` | Rattrapage strict unique et revue native vérifiés localement (603 backend, 322 Android + benchmark, 32 shared/32 JVM), sans migration, packaging, version ou publication.
+
+- 2026-12-04T14:14:12+01:00 | decision, api, docs | AND-ISRC-LOCAL | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Rattrapage des pistes locales autorisé : ajout strict automatique et revue manuelle persistante, sans publication ni changement de version.
+
+- 2026-12-04T13:38:14+01:00 | code, api, docs | AND-ISRC-L5 | `docs/architecture/isrc-track-contract.md`, `docs/android/local-persistence.md`, `docs/server/api-contract.md` | Enrichissement limité et durable, références exactes/cache, suivi natif non bloquant, 602 backend/304 Android+benchmark/32 shared/32 JVM concluants.
+- 2026-12-04T13:38:13+01:00 | schema, decision | AND-ISRC-L5 | `docs/server/database-postgres.md` | Migration ISRC nominativement autorisée et appliquée à AURA production sous 20261204122547, schéma/permissions et canal REST vérifiés.
+- 2026-12-04T13:38:12+01:00 | release, docs | AND-ISRC-L5, [RELEASE v0.9.0] | `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Backend et Android 0.9.0/code15 publiés, SHA public/certificat historique vérifiés, installation native laissée à l’utilisateur et parité Tauri indépendante.
+
+
+- 2026-12-04T12:29:07+01:00 | code, docs | AND-ISRC-L41 | `docs/architecture/musical-comparison-policy.md`, `docs/android/player/architecture.md` | Admission A→B et cycle de vie corrigés, index d’écrans construits hors UI, cible et droits préservés.
+- 2026-12-04T12:29:06+01:00 | docs | AND-ISRC-L41 | `docs/architecture/isrc-track-contract.md`, `docs/planning/isrc-comparison-inventory.md` | Vérification locale L4.1 concluante (292 Android + benchmark obligatoire, 32 shared, 32 JVM), résultats et échecs détaillés ci-dessus.
+- 2026-12-04T12:29:05+01:00 | docs, decision | AND-ISRC-L41, TAU-ISRC-T | `docs/planning/isrc-feature-issue.md`, `docs/planning/isrc-tauri-parity.md` | Réserves techniques traitées localement, validation utilisateur attendue avant L5 et parité Tauri #6 indépendante, aucune livraison externe.
+
+- 2026-12-03T15:59:14+01:00 | code, tests, docs | AND-ISRC-L41 | Relecture L4 : admission des sources préparées limitée aux playlists, liaison automatique non réévaluée après remplacement et constructions synchrones d’index sur UI. Intervention L4.1 explicitement autorisée depuis c2f0a55f propre, commit L4 conservé. Admission interne contrôlée, cycle de vie, restauration et publication asynchrone des index à vérifier dans une tranche distincte. L5, regroupement visuel ISRC et Tauri exclus ; aucune action externe de livraison.
+
+- 2026-12-03T15:21:13+01:00 | code, tests, docs | DOM-ISRC-L4, TAU-ISRC-T | Comparateur Python/Kotlin pur à cinq résultats, décisions explicites prioritaires ; index ISRC multivalués, contradictions bloquées et absence de pont transitif sans code. Raccordement imports/rapprochements local-cloud/JVM, suggestions source_isrc séparées du Track audio, réparation de métadonnées et pochettes respectant l’édition. Lecture conserve cible ID/ISRC et internalId ; URI/ID réel de ressource sélectionné, cache du compte invalidé par session ; sauvegarde/suppression/upload et identités techniques restent exacts. Favoris par trackId et occurrences manuelles conservés. Découverte D3 par enregistrement, profil known_tracks facultatif rétrocompatible, détails/admissions existants et budgets conservés ; mélange automatique avec favoris dédupliqué par code, repli ID. Aucun GET systématique, Recording, schéma/migration L4, reseed/backfill ni changement de version de transition. Inventaire exact des 76 familles et neuf compléments documenté, matrice et contrats actualisés, parité Tauri not_started/non bloquante dans #6 (parent #5 ouvert). Vérifications finales : 594 backend Linux réussis sans ignoré (image locale existante, réseau désactivé/code en lecture seule) ; 592 Windows réussis +2 symlinks couverts Linux ; 30 shared et 15 JVM ciblés réussis ; 278 tests fonctionnels Android + benchmark dédié obligatoire réussis, zéro ignoré, index 50k 1961 ms / recherches 16 et 6 ms. Fixture d’index musical 50k avec toutes les requêtes de code : test complet 443 ms (mesure informative, aucun seuil ajouté). Moteur/normaliseur de recherche, benchmark/assertions/seuils et gradle.properties identiques à main ; paramètres de vérification L3 inchangés. Historique conservé : Python sandbox bloqué sur socketpair Windows puis 84 tests ciblés autorisés réussis ; première collecte globale Python incluait à tort un script ops (0 test, corrigée vers tests/) ; première suite Android 275/276 + benchmark 1953 ms, une assertion de sauvegarde par texte incompatible avec la frontière fichier (corrigée en preuve exacte + disponibilité musicale) ; première relance 277 +1 réussis (1095/13/5 ms), seconde/dernière relance après garde d’import et évitement du fallback inutile 278 +1 réussis (1961/16/6 ms). Logs/XML et garde worktree dans reports/local/isrc-l4. git diff --check et cohérence documentaire L4 concluants ; bundle rafraîchi sur le périmètre L4, écarts documentaires antérieurs sans rapport préservés ; HEAD/diff suivi du checkout Tauri et main inchangés, branche ISRC dédiée. Vérification concluante autorisant le seul commit local L4 ; version 0.8.0/code14 conservée. Aucun push, merge, déploiement, installation, packaging applicatif ou migration distante ; activation backend/clients et migration L2 préparée demandent des autorisations séparées. L5 nécessite validation utilisateur de L4 et reste non commencé.
+
+- 2026-12-03T14:09:29+01:00 | code, docs | DOM-ISRC-L4 | L3 et procédure 50k validés ; autorisation explicite L4 seulement, base locale 93ccb519 propre. Inventaire initial 76 familles et 9 compléments révisés retrouvés et archivés localement. Politique commune pure, index multivalués, contradictions et décisions utilisateur prioritaires ; séparation disponibilité musicale/sauvegarde, D1/D3 et protection contre les ponts sans ISRC. Aucune intervention Tauri, L5 ou action externe.
+
+- 2026-12-03T13:51:32+01:00 | code, tests, docs | AND-ISRC-L3, INF-ISRC-L3-VERIFY | Déblocage de validation dans la tranche distincte autorisée : moteur/benchmark/gradle.properties identiques à main ; TrackListRow.isrc de L1 non lu par l’index. Main intact : 3415 ms en suite, 24 pauses G1/501,657 ms dans la méthode après ~98 s de worker ; fixture de parents manquants également en échec sur main. L3 diagnostique : 273 réussis, benchmark 1023 ms en première classe, 8 pauses/85,051 ms. Six JVM neuves alternées main/L3 : main 1044/1082/1115 ms, L3 1051/1091/1081 ms ; aucune régression attribuable à L3 mise en évidence. testDebugUnitTest conserve 272 tests fonctionnels et finalise obligatoirement par testDebugSearchScalability ; source/assertions/seuils/budget 512 MiB inchangés, benchmark toujours exécuté sans cache. Vérification instrumentée : 272+1 réussis, PID 36660/30368 distincts, 1032 ms ; vérification standard sans instrumentation : 272+1 réussis, 1068/12/3 ms, aucun ignoré ; union exacte des 273 tests antérieurs. 24 shared/21 JVM vérifiés à jour ; graphe Gradle, YAML CI et cohérence documentaire contrôlés. Rapports des deux tâches archivés en CI, --max-workers=1. Historique des échecs conservé ; règles AGENTS de relance et de commit respectées, vérification concluante autorisant uniquement le commit local L3 demandé. Tauri et worktrees existants préservés, version 0.8.0/code14 inchangée ; aucun push, déploiement, installation ou migration distante, L4/L5 non commencés.
+
+- 2026-12-03T13:34:06+01:00 | tests, docs | INF-ISRC-L3-VERIFY | Intervention de déblocage distincte autorisée ; diff réel et journaux L3 vérifiés. Benchmark, LocalSearchIndex, LocalSearchEngine, SearchNormalizer et gradle.properties identiques à main ddfe2a83 ; TrackListRow.isrc nullable provient de L1, non lu par l’index. Référence main détachée créée sans modifier les checkouts existants ; préparation SDK locale corrigée puis compilation Android ciblée réussie. Protocole comparatif JVM x64, un worker, mêmes réglages et journaux GC ; aucune modification de seuil/moteur/Tauri, aucun L4/L5.
+
+- 2026-12-03T09:47:53+01:00 | code, tests, docs | AND-ISRC-L3, TAU-ISRC-T | Capture normalisée depuis les réponses Spotify/Deezer déjà lues, pont d’import et actions catalogue/favoris/playlists ; conservation dans les mappers cloud/jobs/téléchargements et maintenance JVM. Snapshot : source_isrc reste propre à l’occurrence, propagation au Track seulement sur référence fournisseur exacte ; remplacement audio conserve la cible connue ou inconnue. Transitions héritées transportent le code conservé et placent les contradictions en needs_review ; version de transition 1 inchangée, aucun backfill ou GET fournisseur supplémentaire. DTO facultatifs isrc_conflict/reason, codec Android inchangé ; fixtures v5/v9 reconstruites sans DROP COLUMN et crédits de la fixture de parents manquants préservés. Vérification x64 : 78 tests Android ciblés réussis ; suite complète 272/273 réussis, benchmark 50k dépassant 3000 ms (3410 puis 3218), isolé réussi à 1111 ms, moteur/test identiques à main. Limite de relances atteinte : validation globale/commit bloqués conformément à AGENTS.md ; 24 tests shared et 21 JVM ciblés réussis sans échec/ignoré (gradle-jvm-final.log). Aucun changement de version 0.8.0/code14, packaging, installation, migration distante, déploiement, fusion ou push. Tauri #6 reste not_started, non bloquant ; L4/L5 non commencés.
+
+- 2026-12-02T22:55:08+01:00 | code, schema, docs | SRV-ISRC-L2, TAU-ISRC-T | L1 validé et poursuite L2 autorisée ; Issues GitHub #5 et parité Tauri #6 publiées et liées après accord explicite. Exposition ISRC catalogue/fichiers/jobs/transitions/mix sans GET fournisseur supplémentaire ; JSON cible canonique, conservation null/conflits et gel de l’ISRC au remplacement audio, y compris inconnu ; transition héritée reprend la cible du compte par lecture locale. Migration locale 20261202212729_track_isrc_and_playlist_metadata.sql : tracks.isrc nullable/index non unique, transport source_metadata/intents sans contamination du Track audio lié, petit prédicat musical SQL et conflits explicites ; aucun changement d’identité technique ou de sélection du mix. Vérification finale : 564 backend Python3.12/Linux réussis sans ignoré, 562 Python3.14/Windows +2 tests couverts Linux ; PG17.11 isolé sans réseau/port : 97 assertions, 3 préconditions/rollback, 31 fixtures communes et 11 scénarios playlists réussis. Aucune modification Tauri/Android/shared, version 0.8.0/code14 conservée ; migration distante non autorisée/non appliquée, aucun déploiement, installation, fusion ou push ; L3 non commencé.
+
+
+- 2026-12-02T21:41:26+01:00 | code, schema, docs | INF-ISRC-L1, TAU-ISRC-T | Contrat ISRC facultatif et normalisation Python/Kotlin, champs API/DTO/domain, Room 10→11 additive avec index tracks.isrc non unique et cible source_isrc séparée ; upserts conservateurs transactionnels, projections listes/queue/export et fixtures communes. Vérification locale : 87 Python, 20 shared, 16 Desktop JVM et 15 Android réussis, zéro échec/ignoré. Fixtures v10 et historique v5 contrôlées ; rollback inter-lots et liaison audio distincte couverts. Base main ddfe2a83 isolée dans feat/isrc-contract-storage ; Tauri non modifié. Publication Issue GitHub refusée par revue automatique pour absence d’autorisation explicite de partager les détails internes ; brouillons locaux conservés. Version 0.8.0/code14 inchangée, L2 non démarré ; aucune migration distante, déploiement, installation, fusion ou push.
+
+
+- 2026-12-02T00:18:37+01:00 | release, code, docs | WEEK-MIX-001 completed, [RELEASE v0.8.0], `docs/ops/weekly-discovery-release.md` | Backend validé publié après arrêt gracieux mono-processus, configuration et volumes conservés ; Android 0.8.0/code 14 signé puis publié en OTA atomique. Descripteur/notes, certificat historique et SHA du téléchargement public vérifiés ; santé 200, privé anonyme 401. Aucun audio réel de test, SQL, installation native ou push.
+
+- 2026-12-02T00:04:24+01:00 | code, api, docs | WEEK-MIX-001 | Mix hebdomadaire durable de trente références nouvelles, profil AURA, radios Deezer, acquisitions bornées et ouverture après trente paires personnelles disponibles ; accueil, renouvellement et mélange aux favoris raccordés. Correctif conservateur des crédits/cache importé et adapté aux remplacements audio explicites ; aucun changement de tags MP3, Room ou SQL. Validation Linux et publication en préparation.
+
+- 2026-12-01T23:41:07+01:00 | code, docs | WEEK-MIX-001 in_progress | Début de préparation dans `feat/weekly-discovery` depuis main dbe150a1 ; accès SSH de publication vérifié en lecture seule. Contrat et brouillon backend isolé, sans route ni worker actif ; reprise des acquisitions et inventaire de nouveauté restent à valider. Aucun test fonctionnel, APK, commit, version, donnée réelle ou déploiement modifié.
+
+- 2026-12-01T23:16:19+01:00 | code, docs, decision | REL-072 | `docs/ops/ota-deployment-guide.md` | Android0.7.2/code13 publié sur demande depuis `db4319b2` intégré localement à main, après 23 tests ciblés et assembleDebug. APK93 038 645octets, certificat historique identique à0.7.1, SHA-256 `18881e3384e2859b1d2bbf27dac4ee3cc43b3a2a5ea9f33848c9d3e8388fbd7d` ; publication atomique, ancien APK/descripteur conservés. Version, notes UTF-8 et empreinte du téléchargement public vérifiées à23:16:18 ; santé200 et accès privé anonyme401. Conteneur/image backend inchangés, Room10 et seuil minimal2 conservés, aucune migration/configuration distante ni installation téléphone/Bureau. Reçu et descripteur antérieur sous `/root/aura-ota-0.7.2-20261201`. Aucun push ; action requise : installer la mise à jour Android via Paramètres et vérifier les deux parcours.
+
+- 2026-12-01T23:14:05+01:00 | code, docs | REL-072 | `docs/ops/ota-deployment-guide.md` | APK0.7.2/code13 compilé en63s, 93 038 645 octets, packagecom.aura.music et API HTTPS de production conformes. Signature contrôlée, certificat identique à0.7.1, SHA-256 sortie/copie `18881e3384e2859b1d2bbf27dac4ee3cc43b3a2a5ea9f33848c9d3e8388fbd7d` ; descripteur avec notes utilisateur et seuil minimal2 préparé. Publication distante encore à effectuer ; aucun changement backend, migration ou installation.
+
+- 2026-12-01T23:11:30+01:00 | code, docs, decision | REL-072 | `docs/ops/ota-deployment-guide.md` | Publication Android demandée après validation des deux corrections ; version0.7.2/code13 préparée. Notes utilisateur établies depuis la balise0.7.1 : tri récent stable après retouches/réimports, suggestions réactualisées sur le brouillon et récupération YouTube rétablie par le correctif serveur déjà actif. 23 tests ciblés sans échec ni ignoré ; backend95cd77e162d4 sain, aucun redéploiement ou migration nécessaire. APK et contrôles cryptographiques/OTA à effectuer ; seuil minimal2 conservé.
+
+- 2026-12-01T23:02:52+01:00 | code, docs, decision | AND-LIBRARY-RECENT-001, AND-METADATA-SUGGEST-001 | `docs/android/local-persistence.md`, `docs/architecture/multi-artist-transition.md` | Validation finale : compilation Android et 23 tests ciblés réussis, sans ignoré (20 données et 3 UI). Dates cloud restaurées si plus anciennes, dates locales/favoris conservés et nouveau renvoi d'un fichier retagué sans promotion ; dates présentes dans le résultat de sauvegarde. Saisie du titre et de tous les artistes : debounce, annulation, suggestion tardive ignorée, erreur non bloquante, nouvelle pochette appliquée avant un seul enregistrement. Harnais corrigé : permission de stockage fournie au rendu testé, horloge active pour le défilement et figée seulement pour le debounce ; workers de ce test arrêtés lors des blocages. Relance au-delà du plafond AGENTS explicitement autorisée par l'utilisateur pour terminer la validation. Capture native Robolectric examinée, aucun téléphone connecté ni test physique. Version0.7.1/code12 inchangée, aucun packaging, publication, installation, push, changement serveur ou migration. Actions requises : construire/publier puis installer une nouvelle version Android.
+
+- 2026-12-01T22:45:28+01:00 | code, docs | AND-LIBRARY-RECENT-001, AND-METADATA-SUGGEST-001 | `docs/android/local-persistence.md`, `docs/architecture/multi-artist-transition.md` | Tri Récents déjà fondé sur created_at, mais lignes cloud créées à l'heure de réconciliation sans utiliser uploaded_at existant ; normalisation de ces dates et conservation des dates dans le retour de l'éditeur. Recherche de suggestions séparée du chargement des crédits, temporisée sur titre/artistes du brouillon, résultats tardifs exclus et anciennes propositions désactivées pendant la recherche ; clés stables du formulaire et pochette modifiée seulement sur choix explicite. Vérifications ciblées à effectuer, version0.7.1/code12 conservée ; aucun téléphone connecté.
+
+- 2026-12-01T22:34:53+01:00 | code, docs, decision | SRV-YOUTUBE-071 | `docs/server/jobs.md` | Déploiement explicitement autorisé effectué depuis `bddcb51b` intégré localement à main : image `95cd77e162d4f08480a88e61fbc59e3fed7f0feba1d762b905af218830261c3e`, conteneur sain et yt-dlp2026.11.23 actif. Environnement, montages, commande et ports comparés identiques ; aucun job queued/running avant bascule, 64 empreintes runtime conformes. Après 456 tests Linux et MP3 privé de158,61551s validé dans le candidat, contrôle du backend actif réussi : 5 formats audio pour `Zwr3D56d6ns`, format140 sélectionné, santé publique200 et accès privé anonyme401. Descripteur/notes/SHA Android0.7.1/code12 strictement identiques ; aucune migration, configuration, nouvelle publication APK ou installation. Ancienne image et sauvegardes de configuration conservées uniquement VPS sous `/root/aura-ytdlp-20261123-20261201`. Aucun push. Actions externes requises : aucune ; nouvel essai du choix audio laissé à l'utilisateur.
+
+- 2026-12-01T22:32:29+01:00 | code, docs, decision | SRV-YOUTUBE-071 | `docs/server/jobs.md` | Wheel yt-dlp2026.11.23 vérifié avec PyPI (SHA `e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35`), candidat dérivé de l'image active ; seul paquet yt-dlp et son pin changent, 64 fichiers runtime contrôlés, 456 tests Linux hors réseau réussis. Extraction isolée de `Zwr3D56d6ns` réussie : MP3 6 822 616 octets, durée ffprobe 158,61551 s ; volume utilisateur en lecture seule et sorties temporaires supprimées. Échec initial du contrôle automatique pour quota repris sur instruction utilisateur ; première construction corrigée pour nommer l'image de base locale. Comparaison Compose limitée à l'image, aucun job queued/running lors du contrôle ; bascule production encore à effectuer, OTA0.7.1/code12 inchangée.
+
+- 2026-12-01T16:21:30+01:00 | code, docs, decision | SRV-YOUTUBE-071 | `docs/server/jobs.md` | Premier résultat « khali london » identifié `Zwr3D56d6ns` ; l'image active en yt-dlp2026.08.19/Deno2.9.7 échoue sur `a.addOnDisposeCallback is not a function`, puis aucun format audio. Correctif officiel 2026.11.23 identifié ; utilisateur autorise sa mise à jour et son déploiement backend. Dépendance exacte fixée, contrôle du wheel/candidat et extraction isolée à effectuer ; Android0.7.1/code12 et OTA conservés.
+
+- 2026-12-01T16:05:19+01:00 | code, docs, decision | REL-071 | `docs/ops/ota-deployment-guide.md`, `docs/android/screens/downloads.md` | Android 0.7.1/code12 publié sur demande depuis le commit `f9729eea` intégré localement à main ; APK versionné et descripteur remplacés atomiquement, ancienne version conservée. SHA public `3e031c35ac79e1b2813c70665eb57de0dd4e4d3dab0dbc446b9116b339b38ca1`, 93 022 261 octets, notes UTF-8 et seuil minimal 2 contrôlés à 16:05:19 ; santé 200, privé anonyme 401. Conteneur/image backend identiques, sans redémarrage ni migration/configuration distante ; reçu et descripteur antérieur sous `/root/aura-ota-0.7.1-20261201`. 25 tests ciblés sans échec ni ignoré, aucun remplacement de piste réelle pour validation ; installation et essai physique laissés à l'utilisateur, aucun push ni installation Bureau.
+
+- 2026-12-01T16:03:10+01:00 | code, docs | REL-071 | `docs/ops/ota-deployment-guide.md` | APK 0.7.1/code12 compilé par le wrapper, 93 022 261 octets ; signature vérifiée et certificat identique à 0.7.0, package/API HTTPS de production conformes, SHA sortie/copie `3e031c35ac79e1b2813c70665eb57de0dd4e4d3dab0dbc446b9116b339b38ca1`. Notes utilisateur établies depuis la dernière balise 0.7.0 ; seuil minimal 2 conservé ; publication distante encore à effectuer.
+
+- 2026-12-01T16:01:00+01:00 | code, docs, decision | AND-AUDIO-SEARCH-071, REL-071 | `docs/android/screens/downloads.md`, `docs/ops/ota-deployment-guide.md` | 25 tests Android ciblés réussis : saisie/effacement, annulation et réponses tardives, doublons/IDs absents, refus puis reprise du choix, fermeture/réouverture, transport JWT et remplacement privé atomique. Harnais corrigé : fenêtre Robolectric bornée pour éviter la boucle de mesure, sélecteur du champ désactivé et recréation de la fenêtre. Aucune donnée réelle réassignée ; test physique non exécuté. Préparation de la publication demandée : 0.7.1/code12, sans changement backend, migration, configuration ou Desktop ; APK et vérification OTA encore à effectuer.
+
+- 2026-12-01T15:59:00+01:00 | code, docs | AND-AUDIO-SEARCH-071, REL-071 | `docs/android/screens/downloads.md` | Correction de l'accès nullable différé dans la liste Compose à chaque nouvelle saisie, filtrage des identifiants absents/doublons et protection contre les réponses annulées ; parcours UI extrait sans modifier la présentation pour tester saisie, erreurs, choix et fermeture. Publication 0.7.1 demandée, vérifications ciblées en cours, version 0.7.0/code11 conservée à ce stade.
+
+- 2026-12-01T15:39:13+01:00 | code, docs, decision | REL-070 | `BUILD.md`, `docs/architecture/multi-artist-transition.md` | Backend `ccdc92af3283` activé après 456tests Linux natifs, 64empreintes runtime et comparaison Compose limitée à l'image ; environnement, montages, commande et ports inchangés, santé HTTPS 200 et accès privé anonyme 401. APK 0.7.0/code 11 signé comme 0.6.0, 93 005 877 octets, SHA `6ff15a58ec7694c21cdc5ff4c387a8818f81aff11b2c551e521ed2a1e6bb540b` publié par renommage atomique ; descripteur, notes UTF-8 et téléchargement public conformes à 15:39:13. Seuil minimal 2 et Room 10 conservés. Migration nommée déjà approuvée/appliquée et vérifiée ; ancienne image, chaîne Compose et descripteur conservés exclusivement VPS dans `/root/aura-release-0.7.0-20261201`. Aucun push, installation téléphone ou Bureau ; actions utilisateur : mise à jour OTA et actualisation des playlists source pour compléter leurs dates disponibles.
+
+- 2026-12-01T15:34:45+01:00 | code, docs, api, schema | AND-PLAYER-071, AND-ARTISTS-071, AND-PLAYLIST-SORT-071, REL-070 | `docs/android/screens/player.md`, `docs/architecture/multi-artist-transition.md`, `docs/android/screens/playlists.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` | Suivant lance Play, minuteur 5/10/20 min/1 h, édition ordonnée multi-artistes et tri de vue sans réécriture des positions ; dates Spotify connues conservées, sinon ajout Aura, récupération au prochain rafraîchissement des anciennes playlists. 22 tests Android ciblés et captures Robolectric, revue UI ship limitée au candidat téléphone ; 55 backend ciblés et 456 backend Linux finaux sur VPS, 97 assertions d'isolation +10 annulation +3 gates et10 scénarios playlists réussis. Premiers contrôles corrigés : import Sort, capture graphique puis fichiers SQL de validation manquants ; runtime final64fichiers vérifié. Migration `20261201141129_playlist_source_added_dates.sql` explicitement approuvée puis appliquée à AURA production, historique Supabase `20261201142346`, corps `b6e5b9c5a49704b2ea7e1d6f94b4ca58`, droits inchangés. Publication demandée : version0.7.0/code11, APK93 005 877octets/SHA `6ff15a58ec7694c21cdc5ff4c387a8818f81aff11b2c551e521ed2a1e6bb540b`, certificat identique à0.6.0 ; bascule/OTA encore à terminer. Aucune installation Bureau ni téléphone, aucun push.
+
+- 2026-12-01T14:43:49+01:00 | code, docs, api | AND-AUDIO-VERSION-001 | `docs/server/api-contract.md`, `docs/server/jobs.md`, `docs/android/screens/downloads.md`, `docs/android/local-persistence.md`, `docs/android/player/architecture.md` | La réassignation conserve les IDs historiques `track_…`/`track:…`, borne leur syntaxe et garde JWT/provenance/historique global ; Android affiche les erreurs FastAPI/HTTP et applique le dernier choix au fichier privé par publication atomique, sans toucher à l'original importé, aux favoris ni aux métadonnées. Marqueur compte/job/révision, comparaison du lien et garde de session empêchent rejouements et publications tardives. Six contre-épreuves initialement rouges puis 43 tests backend Python3.14 et 21 Android réussis, sans ignoré ; import de test corrigé puis harnais ARM64 remplacé par le JDK x64 déjà installé. Lecture ciblée des logs de production explicitement autorisée après refus automatique initial : HTTP400 observé, aucun payload privé copié ; extension hebdomadaire refusée et abandonnée. `git diff --check` conforme ; version 0.6.0/code10 inchangée. Actions requises : redéploiement backend et mise à jour Android ; aucune migration/configuration distante ni installation Bureau.
+
+- 2026-11-21T15:07:41+01:00 | docs, decision | `BUILD.md`, `docs/architecture/multi-artist-transition.md` | Release 0.6.0/code 10 intégrée et publiée sur `main` (`76864283`) sur demande utilisateur ; téléchargement HTTPS et SHA-256 contrôlés, santé 200, accès anonymes privés refusés ; onze sauvegardes temporaires supprimées uniquement sur VPS après validation, fichiers actifs et configuration préservés.
+
+- 2026-11-19T22:16:16+00:00 | code, docs, test | SYNC-PARENTS-001 completed | `MissingTrackParents.kt`, DAO et appels sous transaction immédiate dans snapshot, réconciliation cloud et rattrapage différé : seuls les parents absents sont recréés, IDs et données des pistes préservés, zéro écriture si cohérent et rollback sur changement de session. Test natif initial en échec 787 puis correction validée ; 234 tests Android et 12 partagés Desktop réussis, lint 0 erreur/69 avertissements/3 informations, APK assemblé en 0.5.1/code 9 et Room 10 inchangés. Simulation sur copie exclusivement VPS : 70 violations → 0, 24 fiches artiste et 42 fiches album créées, empreintes des neuf tables utilisateur et anciennes fiches inchangées. Base téléphone réelle inchangée par le diagnostic ; réparation via installation du candidat, validation physique restante. Aucun changement backend, sécurité, migration distante, OTA ou installation automatique.
+
+
+- 2026-11-19T22:00:54+00:00 | diagnostic, docs | SYNC-PARENTS-001 | Erreur locale 787 dans `ArtistCreditsPlan.apply` pendant l'application du snapshot. APK installé vérifié (`411c1aa7…`), copie Room+WAL exclusivement VPS, intégrité SQLite correcte. Les mêmes 24 parents artiste et 46 parents album manquent dans les diagnostics Room 9 et Room 10. Correction ciblée spécifiée dans `docs/android/room-schema.md`, aucun effacement ou changement backend prévu.
+
+
+- 2026-11-19T17:29:46+00:00 | code, schema, test, ops | MULTI-001..003 completed | Nettoyage de 4 doublons confirmés, 265 occurrences Titi conservées. Backend final `3b72b8fd4d52` et migration multi-artistes actifs ; compatibilité de 11 IDs audio historiques corrigée par `20261119171920_playlist_legacy_audio_identity_reuse.sql` (historique `20261119172246`, corps SQL normalisé `bb5160ce4e765f8c6d72a420cece9a22`). 97 assertions SQL d'isolation, 10 annulations, 3 rollbacks et 9 scénarios playlists réussis après ce correctif. Rattrapage cloud terminé : 1068 fichiers examinés, 583 résolus, 484 non identifiés, 1 à vérifier ; 1068 sauvegardes de métadonnées contrôlées, champs non vides et fichiers audio conservés (taille/date/inode). Relance d'un traitement terminé vérifiée sans appel fournisseur. Anciennes pages artiste regroupées corrigées sur identité canonique vérifiée sans toucher aux pochettes ni noms manuels ; 4 tests modèle, suite réconciliation cloud et 12 partagés Desktop réussis. Candidat Android compilé, validation téléphone restante. Aucun push, merge ou OTA ; version 0.5.1/code 9 conservée, sauvegardes exclusivement VPS.
+
+
+- 2026-11-19T17:12:54+00:00 | code, test, ops | MULTI-002..003 | Backend `3b72b8fd4d52` déployé après 441 tests de l'image immuable ; environnement, montages, commande et protections identiques. Santé 200 et accès anonymes fichiers/téléchargements/résolution 401 ; OTA 0.5.1 inchangée. Inventaire de transition explicite figé à 1068 fichiers cloud, sauvegardes et état persistés uniquement VPS, sans job audio actif au redémarrage. Traitement en cours. Révision locale de piste monotone même si un snapshot plus ancien complète ses crédits ; 3 tests Room ciblés et nouvel assemblage Android réussis. Protocole de validation téléphone documenté.
+
+
+- 2026-11-19T17:02:33+00:00 | code, test | MULTI-002..003 | Protection complémentaire des crédits invités contre une réponse partielle limitée au principal ; enrichissement des listes incomplètes sans mélange d'identités de fournisseurs ni modification des crédits manuels. 3 tests Room ciblés avec migration/édition/session et 9 tests backend ciblés réussis, APK réassemblé. Première image VPS vérifiée sur 440 tests avant ce dernier correctif ; nouvelle image requise avant activation.
+
+
+- 2026-11-19T16:58:47+00:00 | test, ops, schema | MULTI-002..003 | 230 tests Android et 12 shared Desktop réussis, lint 0 erreur/69 avertissements/3 informations ; 439 tests backend complets puis 8 tests ciblés finaux réussis (correction artiste manuelle protégée). 11 tests Android ciblés finaux réussis ; APK 0.5.1/code 9 signé comme la version installée. PostgreSQL isolé 16.15 : 97 assertions d'isolation, 10 annulations, 3 rollbacks et 9 scénarios playlists. Migration `20261119161443_multi_artist_credits_and_existing_copy_reuse.sql` appliquée avec l'autorisation générale explicite de l'utilisateur (historique distant `20261119165604`). Empreinte du corps SQL CRLF `db03895b30eb086191f45b27daa76d83` conforme ; droits authentifiés/anon et RLS contrôlés. 265 occurrences Titi, empreinte `0d8c5f77f89168e088772520cd75fb8e` inchangée. Sauvegarde de fonction uniquement VPS ; backend et rattrapage pas encore activés à cette entrée.
+
+
+- 2026-11-19T17:45:00+01:00 | code, schema, docs, ops | MULTI-001..003 | Transition additive multi-artistes engagée depuis `1d9c7ada` sur branche dédiée. Autorisation utilisateur explicite pour accès VPS, migrations et opérations nécessaires. Quatre doublons confirmés par octets/empreintes audio retirés après sauvegarde uniquement VPS ; identifiants/ordre des 265 occurrences et fichiers originaux vérifiés. Parallèle conservé. Relation Room 9→10 et migration `20261119161443_multi_artist_credits_and_existing_copy_reuse.sql` préparées ; pas encore appliquées lors de cette entrée. Reprise de métadonnées versionnée sans acquisition audio et hors fenêtre de démarrage.
+
+
+- 2026-11-19T16:36:04+01:00 | ops, build, docs | PLAYLIST-CLOUD-FIX-002 | APK candidat préparé sur demande, version 0.5.1/code 9 inchangée et signature/SHA-256 vérifiés ; r3 remplacé sans archive. Backend `a40f7a7fe783` déployé après 432 tests sur image, variables/montages/protections conservés, santé 200 et refus anonymes 401 vérifiés. Pas de migration, push, OTA ou installation. Confirmation utilisateur : les neuf libellés ont retrouvé leur nom ou disparu ; aucun nettoyage nécessaire. Sauvegardes uniquement VPS conservées ; installation manuelle du candidat restante.
+- 2026-11-19T16:28:13+01:00 | code, docs, test, diagnostic | PLAYLIST-CLOUD-FIX-002 | Réparation des libellés provisoires de jobs par métadonnées privées exactes, distinction succès historique/fichier présent, relance globale des anciens échecs via les RPC existantes, suivi chiffré et accès aux téléchargements/bilan, sélecteur audio existant accessible sans job. 225 tests Android complets, 12 Shared Desktop et 432 backend réussis ; lint 0 erreur/69 avertissements/3 informations. Copie Room autorisée explicitement et conservée uniquement sur VPS ; diagnostic sans suppression de titre. Aucun changement de version, migration, installation ou déploiement.
+- 2026-11-19T15:38:54+01:00 | release, ops | Release 0.5.1/code 9 publiée depuis `main` au commit `62bf3a474d341d955f6f22983ac55db639d3b872`. Descripteur OTA et SHA-256 du téléchargement public contrôlés, santé HTTPS 200. Backend `b276eb36cb26`, migration approuvée `20261119005133` et paramètres d'acquisition actifs ; protections préservées. Sauvegardes uniquement VPS conservées, aucune installation automatique.
+- 2026-11-19T15:26:42+01:00 | release, ops | Publication 0.5.1/code 9 préparée sur instruction utilisateur. APK signé vérifié ; backend actif après 428 tests sur image, configuration/montages/protections conservés. Migration 20261119005133 approuvée séparément et appliquée via Supabase (historique 20261119142451) : définition, droits et 264 occurrences de Titi inchangées contrôlés. OTA en staging, sauvegardes VPS conservées.
+
+- 2026-11-19T14:56:17+01:00 | ops, data, code, docs, test | PLAYLIST-CLEANUP-001 | Sur demande explicite puis clarification cloud, deux passes contrôlées retirent 23 nouvelles copies personnelles et réutilisent 35 copies existantes, sans réduire les 264 occurrences de Titi. Comparaison audio, sauvegardes et plans inverses uniquement VPS, contrôle des originaux/usages/favoris/jobs, santé 200 et OTA inchangés. Tout va bien corrigé en Dalí après accord distinct. Marqueur de correction conditionnelle ajouté au DTO cloud et au client : 13 tests Android, 12 Shared Desktop et lint sans erreur ; aucune nouvelle migration ni livraison distante du code.
+
+- 2026-11-19T14:21:37+01:00 | code, docs, test | PLAYLIST-SYNC-FIX-001, PLAYLIST-CLEANUP-001 | Suite aux captures, conservation des dialogues/défilement et erreurs sur place, rapprochement explicite des collaborations, statuts audio distincts, recherche fournisseur stricte et liens artiste/album manquants. Héra : deuxième référence confirmée conservée dans une nouvelle occurrence du même titre local, via migration locale 20261119005133. 216 tests Android puis 12 ciblés réussis, lint 0 erreur/69 avertissements/3 informations, 428 backend et huit scénarios PostgreSQL. Sonde sans téléchargement résout Monde/Maudit/En face. Inventaire Titi uniquement sur VPS ; aucune mutation de données réelles ni activation distante.
+
+- 2026-11-19T01:27:24+01:00 | release, ops, docs | `[RELEASE v0.5.0]`, `docs/ops/playlist-sync-candidate.md` | Sur demande utilisateur, intégration par avance rapide et push sur main, Android 0.5.0/code 8 compilé et publié en OTA. Signature identique, SHA-256 local/distant/public vérifié, santé 200 et seuil minimal 2 inchangé. 211 tests Android du candidat et lint sans erreur ; nouveau build ciblé après incrémentation. Backend, migrations, Desktop et données réelles inchangés ; sauvegarde conservée uniquement sur VPS en attente de validation après installation.
+
+- 2026-11-19T01:09:56+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md` | Validation finale du geste et des dialogues : 211 tests Android réussis après correction de fin de chargement, lint sans erreur, assemblage 0.4.3/code 7. APK courant remplacé au chemin r3 sans archive supplémentaire, signature v2/certificat vérifiés et SHA-256 `1333352fa8d322a84318f5cdd183ca16f672676d2973aad8eb957ba1e9d12745`. Installation laissée à l'utilisateur ; aucun changement distant.
+
+- 2026-11-19T01:06:40+01:00 | code, docs, test | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E ajoute l'actualisation gestuelle native, les libellés Spotify/Deezer/Aura via une projection Room par compte et les confirmations des options et relances cloud. 21 tests ciblés puis 211 tests Android réussis ; dialogues testés en Compose à police 130 %, PERf-FAV préservé. L'indicateur n'attend plus la disparition du snackbar. Aucun changement backend ni migration.
+
+- 2026-11-19T00:30:23+01:00 | ops, docs, test | `docs/ops/playlist-sync-candidate.md`, `docs/server/jobs.md` | Mode automatique activé sur instruction utilisateur, image `18d1001b948d` issue de `b671b850`. 61 tests sur l'image réussis, santé 200 et accès anonymes playlist 401. Montages inchangés, recovery et backfill désactivés. Aucune migration, OTA, suppression de donnée réelle ou de sauvegarde ; cinq anciens APK locaux supprimés et r3 vérifié.
+
+- 2026-11-19T00:25:14+01:00 | code, docs, test | `docs/server/jobs.md`, `docs/ops/playlist-sync-candidate.md` | Sur demande utilisateur, préparation du mode automatique sans liste de titres : résolveur existant, vidéo précise avant admission, baux et exclusions inchangés. 61 tests ciblés et 414 backend complets réussis ; Coming Up Roses résolu sans écriture. Nettoyage de cinq APK locaux, r3 seul conservé (471 671 221 octets libérés). Aucune migration ni modification Android.
+
+- 2026-11-19T00:04:16+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E vérifié par 204 tests Android, dont PERF-FAV, et lint sans erreur avec totaux inchangés. APK r3 0.4.3/code 7 assemblé, signature v2 et certificat identiques à r2, SHA-256 `2caa0c9d22f37c7018f6fd921de84390f6a375bd5b3fb9eeca64e45549d02f31`. Installation et contrôle visuel laissés à l'utilisateur ; aucune migration, OTA ou écriture distante.
+
+- 2026-11-18T23:58:43+01:00 | code, docs, test | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E corrige le résumé d'import à largeur réduite, distingue les copies possibles des références reconnues, illustre les dialogues et filtre leurs propositions. L'acquisition sans source conserve un état visible. Dix-neuf tests ciblés réussis ; contrôle VPS en lecture seule : worker actif, manifeste mono-titre, Coming Up Roses sans source et sans job. Aucun changement distant.
+
+- 2026-11-18T19:23:00+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md` | APK Android r2 assemblé en 0.4.3/code 7, certificat identique et signature v2 vérifiée, copie SHA-256 `f40684c9cce9f0d2d2635a2f9781a7c6f4d967c731091ce38d50e59ba0e76676`. Installation laissée à l'utilisateur ; aucune OTA, migration ou suppression de sauvegarde.
+
+- 2026-11-18T19:22:00+01:00 | test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | Suivi Android vérifié par 32 tests ciblés, 201 tests complets puis cinq tests d'affichage après alignement des unités de progression. Lint sans erreur ; indexation 50 000 titres à 1 258 ms, seuil de 3 s inchangé. Cache, transactions sans changement et protections de session conservés ; mesure sur téléphone encore requise.
+
+- 2026-11-18T19:15:00+01:00 | code, docs, ops | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F simplifie les menus et masque le bilan automatique, distingue une intention en attente d'un job actif et relie les jobs de playlist à la bibliothèque et à la recherche Android sans requête pendant la frappe. Essai Paroboy réussi sur le worker existant avec manifeste mono-titre, sans migration ni OTA ; sauvegardes conservées uniquement sur le VPS.
+
+- 2026-11-14T13:27:35+01:00 | code, schema, api, docs | `docs/server/sync-batch-api.md`, `docs/server/sync-conflict-resolution.md`, `docs/android/room-schema.md` | PLAYLIST-SYNC-A démarré depuis `03133655` avec snapshot cohérent, écriture Room par occurrence et contrats de mutation v2 testés sur PostgreSQL 17 isolé, validation client en cours.
+- 2026-11-14T13:56:00+01:00 | code, schema, api, test | `docs/server/sync-batch-api.md`, `docs/android/room-schema.md` | PLAYLIST-SYNC-A validé localement. Révision d’inventaire et du commit v2, bootstrap et curseur par compte, réordonnancement visible sur Android et migration Room 5 → 6 testée sur les deux plateformes. 62 tests backend, 12 Desktop, scénario PostgreSQL et migration Android sous JDK x64. Le timeout du test de coalescence PERF-FAV a aussi été reproduit sur le commit de départ `03133655`. Aucun déploiement.
+- 2026-11-14T19:15:00+01:00 | code, schema, api, test | `docs/server/sync-batch-api.md`, `docs/android/screens/playlists.md`, `docs/android/room-schema.md` | PLAYLIST-SYNC-B validé localement. Association Spotify/Deezer par lien ou sélecteur Spotify et révision serveur, retrait et restauration sur une base Room neuve sans changement d’occurrences. 67 tests Python, 3 Android, 8 Desktop et tests SQL A/B sur PostgreSQL 17 isolé. Accès fournisseur réel à vérifier avant activation.
+- 2026-11-14T19:18:00+01:00 | schema, test | `docs/server/jobs.md`, `supabase/tests/playlist_acquisition_intents.sql` | PLAYLIST-SYNC-D1 validé sur PostgreSQL 17 isolé. Commit et rollback communs d’une entrée et de son intention, réutilisation au rejeu, distinction entre comptes et droits backend vérifiés. L’admission effective reste au lot D.
+- 2026-11-14T19:30:00+01:00 | code, schema, api, test | `docs/server/sync-batch-api.md`, `docs/server/sync-conflict-resolution.md`, `supabase/tests/playlist_refresh_and_exclusions.sql` | PLAYLIST-SYNC-C validé localement. Lecture complète sur fixtures Spotify/Deezer, demande stable en Room, révision vérifiée, correspondances explicites, exclusions, ajouts et intentions atomiques, métadonnées vérifiées sur une seconde base Room. 68 tests backend, 6 Android, 6 Desktop et chaîne SQL jusqu’au lot C sur PostgreSQL 17. Accès fournisseur réel à vérifier séparément.
+- 2026-11-14T19:44:00+01:00 | code, schema, api, test | `docs/server/jobs.md`, `server/app/services/playlist_acquisition.py`, `supabase/tests/playlist_acquisition_leases.sql` | PLAYLIST-SYNC-D validé sur fixtures. Worker de démarrage, intention durable, réservation de job liée en SQL, reprise après bail expiré avec compteur protégé et bilan fondé sur le fichier réellement lisible. 104 tests backend ciblés, SQL PostgreSQL 17 et compile Android/Desktop. Acquisition réelle désactivée par défaut, validation VPS isolé de bout en bout au lot F.
+- 2026-11-14T20:43:05+01:00 | code, schema, api, test | `docs/android/screens/playlists.md`, `docs/android/player/queue-rules.md`, `docs/android/room-schema.md`, `docs/server/jobs.md` | PLAYLIST-SYNC-E vérifié localement. Actions source et cloud, bilan, choix, file d’occurrences filtrée et restauration Room par compte. 18 tests ciblés Android, 54 tests Shared et Desktop, 399 tests backend. La suite Android complète dépasse le seuil du test d’indexation 50 000 titres sur le candidat et sur le commit de départ. Validation physique et démarrage à froid encore requis.
+- 2026-11-14T20:43:59+01:00 | test, docs, ops | `docs/ops/playlist-sync-candidate.md`, `server/scripts/test_user_isolation_postgres.py`, `supabase/sql/playlist_sync_inventory.sql` | PLAYLIST-SYNC-F validé sur PostgreSQL 17.11 jetable. Sept migrations, cinq scénarios playlist, 97 assertions d’isolation, 10 d’annulation, trois contrôles de rollback et inventaire synthétique. Après interruption du premier processus, un second worker reprend le même job et le fichier synthétique devient lisible. Aucun appareil ADB connecté ni préproduction validée.
+- 2026-11-14T20:50:36+01:00 | code, test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-F corrige deux erreurs d’indentation détectées par le lint dans les favoris et le parcours album Media3. Compilation, lint Android (0 erreur) et 18 tests ciblés réussis.
+- 2026-11-14T21:00:24+01:00 | code, test, docs | `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F vérifie dans ExoPlayer la reprise d’une occurrence précise et le retour à la première occurrence en répétition. Changement de compte couvert avec conservation de la piste locale active et de l’ordre aléatoire. 21 tests Android ciblés et 54 tests Shared/Desktop réussis. Android Auto physique et démarrage à froid restent à mesurer.
+- 2026-11-14T21:10:46+01:00 | code, test | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-F évite de normaliser deux fois chaque champ pendant la construction de l’index. Suite Android complète 159/159 et seuil existant de 3 s franchi avec 2,84 s pour 50 000 titres. La mesure sur appareil reste ouverte.
+- 2026-11-14T21:13:56+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-C/F vérifie la continuité des pages fournisseur et rejette les entrées Spotify malformées avant tout envoi. Huit tests ciblés réussis, dont un inventaire Deezer multipage relu intégralement.
+- 2026-11-14T21:25:28+01:00 | code, test, docs | `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F signale aux navigateurs Media3 abonnés la disponibilité cloud nouvellement confirmée, garde la file active et limite la conversion MediaItem à la page demandée. Le bilan Android reprend la vérification au retour du réseau. Dix-sept tests Android ciblés réussis.
+- 2026-11-14T21:29:11+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E recharge le bilan cloud après une actualisation confirmée, suit les acquisitions en cours et distingue la reprise automatique d’une absence de fichier. Dix tests ciblés réussis.
+- 2026-11-16T22:50:46+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F : reprise de la branche et validation de la suite Android sur `7fb77fe4`, avec 166 tests réussis et lint sans erreur. Retour arrière précisé pour la reprise serveur, le contrat v2 et la conservation des opérations locales. Les essais physiques et la préproduction restent ouverts.
+- 2026-11-16T22:53:40+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-C/F acquitte la demande Android effectivement rejouée et préserve le bilan plus récent provenant d’un autre appareil. Onze tests ciblés réussis, dont le rejeu, la migration Room et les lecteurs fournisseur.
+- 2026-11-16T22:58:23+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md`, `server/scripts/playlist_worker_restart_fixture.py` | PLAYLIST-SYNC-D/F vérifie après redémarrage le bilan HTTP du compte, le refus pour un autre compte et la lecture par plage du fichier synthétique. Rejeu PostgreSQL 17.11 réussi sur base jetable. Supabase Auth et PostgREST réels restent à vérifier.
+- 2026-11-16T23:04:55+01:00 | code, test, docs | `docs/server/jobs.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-D/F réutilise les métadonnées de l’intention pendant une panne du catalogue Deezer. Le scénario PostgreSQL 17.11 reproduit l’échec avant correction, puis confirme le même job à la reprise et la lecture via l’identifiant Aura ou son alias Deezer historique.
+- 2026-11-16T23:15:40+01:00 | test, docs | `server/scripts/playlist_supabase_http_fixture.py`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-F valide deux comptes via Supabase Auth 2.197.0 et PostgREST 14.18 en local. Une deuxième session retrouve le lien, le bilan et les métadonnées avec l’occurrence manuelle intacte. Rejeu des intentions, rollback en cas d’inventaire invalide et isolation entre comptes vérifiés. La configuration de préproduction reste à valider.
+- 2026-11-16T23:31:04+01:00 | code, test, docs | `server/app/services/download_service.py`, `docs/server/jobs.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-D/F garde récupérable un job affecté par une coupure PostgREST avant le téléchargement. Le démarrage FastAPI reprend le même job après interruption sur la pile Supabase locale, sert le fichier synthétique et préserve l’isolation des bibliothèques. Rejeu PostgreSQL 17.11 et 400 tests backend réussis.
+- 2026-11-16T23:37:33+01:00 | schema, test, docs | `supabase/migrations/20261116223507_playlist_confirmed_exclusions.sql`, `supabase/tests/playlist_refresh_and_exclusions.sql`, `docs/server/sync-conflict-resolution.md` | PLAYLIST-SYNC-C/F conserve l’identifiant fournisseur confirmé lorsqu’une exclusion plus ancienne du même titre repose sur ses métadonnées. Le test reproduit la réapparition avant correction et confirme ensuite l’exclusion malgré un renommage fournisseur, avec les autres occurrences intactes. Huit migrations rejouées et validations PostgreSQL 17.11, Auth/PostgREST et reprise du worker réussies localement.
+- 2026-11-16T23:49:50+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F acquitte les éditions locales de la playlist avant la demande cloud ou sa relance. Quatre tests Room/Ktor couvrent l’ordre des appels, l’échec de synchronisation et la déconnexion. Suite Android 173/173 et lint 0 erreur. Les essais sur appareil restent ouverts.
+- 2026-11-17T12:49:33+01:00 | code, test, docs | `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F vérifie par lots les références MediaStore avant de constituer la file. Une absence confirmée permet le recours à une copie locale ou au cloud confirmé, sinon l’occurrence reste visible dans la playlist. Une erreur locale conserve l’état connu. Suite Android 175/175 et lint 0 erreur. Mesures sur appareil encore requises.
+- 2026-11-17T12:56:42+01:00 | code, test, docs | `docs/server/storage.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-D/F retrouve un fichier cloud via une référence Spotify ou Deezer exacte, sous sa forme Aura ou historique. Cinq tests reproduisent une réponse 404 avant correction puis vérifient l’écoute, la portée de suppression et l’isolation privée. Suite backend 405/405, reprise PostgreSQL 17.11 et rejeu Supabase local réussis.
+- 2026-11-17T13:10:45+01:00 | schema, api, code, test, docs | `supabase/migrations/20261117115916_playlist_linked_audio.sql`, `docs/server/api-contract.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-D/E/F utilise un job catalogue unique pour les occurrences locales confirmées, préserve leur identité et privilégie la copie privée existante. Les rattachements contradictoires restent indécis. Rejeu PostgreSQL et Supabase avec redémarrage, 406 tests backend, 176 Android et 54 Shared/Desktop réussis. Essais sur appareil et préproduction encore requis.
+- 2026-11-17T13:19:52+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F ouvre le bilan cloud depuis le menu, conserve la dernière lecture confirmée lors d’une erreur serveur et permet de relancer la consultation seule. Le test vérifie les requêtes GET et l’effacement de l’erreur à la déconnexion. Onze tests ciblés et 178 tests Android réussis. Aucun appareil Android détecté.
+- 2026-11-17T13:36:49+01:00 | code, test, docs | `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F conserve dans le contrôleur interne la source audio déjà retenue pour chaque occurrence, même si Room porte encore l’ancien lien local. La politique de sources continue de s’appliquer. 21 tests ciblés réussis et 179 Android au rejeu. L’indexation de 50 000 titres a pris 3,24 s au premier passage puis 1,07 s au rejeu. Aucun appareil Android détecté.
+- 2026-11-17T13:49:31+01:00 | code, test, docs | `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F réserve la sélection de playlist à son identifiant d’occurrence, garde la résolution bibliothèque pour les demandes ordinaires et préserve la file Media3 en cas de refus. Suite Android 181/181 au rejeu, dont sélection d’un doublon, indisponibilité et changement de compte. L’indexation de 50 000 titres a pris 3,25 s après compilation puis 1,08 s au rejeu. Aucun appareil Android détecté.
+- 2026-11-17T13:56:32+01:00 | test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F confirme le lint de `d702b95c` avec 0 erreur et 51 avertissements. Le dossier précise la vérification de la configuration effective du worker, de la récupération historique, du remplissage du cache et du manifeste audio, ainsi que les contrôles avant activation et pendant le retour arrière. ADB ne détecte aucun appareil. La validation sur appareil et la préproduction restent ouvertes.
+- 2026-11-17T18:36:24+01:00 | test, ci, docs | `docs/android/screens/playlists.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F prépare l’essai direct sur une playlist dédiée, recréable si nécessaire. Retrait des mocks audio globaux à la collecte et origine HTTPS fictive pour les tests Android. 406 tests backend Linux et 20 tests Android ciblés réussis. Nouveau scénario SQL et contrôle HTTP de recréation vérifient les autres playlists, doublons et fichiers partagés. Les nouvelles routes sont absentes du serveur actuel. Application distante des migrations et installation client à valider.
+- 2026-11-17T18:38:43+01:00 | build, test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E/F prépare un APK local de validation 0.4.3/code 7. Assemblage réussi, identité du package et signature v2 contrôlées, certificat identique à l’APK publié et SHA-256 du candidat consigné. Copie de référence publiée téléchargée et vérifiée. Les correctifs de ce suivi concernent les tests et la documentation. Aucun appareil ADB détecté, installation encore à effectuer après mise à niveau du backend.
+- 2026-11-17T19:11:00+01:00 | test, docs | `server/tests/conftest.py`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-F charge les dépendances audio réelles avant les substitutions des anciens tests. Suite Python 3.12 Linux réussie, 406 tests et un avertissement Starlette. Aucun changement applicatif.
+- 2026-11-17T19:11:00+01:00 | schema, decision, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-F déploie sous autorisation les neuf migrations et le backend `2e2b9559` en production, acquisitions automatiques et reprises historiques désactivées. Sauvegarde uniquement VPS, SHA-256 vérifiés, neuf tables préservées, 5 038 fichiers présents, snapshot isolé par compte et routes protégées contrôlés. Suppression de la sauvegarde après validation explicite de l’utilisateur ; essai téléphone attendu, OTA inchangée.
+- 2026-11-18T18:10:00+01:00 | code, test, docs | `docs/android/screens/playlists.md`, `docs/android/player/queue-rules.md`, `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E reprend le stash `5688e03f` dans un worktree isolé et corrige uniquement Android : source conservée à l’import, confirmations groupées, propositions de copies bibliothèque, états cloud vérifiés et annulation Room + outbox au changement de compte. Suite Android 197/197 avec Java 21 x64, lint 0 erreur et 69 avertissements. Backend, schéma Room, données réelles et travaux Desktop inchangés ; validation visuelle du nouveau client à effectuer.
+- 2026-11-18T18:18:00+01:00 | build, test, docs | `docs/ops/playlist-sync-candidate.md` | PLAYLIST-SYNC-E assemble sur demande l’APK Android de `5d5e61e9`, 0.4.3/code 7. Signature v2 et certificat identique au candidat installé vérifiés ; copie de livraison de 92 596 281 octets, SHA-256 `ca2f1b2ec76abb0f9bd213ee7f7649d750e4f32d95a779d07e4fa69da4b4b73f`. Installation et essai à effectuer par l’utilisateur ; aucune OTA ni modification de production.
 
 - 2026-11-14T12:49:45+01:00 | release, android | `androidApp/build.gradle.kts`, `BUILD.md`, `llms-full.txt` | AND-OTA-043 : fusion de `perf/startup-shimmer` (`PERF-001`, `PERF-002`, `PERF-FAV-001`..`003`, durcissement `R1-R4`) dans `main` et publication OTA facultative de `0.4.3`/code `7`. 158 tests passés (`12` `:shared` + `146` `:androidApp`, 0 échec, 0 ignoré), signature v2 identique à `0.4.2`, retéléchargé en HTTPS avec SHA-256 conforme (`7967b5f5ecb070755af442fd8bcf255e0108208e26d7cd0d131226410c0f719f`, `92022841` octets). Backend SEC-005.2 sain et inchangé, ancien APK `aura-0.4.2.apk` conservé et seuil minimal `2`.
 
@@ -912,3 +1811,97 @@ Publication Android facultative via `/app/updates/aura-0.4.2.apk`. SHA-256 `3d7c
 - Meilleure conservation des pochettes locales et synchronisation cloud fiabilisée.
 
 Publication Android facultative via `/app/updates/aura-0.4.3.apk` (`92022841` octets). SHA-256 `7967b5f5ecb070755af442fd8bcf255e0108208e26d7cd0d131226410c0f719f`. Les 158 tests unitaires (`12` `:shared` + `146` `:androidApp`) ont réussi sans échec ni ignoré. La signature APK v2 correspond à celle de `0.4.2` (`9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307`). Le descripteur OTA, le SHA-256 du téléchargement public et `/health` ont été vérifiés à 12 h 49, heure de Paris. Backend SEC-005.2 inchangé ; seuil de mise à jour obligatoire maintenu à 2.
+
+### [RELEASE v0.5.0] - 2026-11-19 (versionCode: 8)
+
+**Nouveautés pour l'utilisateur :**
+
+- Actualise tes playlists Spotify ou Deezer en tirant vers le bas.
+- Les nouveautés peuvent être téléchargées dans ton cloud et apparaissent dans la bibliothèque et la recherche.
+- Réutilise plus facilement les titres déjà présents grâce aux pochettes et aux correspondances proposées.
+- Les ajouts, retraits, changements d’ordre et doublons volontaires sont mieux conservés entre tes appareils.
+- Les titres retirés manuellement ne reviennent pas automatiquement lors des actualisations.
+- Des menus plus lisibles expliquent et confirment les changements de source et les demandes de fichiers cloud.
+
+Publication Android facultative sur demande utilisateur, depuis `main` intégrant `fix/playlist-sync-program` par avance rapide, commit de release `e04cf77999d35e975566d46d507cd4cdc4952220`. APK `/app/updates/aura-0.5.0.apk`, 92 710 965 octets, SHA-256 `a00ffa6e12df56f802a35a3e68709c0a325935eb6783594f0f2119fa6b08bbdc`. Assemblage ciblé réussi ; package `com.aura.music`, version 0.5.0/code 8 et certificat identique à 0.4.3 (`9bdf88e7b7b10d8e3ce5e1b9232b6e8f9554e4f85f1113accf981b1705338307`) contrôlés. Les 211 tests Android du candidat et lint sans erreur ont précédé ce seul changement de version. Publication atomique ; descripteur OTA, SHA-256 du téléchargement HTTPS public et santé 200 vérifiés le 19 novembre à 01:27, heure de Paris. Seuil minimal inchangé à 2 ; backend et neuf migrations déjà en service, aucun nouveau redéploiement backend ni migration. Ancien descripteur et sauvegarde réelle conservés uniquement sur VPS ; aucun effacement de données. Installation laissée à l'utilisateur via Paramètres → Vérifier les mises à jour, sans désinstallation.
+
+
+### [RELEASE v0.5.1] - 2026-11-19 (versionCode: 9)
+
+**Nouveautés pour l'utilisateur :**
+
+- Vérifie plusieurs correspondances à la suite sans quitter le dialogue.
+- Retrouve ta position dans le bilan après une relance.
+- Aura reconnaît mieux les collaborations et propose les copies déjà présentes.
+- Les recherches audio distinguent les pannes temporaires des versions incertaines.
+- Les liens vers les pages artiste sont complétés et les corrections d’artiste confirmées sont reprises.
+- Réutilise une copie déjà associée à une autre édition sans perdre son ancienne association.
+
+Publication Android effectuée sur demande utilisateur depuis `main`, commit de release `62bf3a474d341d955f6f22983ac55db639d3b872`. APK `/app/updates/aura-0.5.1.apk` de 92 710 965 octets, SHA-256 `47eaa6bb49613e2298f9cec2080fc0921264152a7395bda9e349be10effbbbe9`, signature v2 et certificat identiques à 0.5.0. Encodage UTF-8 des messages existants restauré et nouvelle image retestée. Backend `b276eb36cb26` actif après 428 tests sur image ; environnement, montages, commande et protections conservés. Migration `20261119005133_playlist_confirmed_occurrence_reuse.sql` approuvée explicitement et appliquée (historique Supabase `20261119142451`) : empreinte de la nouvelle fonction et droits vérifiés, empreinte des 264 occurrences de Titi inchangée. Aucun incrément de schéma Room ni changement du seuil minimal 2. Descripteur OTA, empreinte du téléchargement HTTPS public et santé 200 vérifiés à 15:38:54, heure de Paris. Sauvegardes exclusivement VPS conservées ; installation laissée à l'utilisateur.
+
+
+### [RELEASE v0.6.0] - 2026-11-21 (versionCode: 10)
+
+**Nouveautés pour l’utilisateur :**
+
+- Retrouve les collaborations sur les pages de chaque artiste lorsque les crédits sont disponibles.
+- Les informations manquantes de ta bibliothèque sont complétées en arrière-plan quand la correspondance est fiable.
+- Réutilise les copies déjà présentes pour limiter les doublons lors des actualisations de playlists.
+- Suis les demandes de fichiers cloud et accède plus facilement aux téléchargements et aux choix de version.
+- Les titres téléchargés conservent mieux leur nom, leur artiste et leur pochette.
+- La synchronisation retrouve les anciennes playlists dont certaines fiches artiste ou album étaient manquantes.
+
+Publication effectuée sur demande de l’utilisateur depuis `main`, commit de release `768642832fdd79092ad6efccfb3a6a7bac5b7f7a`, intégrant les sept commits validés `4b1a4142..21e36e58`. Version Android avancée uniquement pour cette release ; seuil minimal conservé à 2 car les contrats serveur restent additifs. Candidat fonctionnel validé sur téléphone, 234 tests Android, 12 tests partagés Desktop et lint sans erreur. Backend `3b72b8fd4d52` déjà actif après 441 tests de son image ; deux migrations multi-artistes déjà appliquées et état vérifié, aucun nouveau redémarrage ni DDL distant. APK `/app/updates/aura-0.6.0.apk` de 92923957 octets, SHA-256 `4d20d5d98aa5afbf2203c09ab9cbdf4114e8dbd7f66af4b32ba42cf06afaa817`, signature v2 et certificat historique contrôlés. Les 30 tests du client JVM historique réussissent après correction de sa fixture v5, qui conservait à tort les tables v10 ; aucun code applicatif Desktop modifié. Descripteur et notes de version publics, empreinte du téléchargement HTTPS et santé 200 vérifiés à 15:03:31, heure de Paris ; les deux routes privées contrôlées refusent l’accès anonyme (401). À 15:07:41, onze sauvegardes de données et diagnostics temporaires supprimés uniquement sur VPS selon la consigne utilisateur (7 820 827 145 octets) ; 2 256 fichiers actifs inchangés, configuration et marqueur de transition terminée conservés. Reçus : `/root/aura-ota-0.6.0-20261121/public-verification.json` et `data-backups-cleaned.json`. Installation laissée à l’utilisateur via Paramètres → Vérifier les mises à jour, sans désinstallation. Les crédits restent dépendants des sources ; le complément systématique des anciens caches n’est pas inclus dans cette release.
+
+
+### [RELEASE v0.7.0] - 2026-12-01 (versionCode: 11)
+
+**Nouveautés pour l’utilisateur :**
+
+- Change à nouveau la version audio d’un morceau, avec actualisation de la copie hors ligne.
+- Le bouton Suivant relance la lecture, même si le lecteur était en pause.
+- Choisis directement 5, 10, 20 minutes ou 1 heure dans le minuteur.
+- Ajoute ou retire plusieurs artistes dans les informations d’un morceau.
+- Trie les playlists par artiste ou par ajouts les plus récents, avec la date d’origine lorsqu’elle est disponible.
+
+Publication demandée explicitement pour essai téléphone, avec acceptation utilisateur d’un candidat pouvant comporter des bugs. Commit de release `2ecb16fd` intégré localement à `main`, backend `ccdc92af3283` déployé après 456 tests Linux natifs ; 22 tests Android ciblés et les contrôles PostgreSQL ont réussi. Migration `20261201141129_playlist_source_added_dates.sql` autorisée nominativement, appliquée (historique `20261201142346`) et droits contrôlés. APK `/app/updates/aura-0.7.0.apk`, 93 005 877 octets, SHA-256 `6ff15a58ec7694c21cdc5ff4c387a8818f81aff11b2c551e521ed2a1e6bb540b` ; certificat identique à 0.6.0, package `com.aura.music`, Room 10 et seuil minimal 2 conservés. Descripteur, notes et SHA-256 du téléchargement HTTPS public vérifiés le 1er décembre à 15:39:13, heure de Paris ; santé 200 et privé anonyme 401. Sauvegardes de configuration et retour arrière conservés uniquement VPS sous `/root/aura-release-0.7.0-20261201`. Aucune installation automatique, aucun push ; test et mise à jour laissés à l’utilisateur via Paramètres → Vérifier les mises à jour. Actualiser les playlists Spotify permet de compléter les dates source disponibles ; les dates manquantes gardent l’ajout à Aura comme repli.
+
+### [RELEASE v0.7.1] - 2026-12-01 (versionCode: 12)
+
+**Nouveautés pour l’utilisateur :**
+
+- Corrige un plantage lors de la modification de la recherche dans « Changer la version audio ».
+- Évite les résultats en double lors du choix d’une autre version audio.
+
+Publication explicitement demandée depuis le commit `f9729eea`, intégré localement à `main`. 25 tests Android ciblés réussissent, dont quatre scénarios UI couvrant saisie/effacement, réponses tardives, doublons, erreurs puis nouveau choix et fermeture/réouverture ; les contrôles existants couvrent transport authentifié et remplacement de copie privée. Essai physique laissé à l’utilisateur ; aucune piste réelle modifiée pour les tests. APK `/app/updates/aura-0.7.1.apk`, 93 022 261 octets, SHA-256 `3e031c35ac79e1b2813c70665eb57de0dd4e4d3dab0dbc446b9116b339b38ca1`, certificat historique identique à 0.7.0, Room 10 et seuil minimal 2 conservés. Descripteur, notes et empreinte du téléchargement public vérifiés le 1er décembre à 16:05:19, heure de Paris ; santé 200 et accès privé anonyme 401. Backend inchangé, aucun redémarrage, migration ou changement de configuration ; descripteur antérieur et reçu de publication conservés sous `/root/aura-ota-0.7.1-20261201`. Aucun push ni installation automatique. Action requise : Paramètres → Vérifier les mises à jour, installer 0.7.1 puis vérifier le parcours sur téléphone.
+
+### [RELEASE v0.7.2] - 2026-12-01 (versionCode: 13)
+
+**Nouveautés pour l’utilisateur :**
+
+- Le tri « Récents » conserve la date d’ajout des morceaux après une modification de leurs informations.
+- Les suggestions et pochettes proposées se mettent à jour pendant la saisie du titre ou des artistes, sans fermer la fenêtre.
+- Corrige un échec lors de la récupération de certaines versions audio YouTube.
+
+Publication explicitement demandée depuis le commit de release db4319b2 intégré localement à main, avec les corrections e0452276 et le correctif serveur YouTube déjà actif. Les 23 tests ciblés passent, dont trois scénarios UI natifs Robolectric ; essai physique laissé à l’utilisateur. APK /app/updates/aura-0.7.2.apk de 93 038 645 octets, SHA-256 18881e3384e2859b1d2bbf27dac4ee3cc43b3a2a5ea9f33848c9d3e8388fbd7d, signature et certificat historique contrôlés. Descripteur, notes et SHA du téléchargement public vérifiés le 1er décembre à 23:16:18, heure de Paris ; santé 200 et privé anonyme 401. Room 10 et seuil minimal 2 conservés, aucune migration ou configuration nécessaire. Backend 95cd77e162d4 conservé sans redémarrage ; ancien descripteur et reçu sous /root/aura-ota-0.7.2-20261201. Aucun push ni installation automatique. Action requise : Paramètres → Vérifier les mises à jour, installer 0.7.2 puis tester ; le prochain rafraîchissement cloud corrige les dates locales lorsque la date d’origine plus ancienne est connue.
+
+### [RELEASE v0.8.0] - 2026-12-02 (versionCode: 14)
+
+**Nouveautés pour l’utilisateur :**
+
+- Un mix de 30 nouveaux titres arrive sur l’accueil, renouvelé le lundi ou à la demande.
+- La préparation continue dans le cloud quand l’application est fermée ; le mix s’ouvre quand tous ses titres sont prêts.
+- Écoute le mix seul ou mélangé à tes favoris.
+- Les artistes invités et les corrections des titres sont mieux préservés lors des imports et de la réutilisation des fichiers cloud.
+
+Publication explicitement demandée et vérifiée le 2026-12-02T00:18:37+01:00 : backend `aura-api:weekly-0.8.0-20261202`, image `1d297a096643fb99a9bee97d275a4f258986c3977e75e476ac704b4efc772d10`, arrêt gracieux avant activation et autres conteneurs inchangés. 502 tests backend Linux réussis, 24 Android ciblés et 12 Shared ; rendu Compose inspecté, lint sans erreur. APK `/app/updates/aura-0.8.0.apk`, 93 120 565 octets, SHA-256 `d1387a9af9cd21c4668399852e80e41138cf8f01f18b67e8ec08a53f848783d9` ; signature v2 et certificat historique identiques, descripteur/notes et téléchargement public contrôlés. Room 10 et seuil minimal 2 conservés, aucune migration ou configuration métier. Reçus et repli privés VPS sous `/root/aura-weekly-0.8.0-20261202`. Aucun push ni installation automatique. Action requise : installer 0.8.0 via Paramètres → Vérifier les mises à jour puis ouvrir l’accueil connecté ; premier mix lancé à l’inscription du profil, lot inaccessible avant trente titres prêts. Lundi 06:00 Europe/Paris ensuite, renouvellement manuel et écoute avec favoris disponibles ; qualité subjective et écoute physique laissées au test utilisateur.
+
+### 2026-12-13T14:24:26+01:00 — docs, décision — FIX-HOME-CACHE-002
+
+Contrat `docs/architecture/home-state-and-cloud-recency.md` : cache de session, disponibilité réellement vérifiée et acquisitions cloud datées, sans délai UI transformant une requête en erreur.
+
+### 2026-12-13T21:00:26+01:00 — code, api, schema, docs — FIX-HOME-CACHE-002
+
+Accueil conservé par compte, GET de mix sans inventaire complet, profils mutualisés et disponibilité par génération ; acquisitions cloud datées dans le sidecar et SQL, sans tri par modification Room. Contrats `docs/architecture/home-state-and-cloud-recency.md`, `docs/server/api-contract.md`, `docs/server/database-postgres.md` et écrans accueil actualisés.
+
+Après accords nominatifs, migration `20261213132426_cloud_acquisition_recency.sql` appliquée (historique20261213135319), backend validé686 Linux activé et catalogue1209 audios/26 sans ISRC contrôlé.421 Android,49 Shared, benchmark2933/35/18ms et lint0 erreur réussis ; APK signé/SHA livré à `C:/Users/thiba/Desktop/AURA-builds/Aura.apk`, installé et contrôlé sur CPH2465 après demande. Trois retours, Exploration/préparation30 titres, récents vides réels, coupure/rétablissement réseau et absence de plantage vérifiés. Version0.14.0/code22/Room14 conservées ; aucune OTA ni push. Reçu : `docs/ops/home-cache-cloud-recents.md`.

@@ -70,6 +70,7 @@ data class AlbumEntity(
         Index(value = ["album_id"]),
         Index(value = ["normalized_title"]),
         Index(value = ["updated_at"]),
+        Index(value = ["isrc"]),
     ],
 )
 data class TrackEntity(
@@ -90,7 +91,12 @@ data class TrackEntity(
     @ColumnInfo(name = "genres_json") val genresJson: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val isrc: String? = null,
+    @ColumnInfo(name = "library_visible", defaultValue = "1") val libraryVisible: Boolean = true,
 )
+
+data class TrackIsrcRow(val id: String, val isrc: String?, @ColumnInfo(name = "library_visible") val libraryVisible: Boolean)
+data class TrackIsrcConflict(val trackId: String, val existing: String, val incoming: String)
 
 @Entity(
     tableName = "track_media_links",
@@ -150,6 +156,37 @@ data class PlaylistEntity(
 )
 
 @Entity(
+    tableName = "playlist_sync_state",
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlist_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["user_id"])],
+)
+data class PlaylistSyncStateEntity(
+    @PrimaryKey @ColumnInfo(name = "playlist_id") val playlistId: String,
+    @ColumnInfo(name = "user_id") val userId: String,
+    @ColumnInfo(name = "server_updated_at") val serverUpdatedAt: String,
+    @ColumnInfo(name = "order_token") val orderToken: String,
+    @ColumnInfo(name = "applied_revision") val appliedRevision: Long?,
+    @ColumnInfo(name = "source_provider") val sourceProvider: String? = null,
+    @ColumnInfo(name = "source_external_id") val sourceExternalId: String? = null,
+    @ColumnInfo(name = "source_revision", defaultValue = "0") val sourceRevision: Long = 0,
+    @ColumnInfo(name = "last_refresh_json") val lastRefreshJson: String? = null,
+    @ColumnInfo(name = "pending_refresh_json") val pendingRefreshJson: String? = null,
+)
+
+@Entity(tableName = "playlist_snapshot_state")
+data class PlaylistSnapshotStateEntity(
+    @PrimaryKey @ColumnInfo(name = "user_id") val userId: String,
+    val revision: Long,
+)
+
+@Entity(
     tableName = "playlist_items",
     foreignKeys = [
         ForeignKey(
@@ -178,6 +215,7 @@ data class PlaylistItemEntity(
     @ColumnInfo(name = "added_at") val addedAt: Long,
     @ColumnInfo(name = "added_from_context_type") val addedFromContextType: String? = null,
     @ColumnInfo(name = "added_from_context_id") val addedFromContextId: String? = null,
+    @ColumnInfo(name = "source_isrc") val sourceIsrc: String? = null,
 )
 
 @Entity(tableName = "playback_snapshots")
@@ -191,6 +229,8 @@ data class PlaybackSnapshotEntity(
     @ColumnInfo(name = "shuffle_enabled") val shuffleEnabled: Boolean,
     @ColumnInfo(name = "repeat_mode") val repeatMode: String,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "playlist_occurrence_id") val playlistOccurrenceId: String? = null,
+    @ColumnInfo(name = "snapshot_user_id") val snapshotUserId: String? = null,
 )
 
 @Entity(
@@ -212,6 +252,7 @@ data class UserSettingsEntity(
     @ColumnInfo(name = "stats_sync_network_policy") val statsSyncNetworkPolicy: String,
     @ColumnInfo(name = "last_sync_at") val lastSyncAt: Long? = null,
     @ColumnInfo(name = "sync_token") val syncToken: String? = null,
+    @ColumnInfo(name = "sync_token_user_id") val syncTokenUserId: String? = null,
 )
 
 @Immutable
@@ -228,6 +269,7 @@ data class TrackListRow(
     @ColumnInfo(name = "is_liked") val isLiked: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long = 0,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = 0,
+    val isrc: String? = null,
 )
 
 @Immutable
@@ -237,6 +279,11 @@ data class PlaylistListRow(
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean,
     @ColumnInfo(name = "item_count") val itemCount: Int,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+data class PlaylistSourceProviderRow(
+    @ColumnInfo(name = "playlist_id") val playlistId: String,
+    @ColumnInfo(name = "source_provider") val sourceProvider: String?,
 )
 
 data class PlaylistDetailRow(
@@ -263,6 +310,9 @@ data class PlaylistTrackRow(
     @ColumnInfo(name = "artist_id") val artistId: String? = null,
     @ColumnInfo(name = "album_id") val albumId: String? = null,
     @ColumnInfo(name = "is_liked") val isLiked: Boolean = false,
+    @ColumnInfo(name = "primary_artist_name") val primaryArtistName: String? = null,
+    val isrc: String? = null,
+    @ColumnInfo(name = "source_isrc") val sourceIsrc: String? = null,
 )
 
 @Immutable
@@ -459,6 +509,7 @@ data class SyncOutboxEntity(
     @ColumnInfo(name = "attempt_count") val attemptCount: Int = 0,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "user_id") val userId: String? = null,
 )
 
 

@@ -1,5 +1,7 @@
 package com.aura.music.data.metadata
 
+import androidx.room3.useWriterConnection
+import androidx.room3.immediateTransaction
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -34,18 +36,38 @@ class AudioMetadataEditor(
         coverSourceBytes: ByteArray? = null,
         trackNumber: String? = null,
         year: String? = null,
+        newArtistNames: List<String>? = null,
     ): Result<TrackListRow> = withContext(Dispatchers.IO) {
         runCatching {
             val existingTrack = database.trackDao().getRawTrackById(trackId)
                 ?: throw IllegalArgumentException("Track not found in database: $trackId")
 
             val now = System.currentTimeMillis()
-            val artistName = newArtistName.trim().ifBlank { "Artiste inconnu" }
+            val requestedNames = newArtistNames?.map(String::trim)?.also { names ->
+                require(names.size in 1..32 && names.all { it.isNotBlank() && it.length <= 512 }) { "Renseigne de 1 à 32 artistes, un par champ." }
+                require(names.map { it.lowercase() }.distinct().size == names.size) { "Un artiste est présent plusieurs fois." }
+            }
+            val artistName = requestedNames?.joinToString(", ") ?: newArtistName.trim().ifBlank { "Artiste inconnu" }
             val title = newTitle.trim().ifBlank { existingTrack.title }
             val albumTitle = newAlbumTitle?.trim()?.ifBlank { null }
 
-            val artistId = artistIdOf(artistName)
-            val albumId = albumTitle?.let { albumIdOf(artistName, it) }
+            val oldCredits = database.trackArtistDao().getCredits(trackId)
+            val oldArtists = database.trackArtistDao().getArtists(trackId)
+            val keepCredits = oldArtists.isNotEmpty() && if (requestedNames != null)
+                requestedNames == oldArtists.map { it.name } else artistName == existingTrack.displayArtistName
+            val names = requestedNames ?: if (keepCredits) oldArtists.map { it.name } else listOf(artistName)
+            val artists = names.map { name ->
+                val known = oldArtists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    ?: database.artistDao().getArtistByNormalizedName(name.lowercase().trim())?.takeIf { it.name.equals(name, ignoreCase = true) }
+                known ?: ArtistEntity(
+                    id = "artist:manual:" + java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(name.lowercase().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) },
+                    name = name, normalizedName = name.lowercase().trim(), createdAt = now, updatedAt = now,
+                )
+            }
+            val artistId = artists.first().id
+            val principalName = artists.first().name
+            val albumId = if (keepCredits && albumTitle == existingTrack.displayAlbumTitle) existingTrack.albumId else albumTitle?.let { albumIdOf(principalName, it) }
 
             // 1. Gestion et compression de la pochette (500x500 max, JPEG 80%)
             var finalCoverUri: String? = existingTrack.coverUri
@@ -137,17 +159,9 @@ class AudioMetadataEditor(
                 }
             }
 
-            // 3. Persistance Room (Artist, Album, Track)
-            val artistEntity = ArtistEntity(
-                id = artistId,
-                name = artistName,
-                normalizedName = normalize(artistName),
-                pictureUri = null,
-                summary = null,
-                createdAt = now,
-                updatedAt = now
-            )
-            database.artistDao().upsertArtists(listOf(artistEntity))
+            // 3. Persist credits and the scalar compatibility fields together.
+            database.useWriterConnection { writer -> writer.immediateTransaction {
+            database.artistDao().insertArtistsIgnore(artists)
 
             if (albumId != null && !albumTitle.isNullOrBlank()) {
                 val albumEntity = AlbumEntity(
@@ -175,10 +189,20 @@ class AudioMetadataEditor(
                 updatedAt = now
             )
             database.trackDao().upsertTrack(updatedTrack)
+            if (!keepCredits) {
+                database.trackArtistDao().deleteCredits(trackId)
+                database.trackArtistDao().insertCredits(artists.mapIndexed { index, artist ->
+                    com.aura.music.data.local.TrackArtistEntity(trackId, artist.id, index,
+                        if (index == 0) "primary" else "performer", "manual")
+                })
+            }
+            } }
             onInvalidateSearchIndex()
+            val updatedTrack = database.trackDao().getRawTrackById(trackId) ?: error("Edited track disappeared")
 
             TrackListRow(
                 id = updatedTrack.id,
+                isrc = updatedTrack.isrc,
                 artistId = artistId,
                 albumId = albumId,
                 title = updatedTrack.title,
@@ -187,7 +211,9 @@ class AudioMetadataEditor(
                 contentUri = contentUri,
                 durationMs = updatedTrack.durationMs ?: 0L,
                 coverUri = updatedTrack.coverUri,
-                isLiked = updatedTrack.isLiked
+                isLiked = updatedTrack.isLiked,
+                createdAt = updatedTrack.createdAt,
+                updatedAt = updatedTrack.updatedAt
             )
         }
     }

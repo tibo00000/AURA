@@ -7,6 +7,19 @@ import io.ktor.client.statement.HttpResponse
  * Defines all public catalog, download, resolve, and sync endpoints.
  */
 interface AuraApiService {
+    suspend fun recentCloudAudio(token: String): AuraResponse<RecentCloudAudio> = error("Cloud recency unsupported")
+    suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
+    suspend fun registerExplorationMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> = error("Artist exploration unsupported")
+    suspend fun explorationProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Artist exploration unsupported")
+    suspend fun explorationFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> = error("Artist exploration unsupported")
+    suspend fun setExplorationFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> = error("Artist exploration unsupported")
+    suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> = error("Weekly procedure unsupported")
+    suspend fun addWeeklyTrackToLibrary(token: String, request: WeeklyLibraryAddition): AuraResponse<SyncedFileResponseData> = error("Discovery library unsupported")
+    suspend fun weeklyFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> = error("Discovery feedback unsupported")
+    suspend fun setWeeklyFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> = error("Discovery feedback unsupported")
+    suspend fun weeklyMix(token: String): AuraResponse<WeeklyMixData> = error("Weekly mix unsupported")
+    suspend fun registerWeeklyMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> = error("Weekly mix unsupported")
+    suspend fun resolveMissingMetadata(token: String, request: MetadataResolveRequestDto): AuraResponse<MetadataResolveResultDto> = error("Metadata transition unsupported by this client")
 
     suspend fun search(
         query: String,
@@ -68,6 +81,16 @@ interface AuraApiService {
     suspend fun pullBatch(token: String, request: PullBatchRequestDto): AuraResponse<PullBatchResponseDto>
 
     suspend fun getPlaylists(token: String): AuraResponse<List<PlaylistResponse>>
+
+    suspend fun getPlaylistSnapshot(token: String): AuraResponse<PlaylistSnapshotResponse>
+
+    suspend fun setPlaylistSource(token: String, id: String, request: PlaylistSourceRequest): HttpResponse
+
+    suspend fun commitPlaylistRefresh(token: String, id: String, request: PlaylistRefreshRequest): HttpResponse
+
+    suspend fun getPlaylistAcquisitions(token: String, id: String): AuraResponse<List<PlaylistAcquisitionStatus>>
+
+    suspend fun requestPlaylistAcquisitions(token: String, id: String, retryTrackId: String? = null): AuraResponse<List<PlaylistAcquisitionStatus>>
 
     suspend fun getLikes(token: String): AuraResponse<List<LikeResponse>>
 

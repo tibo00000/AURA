@@ -119,6 +119,7 @@ class AlbumTracksBrowseScreen(
         val tracks = tracksList.map { track ->
             QueuedTrack(
                 trackId = track.id,
+                isrc = track.isrc,
                 title = track.title,
                 artistName = track.artistName ?: "Artiste inconnu",
                 albumTitle = track.albumTitle,

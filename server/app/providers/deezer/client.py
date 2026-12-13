@@ -7,6 +7,10 @@ Handles HTTP requests, error handling, and response parsing.
 from typing import Dict, Any, List, Optional
 import httpx
 import logging
+import asyncio
+import os
+import re
+from urllib.parse import urlsplit
 
 from .exceptions import (
     DeezerNotFound,
@@ -30,7 +34,7 @@ class DeezerClient:
     - Response parsing and validation
     """
 
-    def __init__(self, base_url: str, timeout: int = 10):
+    def __init__(self, base_url: str, timeout: int = 10, catalogue_cache=None):
         """
         Initialize Deezer client.
         
@@ -40,6 +44,31 @@ class DeezerClient:
         """
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        if catalogue_cache is None and os.getenv('TESTING') != '1':
+            from app.services.catalogue_cache import CatalogueCache
+            catalogue_cache = CatalogueCache()
+        self.catalogue_cache = catalogue_cache
+
+    async def _remember(self, path, data):
+        if self.catalogue_cache is None:
+            return
+        parts = urlsplit(path).path.strip('/').split('/')
+        try:
+            if len(parts) == 2 and parts[0] in ('track', 'album', 'artist'):
+                await asyncio.to_thread(self.catalogue_cache.remember, parts[0], data, detail=True)
+            elif isinstance(data.get('data'), list):
+                kind = ('album' if parts[-1] in ('albums', 'album') else
+                        'artist' if parts[-1] in ('related', 'artist') else 'track')
+                album = {'id': parts[1]} if parts[0] == 'album' and len(parts) > 2 else None
+                for item in data['data']:
+                    await asyncio.to_thread(self.catalogue_cache.remember, kind, item, album=album)
+        except (OSError, ValueError):
+            logger.warning('Public catalogue metadata persistence deferred')
+
+    async def catalogue_page(self, path, *, index=0, limit=100):
+        if not re.fullmatch(r'/(?:artist/[1-9][0-9]{0,20}/(?:albums|related|radio)|album/[1-9][0-9]{0,20}/tracks)', path):
+            raise ValueError('Unsupported catalogue collection')
+        return await self._get(f'{self.base_url}{path}?index={max(0, index)}&limit={min(100, max(1, limit))}', path)
 
     async def search(
         self,
@@ -79,7 +108,9 @@ class DeezerClient:
         try:
             async with httpx.AsyncClient() as client:
                 resp = await client.get(url, params=params, timeout=self.timeout)
-                return self._handle_response(resp)
+                data = self._handle_response(resp)
+                await self._remember(url, data)
+                return data
         except httpx.TimeoutException as e:
             logger.warning(f"Deezer timeout for query '{query}'")
             raise DeezerTimeout(f"Deezer search timeout: {e}") from e
@@ -127,6 +158,7 @@ class DeezerClient:
             async with httpx.AsyncClient() as client:
                 resp = await client.get(url, params=params, timeout=self.timeout)
                 data = self._handle_response(resp)
+                await self._remember(url, data)
                 return data.get("data", [])
         except httpx.TimeoutException as e:
             raise DeezerTimeout(f"Deezer get top tracks timeout: {e}") from e
@@ -157,6 +189,7 @@ class DeezerClient:
             async with httpx.AsyncClient() as client:
                 resp = await client.get(url, params=params, timeout=self.timeout)
                 data = self._handle_response(resp)
+                await self._remember(url, data)
                 return data.get("data", [])
         except httpx.TimeoutException as e:
             raise DeezerTimeout(f"Deezer get artist albums timeout: {e}") from e
@@ -184,26 +217,36 @@ class DeezerClient:
         album_id: str,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        """
-        Get tracks for album from Deezer.
-        
-        Args:
-            album_id: Deezer album ID
-            limit: Maximum results
-            
-        Returns:
-            List of track objects
-            
-        Raises:
-            DeezerError subclasses
+        """Return the complete ordered tracklist; limit is the page size.
+
+        Pagination stays on the configured provider origin. Never follow an
+        arbitrary URL from a response, and never publish a silently partial album.
         """
         url = f"{self.base_url}/album/{album_id}/tracks"
-        params = {"limit": limit}
+        page_size = min(max(limit, 1), 100)
+        tracks = []
+        previous_page = None
         try:
             async with httpx.AsyncClient() as client:
-                resp = await client.get(url, params=params, timeout=self.timeout)
-                data = self._handle_response(resp)
-                return data.get("data", [])
+                for _ in range(100):
+                    resp = await client.get(url, params={"limit": page_size, "index": len(tracks)}, timeout=self.timeout)
+                    data = self._handle_response(resp)
+                    await self._remember(url, data)
+                    page = data.get("data")
+                    if not isinstance(page, list) or any(not isinstance(item, dict) for item in page):
+                        raise DeezerProviderUnavailable("Invalid album tracklist")
+                    if previous_page is not None and page == previous_page:
+                        raise DeezerProviderUnavailable("Album pagination did not advance")
+                    tracks.extend(page)
+                    total = data.get("total")
+                    if not data.get("next"):
+                        if isinstance(total, int) and total > len(tracks):
+                            raise DeezerProviderUnavailable("Incomplete album tracklist")
+                        return tracks
+                    if not page:
+                        raise DeezerProviderUnavailable("Empty album page before completion")
+                    previous_page = page
+                raise DeezerProviderUnavailable("Album pagination limit exceeded")
         except httpx.TimeoutException as e:
             raise DeezerTimeout(f"Deezer get album tracks timeout: {e}") from e
         except httpx.NetworkError as e:
@@ -242,7 +285,9 @@ class DeezerClient:
         try:
             async with httpx.AsyncClient() as client:
                 resp = await client.get(url, timeout=self.timeout)
-                return self._handle_response(resp)
+                data = self._handle_response(resp)
+                await self._remember(url, data)
+                return data
         except httpx.TimeoutException as e:
             logger.warning(f"Deezer timeout for {resource_label}")
             raise DeezerTimeout(f"Deezer {resource_label} timeout: {e}") from e

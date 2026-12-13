@@ -104,13 +104,14 @@ fun AlbumDetailScreen(
             albumData?.tracks?.map { tt ->
                 TrackListRow(
                     id = tt.id,
+                    isrc = tt.isrc,
                     artistId = tt.artistId ?: "artist:${tt.displayArtistName}",
                     albumId = albumId,
                     title = tt.title,
                     artistName = tt.displayArtistName,
                     albumTitle = tt.displayAlbumTitle ?: albumTitle,
                     contentUri = null,
-                    durationMs = tt.durationMs.toLong(),
+                    durationMs = (tt.durationMs?.toLong() ?: 0L),
                     coverUri = tt.coverUri ?: coverUri,
                     isLiked = tt.isLiked,
                     createdAt = 0L,

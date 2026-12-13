@@ -5,10 +5,16 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Upsert
+import androidx.room3.Transaction
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ArtistDao {
+    @Query("UPDATE artists SET name=:name, normalized_name=:normalized, updated_at=MAX(updated_at,:now) WHERE id=:id AND name=:expectedName AND name<>:name")
+    suspend fun repairCombinedArtistName(id: String, expectedName: String, name: String, normalized: String, now: Long): Int
+
     @Upsert
     suspend fun upsertArtists(items: List<ArtistEntity>)
 
@@ -25,7 +31,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.primary_artist_id = artists.id
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY COUNT(DISTINCT tracks.id) DESC, artists.name ASC
@@ -44,7 +50,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.primary_artist_id = artists.id
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY lower(artists.name) ASC
@@ -62,7 +68,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.primary_artist_id = artists.id
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         GROUP BY artists.id
         ORDER BY lower(artists.name) ASC
@@ -80,7 +86,7 @@ interface ArtistDao {
             COUNT(DISTINCT albums.id) AS album_count,
             artists.updated_at AS updated_at
         FROM artists
-        INNER JOIN tracks ON tracks.primary_artist_id = artists.id
+        INNER JOIN tracks ON tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=artists.id UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=artists.id) AND tracks.library_visible = 1
         LEFT JOIN albums ON albums.primary_artist_id = artists.id
         WHERE lower(artists.name) LIKE '%' || lower(:query) || '%'
         GROUP BY artists.id
@@ -155,7 +161,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.updated_at DESC, albums.title ASC
         LIMIT :limit
@@ -174,7 +180,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.title ASC
         """,
@@ -192,7 +198,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         GROUP BY albums.id
         ORDER BY albums.title ASC
         """,
@@ -210,7 +216,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE lower(albums.title) LIKE '%' || lower(:query) || '%'
            OR lower(artists.name) LIKE '%' || lower(:query) || '%'
         GROUP BY albums.id
@@ -231,7 +237,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        INNER JOIN tracks ON tracks.album_id = albums.id
+        INNER JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE albums.primary_artist_id = :artistId
         GROUP BY albums.id
         ORDER BY albums.updated_at DESC, albums.title ASC
@@ -252,7 +258,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        LEFT JOIN tracks ON tracks.album_id = albums.id
+        LEFT JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE albums.id = :albumId
         GROUP BY albums.id
         LIMIT 1
@@ -270,7 +276,7 @@ interface AlbumDao {
             COALESCE(albums.track_count, COUNT(tracks.id)) AS track_count
         FROM albums
         LEFT JOIN artists ON artists.id = albums.primary_artist_id
-        LEFT JOIN tracks ON tracks.album_id = albums.id
+        LEFT JOIN tracks ON tracks.album_id = albums.id AND tracks.library_visible = 1
         WHERE lower(albums.title) = lower(:title) AND lower(artists.name) = lower(:artistName)
         GROUP BY albums.id
         LIMIT 1
@@ -313,54 +319,97 @@ interface AlbumDao {
 }
 
 @Dao
-interface TrackDao {
+abstract class TrackDao {
+    /** Only after an explicit correction has been acknowledged by the personal cloud copy. */
+    @Query("UPDATE tracks SET isrc=:value,updated_at=:updatedAt WHERE id=:trackId AND isrc IS :expected")
+    abstract suspend fun replaceConfirmedIsrc(trackId: String, expected: String?, value: String, updatedAt: Long): Int
+    /** Storage primitive; callers use upsertTracks/upsertTrack for ISRC conservation. */
     @Upsert
-    suspend fun upsertTracks(items: List<TrackEntity>)
+    protected abstract suspend fun writeTracks(items: List<TrackEntity>)
+
+    @Query("SELECT id, isrc, library_visible FROM tracks WHERE id IN (:ids)")
+    protected abstract suspend fun getStoredIsrc(ids: List<String>): List<TrackIsrcRow>
+
+    /** One bounded local read per batch, no network and no read per track. */
+    @Transaction
+    open suspend fun upsertTracks(items: List<TrackEntity>, allowLibraryPromotion: Boolean = false): List<TrackIsrcConflict> {
+        val conflicts = mutableListOf<TrackIsrcConflict>()
+        for (batch in items.chunked(500)) {
+            val stored = getStoredIsrc(batch.map { it.id })
+            val known = stored.associate { it.id to it.isrc }.toMutableMap()
+            val visibility = stored.associate { it.id to it.libraryVisible }.toMutableMap()
+            val merged = batch.map { item ->
+                val result = mergeIsrc(known[item.id], item.isrc)
+                if (result.conflict) conflicts += TrackIsrcConflict(item.id, result.value!!, normalizeIsrc(item.isrc)!!)
+                known[item.id] = result.value
+                val visible = if (allowLibraryPromotion || item.id !in visibility) item.libraryVisible
+                    else visibility.getValue(item.id)
+                visibility[item.id] = visible
+                item.copy(isrc = result.value, libraryVisible = visible)
+            }
+            writeTracks(merged)
+        }
+        return conflicts
+    }
+
+    @Transaction
+    open suspend fun upsertTrack(item: TrackEntity, allowLibraryPromotion: Boolean = false): List<TrackIsrcConflict> =
+        upsertTracks(listOf(item), allowLibraryPromotion)
 
     @Upsert
-    suspend fun upsertTrack(item: TrackEntity)
+    abstract suspend fun upsertTrackMediaLinks(items: List<TrackMediaLinkEntity>)
 
-    @Upsert
-    suspend fun upsertTrackMediaLinks(items: List<TrackMediaLinkEntity>)
+    @Query("""SELECT tracks.* FROM tracks LEFT JOIN artists ON artists.id=tracks.primary_artist_id
+        WHERE tracks.primary_artist_id IS NOT NULL AND artists.id IS NULL
+        ORDER BY tracks.updated_at DESC, tracks.id ASC""")
+    abstract suspend fun getTracksMissingArtistParent(): List<TrackEntity>
+
+    @Query("""SELECT tracks.* FROM tracks LEFT JOIN albums ON albums.id=tracks.album_id
+        WHERE tracks.album_id IS NOT NULL AND albums.id IS NULL
+        ORDER BY tracks.updated_at DESC, tracks.id ASC""")
+    abstract suspend fun getTracksMissingAlbumParent(): List<TrackEntity>
 
     @Query("SELECT * FROM tracks WHERE id = :trackId LIMIT 1")
-    suspend fun getRawTrackById(trackId: String): TrackEntity?
+    abstract suspend fun getRawTrackById(trackId: String): TrackEntity?
 
     @Query("SELECT title FROM tracks WHERE primary_artist_id = :artistId AND title IS NOT NULL LIMIT 1")
-    suspend fun getSampleTrackTitleForArtist(artistId: String): String?
+    abstract suspend fun getSampleTrackTitleForArtist(artistId: String): String?
 
     @Query("SELECT title FROM tracks WHERE album_id = :albumId AND title IS NOT NULL LIMIT 1")
-    suspend fun getSampleTrackTitleForAlbum(albumId: String): String?
+    abstract suspend fun getSampleTrackTitleForAlbum(albumId: String): String?
 
     @Query("SELECT content_uri FROM track_media_links WHERE track_id = :trackId LIMIT 1")
-    suspend fun getTrackContentUri(trackId: String): String?
+    abstract suspend fun getTrackContentUri(trackId: String): String?
 
     @Query("SELECT * FROM track_media_links WHERE track_id = :trackId LIMIT 1")
-    suspend fun getMediaLinkByTrackId(trackId: String): TrackMediaLinkEntity?
+    abstract suspend fun getMediaLinkByTrackId(trackId: String): TrackMediaLinkEntity?
 
     @Query("SELECT media_store_id FROM track_media_links WHERE media_store_id = :mediaStoreId LIMIT 1")
-    suspend fun isMediaStoreIdTaken(mediaStoreId: Long): Long?
+    abstract suspend fun isMediaStoreIdTaken(mediaStoreId: Long): Long?
 
-    @Query("SELECT COUNT(*) FROM tracks")
-    suspend fun getTrackCount(): Int
+    @Query("UPDATE tracks SET library_visible = 1 WHERE id = :trackId")
+    abstract suspend fun addToLibrary(trackId: String)
+
+    @Query("SELECT COUNT(*) FROM tracks WHERE library_visible = 1")
+    abstract suspend fun getTrackCount(): Int
 
     @Query("SELECT id FROM tracks WHERE canonical_audio_source_type = 'local'")
-    suspend fun getLocalTrackIds(): List<String>
+    abstract suspend fun getLocalTrackIds(): List<String>
 
     @Query("SELECT id FROM tracks WHERE canonical_audio_source_type = 'downloaded'")
-    suspend fun getDownloadedTrackIds(): List<String>
+    abstract suspend fun getDownloadedTrackIds(): List<String>
 
     @Query("DELETE FROM tracks WHERE id IN (:ids)")
-    suspend fun deleteTracksByIds(ids: List<String>)
+    abstract suspend fun deleteTracksByIds(ids: List<String>)
 
     @Query("DELETE FROM track_media_links WHERE track_id = :trackId")
-    suspend fun deleteTrackMediaLinksByTrackId(trackId: String)
+    abstract suspend fun deleteTrackMediaLinksByTrackId(trackId: String)
 
     @Query("SELECT * FROM track_media_links")
-    suspend fun getAllMediaLinks(): List<TrackMediaLinkEntity>
+    abstract suspend fun getAllMediaLinks(): List<TrackMediaLinkEntity>
 
     @Query("DELETE FROM track_media_links WHERE track_id = :trackId AND content_uri = :uri AND last_scanned_at = :generation")
-    suspend fun deleteObservedMediaLink(trackId: String, uri: String, generation: Long): Int
+    abstract suspend fun deleteObservedMediaLink(trackId: String, uri: String, generation: Long): Int
 
     @Query(
         """
@@ -369,6 +418,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -379,11 +429,12 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
+        WHERE tracks.library_visible = 1
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """,
     )
-    suspend fun getRecentTracks(limit: Int): List<TrackListRow>
+    abstract suspend fun getRecentTracks(limit: Int): List<TrackListRow>
 
     @Query(
         """
@@ -392,6 +443,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -406,7 +458,7 @@ interface TrackDao {
         LIMIT 1
         """,
     )
-    suspend fun getTrackById(trackId: String): TrackListRow?
+    abstract suspend fun getTrackById(trackId: String): TrackListRow?
 
     @Query(
         """
@@ -415,6 +467,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -428,10 +481,10 @@ interface TrackDao {
         WHERE tracks.id IN (:ids)
         """,
     )
-    suspend fun getTracksByIds(ids: List<String>): List<TrackListRow>
+    abstract suspend fun getTracksByIds(ids: List<String>): List<TrackListRow>
 
     @Query("SELECT id FROM tracks WHERE id IN (:ids) AND is_liked = 1")
-    suspend fun getLikedTrackIds(ids: List<String>): List<String>
+    abstract suspend fun getLikedTrackIds(ids: List<String>): List<String>
 
     @Query(
         """
@@ -440,6 +493,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -450,14 +504,15 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE (lower(tracks.title) LIKE '%' || lower(:query) || '%'
+        WHERE tracks.library_visible = 1 AND ((lower(tracks.title) LIKE '%' || lower(:query) || '%'
            OR lower(tracks.display_artist_name) LIKE '%' || lower(:query) || '%'
-           OR lower(COALESCE(tracks.display_album_title, '')) LIKE '%' || lower(:query) || '%')
+           OR lower(COALESCE(tracks.display_album_title, '')) LIKE '%' || lower(:query) || '%'))
+
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """,
     )
-    suspend fun searchTracks(query: String, limit: Int): List<TrackListRow>
+    abstract suspend fun searchTracks(query: String, limit: Int): List<TrackListRow>
 
     @Query(
         """
@@ -466,6 +521,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -476,11 +532,13 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local'
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
-    suspend fun getAllTracks(): List<TrackListRow>
+    abstract suspend fun getAllTracks(): List<TrackListRow>
+
 
     @Query(
         """
@@ -489,6 +547,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -499,11 +558,36 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE tracks.album_id = :albumId
+        WHERE (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
+        ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
+        """,
+    )
+    abstract suspend fun getAllStoredTracks(): List<TrackListRow>
+
+    @Query(
+        """
+        SELECT
+            tracks.id AS id,
+            tracks.primary_artist_id AS artist_id,
+            tracks.album_id AS album_id,
+            tracks.title AS title,
+            tracks.isrc AS isrc,
+            tracks.display_artist_name AS artist_name,
+            tracks.display_album_title AS album_title,
+            track_media_links.content_uri AS content_uri,
+            tracks.duration_ms AS duration_ms,
+            tracks.cover_uri AS cover_uri,
+            tracks.is_liked AS is_liked,
+            tracks.created_at AS created_at,
+            tracks.updated_at AS updated_at
+        FROM tracks
+        LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
+        WHERE tracks.library_visible = 1 AND tracks.album_id = :albumId
         ORDER BY lower(tracks.title) ASC
         """
     )
-    suspend fun getTracksForAlbum(albumId: String): List<TrackListRow>
+    abstract suspend fun getTracksForAlbum(albumId: String): List<TrackListRow>
 
     @Query(
         """
@@ -512,6 +596,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -522,12 +607,12 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE lower(tracks.display_album_title) = lower(:albumTitle)
+        WHERE tracks.library_visible = 1 AND lower(tracks.display_album_title) = lower(:albumTitle)
           AND lower(tracks.display_artist_name) = lower(:artistName)
         ORDER BY lower(tracks.title) ASC
         """
     )
-    suspend fun getTracksForAlbumByText(albumTitle: String, artistName: String): List<TrackListRow>
+    abstract suspend fun getTracksForAlbumByText(albumTitle: String, artistName: String): List<TrackListRow>
 
     @Query(
         """
@@ -536,6 +621,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -546,12 +632,12 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE tracks.primary_artist_id = :artistId
+        WHERE tracks.library_visible = 1 AND tracks.id IN (SELECT t.id FROM tracks t WHERE t.primary_artist_id=:artistId UNION SELECT c.track_id FROM track_artists c WHERE c.artist_id=:artistId)
         ORDER BY tracks.created_at DESC
         LIMIT :limit
         """
     )
-    suspend fun getTracksForArtist(artistId: String, limit: Int = 50): List<TrackListRow>
+    abstract suspend fun getTracksForArtist(artistId: String, limit: Int = 50): List<TrackListRow>
 
     @Query(
         """
@@ -560,6 +646,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -570,11 +657,12 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local'
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL OR tracks.canonical_audio_source_type = 'cloud' OR tracks.canonical_audio_source_type = 'local')
+
         ORDER BY lower(tracks.display_artist_name) ASC, lower(tracks.title) ASC
         """,
     )
-    fun getAllTracksFlow(): Flow<List<TrackListRow>>
+    abstract fun getAllTracksFlow(): Flow<List<TrackListRow>>
 
     @Query(
         """
@@ -583,7 +671,7 @@ interface TrackDao {
         INNER JOIN track_likes ON track_likes.track_id = tracks.id
         """,
     )
-    suspend fun getLikedTrackCount(): Int
+    abstract suspend fun getLikedTrackCount(): Int
 
     @Query(
         """
@@ -592,6 +680,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -606,7 +695,7 @@ interface TrackDao {
         ORDER BY track_likes.liked_at DESC
         """,
     )
-    suspend fun getLikedTracks(): List<TrackListRow>
+    abstract suspend fun getLikedTracks(): List<TrackListRow>
 
     @Query(
         """
@@ -615,6 +704,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -629,7 +719,7 @@ interface TrackDao {
         ORDER BY track_likes.liked_at DESC
         """,
     )
-    fun getLikedTracksFlow(): Flow<List<TrackListRow>>
+    abstract fun getLikedTracksFlow(): Flow<List<TrackListRow>>
 
     @Query(
         """
@@ -638,6 +728,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -648,11 +739,12 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != ''
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != '')
+
         ORDER BY tracks.updated_at DESC
         """
     )
-    suspend fun getDownloadedTracks(): List<TrackListRow>
+    abstract suspend fun getDownloadedTracks(): List<TrackListRow>
 
     @Query(
         """
@@ -661,6 +753,7 @@ interface TrackDao {
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -671,33 +764,88 @@ interface TrackDao {
             tracks.updated_at AS updated_at
         FROM tracks
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
-        WHERE track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != ''
+        WHERE tracks.library_visible = 1 AND (track_media_links.content_uri IS NOT NULL AND track_media_links.content_uri != '')
+
         ORDER BY tracks.updated_at DESC
         LIMIT :limit
         """
     )
-    suspend fun getRecentDownloadedTracks(limit: Int): List<TrackListRow>
+    abstract suspend fun getRecentDownloadedTracks(limit: Int): List<TrackListRow>
 }
 
 @Dao
 interface PlaylistDao {
+    @Query("SELECT * FROM playlists WHERE id = :playlistId")
+    suspend fun getPlaylistEntity(playlistId: String): PlaylistEntity?
+
+    @Query("SELECT * FROM playlist_items WHERE playlist_id = :playlistId ORDER BY position")
+    suspend fun getPlaylistItems(playlistId: String): List<PlaylistItemEntity>
+
+    @Query("SELECT * FROM playlist_sync_state WHERE playlist_id = :playlistId")
+    suspend fun getPlaylistSyncState(playlistId: String): PlaylistSyncStateEntity?
+
+    @Query("SELECT * FROM playlist_sync_state WHERE playlist_id = :playlistId AND user_id = :userId")
+    fun observePlaylistSyncState(playlistId: String, userId: String): Flow<PlaylistSyncStateEntity?>
+
+    @Query("SELECT playlist_id, source_provider FROM playlist_sync_state WHERE user_id = :userId AND source_provider IN ('spotify', 'deezer')")
+    fun observePlaylistSourceProviders(userId: String): Flow<List<PlaylistSourceProviderRow>>
+
+    @Query("SELECT * FROM playlist_sync_state WHERE user_id = :userId")
+    suspend fun getPlaylistSyncStates(userId: String): List<PlaylistSyncStateEntity>
+
+    @Upsert
+    suspend fun upsertPlaylistSyncState(entity: PlaylistSyncStateEntity)
+
+    @Query("SELECT revision FROM playlist_snapshot_state WHERE user_id = :userId")
+    suspend fun getSnapshotRevision(userId: String): Long?
+
+    @Upsert
+    suspend fun upsertSnapshotState(entity: PlaylistSnapshotStateEntity)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPlaylist(entity: PlaylistEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertPlaylist(entity: PlaylistEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertPlaylists(entities: List<PlaylistEntity>)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPlaylistItem(entity: PlaylistItemEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertPlaylistItem(entity: PlaylistItemEntity)
+    @Query(
+        """
+        INSERT INTO playlist_items(id, playlist_id, track_id, position, added_at, added_from_context_type, added_from_context_id, source_isrc)
+        VALUES (:id, :playlistId, :trackId, :position, :addedAt, :contextType, :contextId, :sourceIsrc)
+        ON CONFLICT(id) DO UPDATE SET
+            playlist_id = excluded.playlist_id,
+            track_id = excluded.track_id,
+            position = excluded.position,
+            added_at = excluded.added_at,
+            added_from_context_type = excluded.added_from_context_type,
+            added_from_context_id = excluded.added_from_context_id,
+            source_isrc = COALESCE(playlist_items.source_isrc, excluded.source_isrc)
+        """,
+    )
+    suspend fun upsertPlaylistItemById(
+        id: String,
+        playlistId: String,
+        trackId: String,
+        position: Int,
+        addedAt: Long,
+        contextType: String?,
+        contextId: String?,
+        sourceIsrc: String? = null,
+    )
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertPlaylistItems(entities: List<PlaylistItemEntity>)
+    suspend fun upsertPlaylistItem(entity: PlaylistItemEntity) = upsertPlaylistItemById(
+        id = entity.id,
+        playlistId = entity.playlistId,
+        trackId = entity.trackId,
+        position = entity.position,
+        addedAt = entity.addedAt,
+        contextType = entity.addedFromContextType,
+        contextId = entity.addedFromContextId,
+        sourceIsrc = normalizeIsrc(entity.sourceIsrc),
+    )
 
     @Query("UPDATE playlists SET name = :name, updated_at = :updatedAt WHERE id = :playlistId")
     suspend fun renamePlaylist(playlistId: String, name: String, updatedAt: Long): Int
@@ -762,8 +910,8 @@ interface PlaylistDao {
         SELECT tracks.cover_uri
         FROM playlist_items
         JOIN tracks ON tracks.id = playlist_items.track_id
-        WHERE playlist_items.playlist_id = :playlistId 
-          AND tracks.cover_uri IS NOT NULL 
+        WHERE playlist_items.playlist_id = :playlistId
+          AND tracks.cover_uri IS NOT NULL
           AND tracks.cover_uri != ''
         ORDER BY playlist_items.position ASC
         LIMIT 4
@@ -789,6 +937,9 @@ interface PlaylistDao {
     )
     suspend fun getPlaylistDetail(playlistId: String): PlaylistDetailRow?
 
+    @Query("SELECT * FROM playlists WHERE id = :playlistId")
+    fun observePlaylist(playlistId: String): Flow<PlaylistEntity?>
+
     @Query(
         """
         SELECT
@@ -797,7 +948,9 @@ interface PlaylistDao {
             playlist_items.track_id AS track_id,
             playlist_items.position AS position,
             playlist_items.added_at AS added_at,
+            playlist_items.source_isrc AS source_isrc,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -805,7 +958,8 @@ interface PlaylistDao {
             tracks.cover_uri AS cover_uri,
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
-            tracks.is_liked AS is_liked
+            tracks.is_liked AS is_liked,
+            (SELECT name FROM artists WHERE artists.id = tracks.primary_artist_id) AS primary_artist_name
         FROM playlist_items
         INNER JOIN tracks ON tracks.id = playlist_items.track_id
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
@@ -823,7 +977,9 @@ interface PlaylistDao {
             playlist_items.track_id AS track_id,
             playlist_items.position AS position,
             playlist_items.added_at AS added_at,
+            playlist_items.source_isrc AS source_isrc,
             tracks.title AS title,
+            tracks.isrc AS isrc,
             tracks.display_artist_name AS artist_name,
             tracks.display_album_title AS album_title,
             track_media_links.content_uri AS content_uri,
@@ -831,7 +987,8 @@ interface PlaylistDao {
             tracks.cover_uri AS cover_uri,
             tracks.primary_artist_id AS artist_id,
             tracks.album_id AS album_id,
-            tracks.is_liked AS is_liked
+            tracks.is_liked AS is_liked,
+            (SELECT name FROM artists WHERE artists.id = tracks.primary_artist_id) AS primary_artist_name
         FROM playlist_items
         INNER JOIN tracks ON tracks.id = playlist_items.track_id
         LEFT JOIN track_media_links ON track_media_links.track_id = tracks.id
@@ -934,7 +1091,7 @@ interface TrackLikeDao {
      * Gouverne par : docs/android/room-schema.md — regle : tracks.is_liked doit refleter
      * l'existence ou non d'une ligne dans track_likes.
      */
-    @Query("UPDATE tracks SET is_liked = :liked, updated_at = :updatedAt WHERE id = :trackId")
+    @Query("UPDATE tracks SET is_liked = :liked, library_visible = CASE WHEN :liked THEN 1 ELSE library_visible END, updated_at = :updatedAt WHERE id = :trackId")
     suspend fun setTrackIsLiked(trackId: String, liked: Boolean, updatedAt: Long)
 
     @Query("SELECT COUNT(*) > 0 FROM track_likes WHERE track_id = :trackId")
@@ -967,8 +1124,8 @@ interface UserSettingsDao {
     @Query("UPDATE user_settings SET stats_sync_network_policy = :policy WHERE id = 'default'")
     suspend fun updateStatsSyncNetworkPolicy(policy: String): Int
 
-    @Query("UPDATE user_settings SET sync_token = :token, last_sync_at = :lastSyncAt WHERE id = 'default'")
-    suspend fun updateSyncToken(token: String?, lastSyncAt: Long): Int
+    @Query("UPDATE user_settings SET sync_token = :token, sync_token_user_id = :userId, last_sync_at = :lastSyncAt WHERE id = 'default'")
+    suspend fun updateSyncToken(token: String, userId: String, lastSyncAt: Long): Int
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,7 +1204,7 @@ interface DownloadJobDao {
     suspend fun getActiveJobs(): List<DownloadJobEntity>
 
     @Query("""
-        SELECT 
+        SELECT
             download_jobs.id AS jobId,
             download_jobs.track_id AS trackId,
             COALESCE(tracks.title, 'Piste inconnue') AS title,
@@ -1061,12 +1218,12 @@ interface DownloadJobDao {
             download_jobs.updated_at AS updatedAt
         FROM download_jobs
         LEFT JOIN tracks ON tracks.id = download_jobs.track_id
-        ORDER BY 
-            CASE 
-                WHEN download_jobs.status = 'running' THEN 0 
+        ORDER BY
+            CASE
+                WHEN download_jobs.status = 'running' THEN 0
                 WHEN download_jobs.status = 'requires_resolution' THEN 1
-                WHEN download_jobs.status = 'queued' THEN 2 
-                ELSE 3 
+                WHEN download_jobs.status = 'queued' THEN 2
+                ELSE 3
             END ASC,
             download_jobs.created_at ASC
     """)
@@ -1084,11 +1241,25 @@ interface DownloadJobDao {
 
 @Dao
 interface SyncOutboxDao {
+    @Query("UPDATE sync_outbox SET status=:status WHERE user_id=:ownerId AND entity_type IN ('listening_session','playback_event','history_item') AND entity_id LIKE 'listen-v1:%' AND status IN ('stats_pending','pending')")
+    suspend fun setListeningSyncStatus(ownerId: String, status: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SyncOutboxEntity)
 
     @Query("SELECT * FROM sync_outbox WHERE status = 'pending' ORDER BY rowid ASC")
     suspend fun getPendingOperations(): List<SyncOutboxEntity>
+
+    @Query("SELECT * FROM sync_outbox WHERE entity_type IN ('playlist', 'playlist_item', 'playlist_reorder') ORDER BY rowid ASC")
+    suspend fun getUnresolvedPlaylistOperations(): List<SyncOutboxEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_outbox WHERE user_id = :userId AND status = 'conflict' AND entity_type IN ('playlist', 'playlist_item', 'playlist_reorder'))")
+    fun observePlaylistConflict(userId: String): Flow<Boolean>
+
+    @Query("UPDATE sync_outbox SET status = 'conflict', user_id = :userId, attempt_count = attempt_count + 1, updated_at = :now WHERE id = :id AND (user_id = :userId OR user_id IS NULL)")
+    suspend fun markPlaylistConflict(id: String, userId: String, now: Long)
+
+    @Query("UPDATE sync_outbox SET user_id = :userId WHERE id = :id AND user_id IS NULL")
+    suspend fun assignLegacyPlaylistOperation(id: String, userId: String)
 
     @Query("UPDATE sync_outbox SET status = :status, attempt_count = attempt_count + 1, updated_at = :now WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, now: Long)

@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.components.AuraCloudIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,9 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -100,18 +98,20 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 import com.aura.music.ui.utils.DeezerIdMemoizer
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 import com.aura.music.ui.utils.FastTimeFormatter
 
 private fun TrackSummary.toTrackListRow(artistId: String? = null, albumId: String? = null): TrackListRow = TrackListRow(
     id = id,
+    isrc = isrc,
     artistId = artistId,
     albumId = albumId,
     title = title,
     artistName = displayArtistName,
     albumTitle = displayAlbumTitle,
     contentUri = null,
-    durationMs = durationMs.toLong(),
+    durationMs = durationMs?.toLong() ?: 0L,
     coverUri = coverUri,
     isLiked = isLiked,
     createdAt = 0L,
@@ -167,7 +167,8 @@ fun HybridArtistScreen(
         }
     }
     val cloudFiles = cloudFilesState.value
-    val allLibraryTracksState = produceState(initialValue = emptyList<TrackListRow>(), localLibraryRepository) {
+    val libraryRevision by localLibraryRepository.searchIndexRevision.collectAsState()
+    val allLibraryTracksState = produceState(initialValue = emptyList<TrackListRow>(), localLibraryRepository, libraryRevision) {
         value = localLibraryRepository.getAllTracks()
     }
     val allLibraryTracks = allLibraryTracksState.value
@@ -217,12 +218,10 @@ fun HybridArtistScreen(
             }
         }
 
-        val allOnlineMapped = remember(onlineData?.topTracks, artist?.summary?.id, onlineData?.id) {
-            onlineData?.topTracks?.map { it.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id) } ?: emptyList()
-        }
+        val lookupIndex = rememberTrackLookupIndex(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
 
-        val lookupIndex = remember(allLibraryTracks, cloudFiles, syncedCloudTrackIds) {
-            TrackLookupIndex.build(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
+        val allOnlineMapped = remember(onlineData?.topTracks, artist?.summary?.id, onlineData?.id) {
+            onlineData?.topTracks?.map { it.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id) }.orEmpty()
         }
 
         com.aura.music.ui.components.AuraLazyColumn(
@@ -340,13 +339,13 @@ fun HybridArtistScreen(
                 }
                 val displayedTracks = if (showAllOnlineTracks.value) onlineData.topTracks else onlineData.topTracks.take(5)
                 items(displayedTracks, key = { it.id }) { track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isDownloaded = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
+                    val exactLocal = lookupIndex.findLocalResourceMatch(track.id)
+                    val isDownloaded = exactLocal != null
                     val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
                     val isSyncedToCloud = isOnCloud && !isDownloaded
                     val dlStatus = lookupIndex.resolveDownloadStatus(track.id, trackDownloadStatusMap)
                     val trackRow = track.toTrackListRow(artistId = artist?.summary?.id ?: onlineData.id)
-                    val trackToPlay = matchedLocal ?: trackRow
+                    val trackToPlay = trackRow
 
                     InteractiveOnlineTrackRow(
                         track = track,
@@ -355,13 +354,7 @@ fun HybridArtistScreen(
                         isSyncedToCloud = isSyncedToCloud,
                         downloadStatus = dlStatus,
                         onPlay = {
-                            if (isOnCloud || isDownloaded) {
-                                onPlayTrackInList(trackToPlay, allOnlineMapped, "artist_online")
-                            } else {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Ce morceau n'est pas encore disponible sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                }
-                            }
+                            onPlayTrackInList(trackToPlay, allOnlineMapped, "artist_online")
                         },
                         onDownloadCloud = {
                             if (dlStatus is TrackDownloadStatus.RequiresResolution) {
@@ -371,6 +364,7 @@ fun HybridArtistScreen(
                                     snackbarHostState.showSnackbar("Ajout au Cloud lancé pour : ${track.title}")
                                     downloadRepository.triggerDownload(
                                         trackId = track.id,
+                                        isrc = track.isrc,
                                         title = track.title,
                                         artistName = track.displayArtistName,
                                         albumTitle = track.displayAlbumTitle,
@@ -380,11 +374,11 @@ fun HybridArtistScreen(
                                 }
                             }
                         },
-                        onAddToQueue = { onAddToQueue(trackRow) },
+                        onAddToQueue = { onAddToQueue(trackToPlay) },
                         onAddToPlaylist = { activeTrackForPlaylist = trackRow },
                         onLike = { onLikeTrack(trackRow) },
-                        onEditMetadata = if (matchedLocal != null) {
-                            { trackToEditMetadata = matchedLocal }
+                        onEditMetadata = if (exactLocal != null) {
+                            { trackToEditMetadata = exactLocal }
                         } else null
                     )
                 }
@@ -529,13 +523,26 @@ fun HybridAlbumScreen(
     val cloudFileRepository = appContainer.cloudFileRepository
     val localLibraryRepository = appContainer.localLibraryRepository
     val syncedCloudTrackIds by cloudFileRepository.syncedTrackIds.collectAsState(initial = emptySet())
-    val cloudFilesState = produceState(initialValue = emptyList<com.aura.music.data.network.SyncedFileResponseData>(), cloudFileRepository) {
-        cloudFileRepository.listCloudFiles().collect { res ->
-            res.onSuccess { value = it }
+    val cloudFiles by cloudFileRepository.cachedCloudFiles.collectAsState()
+    val ownerScope by appContainer.authSessionManager.sessionScope.collectAsState()
+    val currentOwner = ownerScope?.takeIf { appContainer.authSessionManager.isCurrent(it) }
+    val owner = currentOwner?.userId
+    androidx.compose.runtime.LaunchedEffect(cloudFileRepository, ownerScope) {
+        cloudFileRepository.getOrFetchCloudFiles(forceRefresh = true)
+    }
+    val submission by produceState<androidx.work.WorkInfo.State?>(null, ownerScope, onlineData?.id) {
+        value = null
+        val user = owner ?: return@produceState
+        val id = onlineData?.id ?: return@produceState
+        val manager = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { androidx.work.WorkManager.getInstance(context) }
+        manager.getWorkInfosForUniqueWorkFlow(com.aura.music.data.download.AlbumCloudWorker.name(user, id)).collect { works ->
+            value = works.firstOrNull { !it.state.isFinished }?.state
+                ?: works.maxByOrNull { work -> work.tags.firstOrNull { it.startsWith("album-request:") }
+                    ?.substringAfter(":")?.toLongOrNull() ?: 0L }?.state
         }
     }
-    val cloudFiles = cloudFilesState.value
-    val allLibraryTracksState = produceState(initialValue = emptyList<TrackListRow>(), localLibraryRepository) {
+    val libraryRevision by localLibraryRepository.searchIndexRevision.collectAsState()
+    val allLibraryTracksState = produceState(initialValue = emptyList<TrackListRow>(), localLibraryRepository, libraryRevision) {
         value = localLibraryRepository.getAllTracks()
     }
     val allLibraryTracks = allLibraryTracksState.value
@@ -575,13 +582,14 @@ fun HybridAlbumScreen(
         val artistId = album?.summary?.artistId
         val artistName = album?.summary?.artistName ?: onlineData?.primaryArtistName ?: "Artiste inconnu"
         val releaseDate = album?.summary?.releaseDate ?: onlineData?.releaseDate
-        val trackCount = album?.summary?.trackCount ?: onlineData?.trackCount
+        val trackCount = onlineData?.trackCount ?: album?.summary?.trackCount
         val localTracks = album?.tracks ?: emptyList()
 
         val downloadRepository = appContainer.downloadRepository
         val allDownloadJobs by downloadRepository.getAllJobsWithTrack().collectAsState(initial = emptyList())
         val trackDownloadStatusMap = remember(allDownloadJobs) {
-            allDownloadJobs.associate { job ->
+            allDownloadJobs.groupBy { it.trackId }.values.associate { group ->
+                val job = group.maxWith(compareBy<com.aura.music.data.local.DownloadJobRowModel> { it.createdAt }.thenBy { it.updatedAt })
                 val status: TrackDownloadStatus = when (job.status) {
                     "succeeded" -> TrackDownloadStatus.Downloaded
                     "running" -> TrackDownloadStatus.Downloading((job.progressPercent ?: 0f) / 100f)
@@ -594,14 +602,28 @@ fun HybridAlbumScreen(
             }
         }
 
-        var isAlbumBatchDownloading by remember { mutableStateOf(false) }
-
-        val allOnlineAlbumMapped = remember(onlineData?.tracks, artistId, album?.summary?.id, onlineData?.id) {
-            onlineData?.tracks?.map { it.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id) } ?: emptyList()
+        val ownedJobs by downloadRepository.ownedDownloadJobs.collectAsState()
+        val albumProgress = remember(onlineData, cloudFiles, allDownloadJobs, submission, ownedJobs, currentOwner) {
+            val provedJobs = allDownloadJobs.filter { it.jobId in ownedJobs?.takeIf { proof -> proof.owner == currentOwner }?.ids.orEmpty() }
+            com.aura.music.data.download.albumCloudProgress(onlineData, cloudFileRepository.currentCachedCloudFiles(), provedJobs,
+                submission != null && submission?.isFinished == false,
+                submission == androidx.work.WorkInfo.State.FAILED)
+        }
+        val completedJobs = remember(allDownloadJobs, onlineData?.id) {
+            val ids = onlineData?.tracks.orEmpty().map { it.id }.toSet()
+            allDownloadJobs.filter { it.trackId in ids && it.status == "succeeded" }.map { it.jobId }
+        }
+        androidx.compose.runtime.LaunchedEffect(completedJobs, ownerScope) {
+            if (completedJobs.isNotEmpty()) cloudFileRepository.getOrFetchCloudFiles(forceRefresh = true)
         }
 
-        val lookupIndex = remember(allLibraryTracks, cloudFiles, syncedCloudTrackIds) {
-            TrackLookupIndex.build(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
+        val lookupIndex = rememberTrackLookupIndex(allLibraryTracks, cloudFiles, syncedCloudTrackIds)
+
+        val allOnlineAlbumMapped = remember(onlineData?.tracks, artistId, album?.summary?.id, onlineData?.id, lookupIndex) {
+            onlineData?.tracks?.map { source ->
+                com.aura.music.data.download.albumDisplayTrack(source, lookupIndex.findLocalReferenceTrack(source.id))
+                    .toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id)
+            }.orEmpty()
         }
 
         com.aura.music.ui.components.AuraLazyColumn(
@@ -626,63 +648,25 @@ fun HybridAlbumScreen(
 
             // ---- ACTION bar ----
             item(key = "actions") {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (localTracks.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                onPlayTrackInList(localTracks.first(), localTracks, "album")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = BlazeOrange)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Play")
+                val playable = allOnlineAlbumMapped.ifEmpty { localTracks }
+                val contextType = if (allOnlineAlbumMapped.isNotEmpty()) "album_online" else "album"
+                AlbumActionBar(playable.isNotEmpty(), owner != null && albumProgress.completeList, albumProgress,
+                    onPlay = { playable.firstOrNull()?.let { onPlayTrackInList(it, playable, contextType) } },
+                    onShuffle = { val shuffled = playable.shuffled()
+                        shuffled.firstOrNull()?.let { onPlayTrackInList(it, shuffled, contextType) } },
+                    onDownload = {
+                        val user = owner
+                        val id = onlineData?.id
+                        if (user != null && id != null) scope.launch {
+                            runCatching { com.aura.music.data.download.AlbumCloudWorker.enqueue(context, user, id) }
+                                .onFailure { snackbarHostState.showSnackbar("Impossible de préparer l’album. Réessaie.") }
                         }
-                        Button(
-                            onClick = {
-                                val shuffled = localTracks.shuffled()
-                                if (shuffled.isNotEmpty())
-                                    onPlayTrackInList(shuffled.first(), shuffled, "album")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkGraphite)
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Aléatoire")
-                        }
-                    } else if (onlineData != null && onlineData.tracks.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                val firstSynced = onlineData.tracks.firstOrNull { track ->
-                                    track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                                } ?: onlineData.tracks.first()
-                                onPlayTrackInList(firstSynced.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id), allOnlineAlbumMapped, "album_online")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = BlazeOrange)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Play")
-                        }
-                        Button(
-                            onClick = {
-                                val shuffled = onlineData.tracks.shuffled()
-                                if (shuffled.isNotEmpty())
-                                    onPlayTrackInList(shuffled.first().toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id), allOnlineAlbumMapped, "album_online")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = DarkGraphite)
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Aléatoire")
-                        }
-                    }
-                }
+                    }, onResolve = onRequestJobResolution)
             }
 
             // ---- TRACKLIST ----
-            // Prefer local tracks; fall back to online tracks if local is empty
-            if (localTracks.isNotEmpty()) {
+            // Keep the full canonical album visible when only part of it is stored locally.
+            if (localTracks.isNotEmpty() && onlineData?.tracks.isNullOrEmpty()) {
                 val onUploadToCloudLambda = { track: TrackListRow ->
                     val isLocalScanned = track.contentUri?.startsWith("content://") == true || track.contentUri?.startsWith("file://") == true || track.contentUri?.startsWith("/") == true
                     val isAlreadySynced = lookupIndex.isCloudSynced(track.id, track.title, track.artistName, track.albumTitle)
@@ -747,30 +731,25 @@ fun HybridAlbumScreen(
                     onEditMetadata = { track -> trackToEditMetadata = track }
                 )
             } else if (onlineData != null && onlineData.tracks.isNotEmpty()) {
-                itemsIndexed(onlineData.tracks, key = { _, track -> track.id }) { index, track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isDownloaded = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
+                itemsIndexed(onlineData.tracks, key = { index, track -> "${track.id}:$index" }) { index, track ->
+                    val exactLocal = lookupIndex.findLocalResourceMatch(track.id)
+                    val isDownloaded = exactLocal != null
                     val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
                     val isSyncedToCloud = isOnCloud && !isDownloaded
                     val dlStatus = lookupIndex.resolveDownloadStatus(track.id, trackDownloadStatusMap)
-                    val trackRow = track.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id)
-                    val trackToPlay = matchedLocal ?: trackRow
+                    val shownTrack = com.aura.music.data.download.albumDisplayTrack(track, lookupIndex.findLocalReferenceTrack(track.id))
+                    val trackRow = shownTrack.toTrackListRow(artistId = artistId, albumId = album?.summary?.id ?: onlineData.id)
+                    val trackToPlay = trackRow
 
                     InteractiveOnlineTrackRow(
-                        track = track,
+                        track = shownTrack,
                         index = index + 1,
                         showCover = false,
                         isDownloaded = isDownloaded,
                         isSyncedToCloud = isSyncedToCloud,
                         downloadStatus = dlStatus,
                         onPlay = {
-                            if (isOnCloud || isDownloaded) {
-                                onPlayTrackInList(trackToPlay, allOnlineAlbumMapped, "album_online")
-                            } else {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Ce morceau n'est pas encore disponible sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                }
-                            }
+                            onPlayTrackInList(trackToPlay, allOnlineAlbumMapped, "album_online")
                         },
                         onDownloadCloud = {
                             if (dlStatus is TrackDownloadStatus.RequiresResolution) {
@@ -780,6 +759,7 @@ fun HybridAlbumScreen(
                                     snackbarHostState.showSnackbar("Ajout au Cloud lancé pour : ${track.title}")
                                     downloadRepository.triggerDownload(
                                         trackId = track.id,
+                                        isrc = track.isrc,
                                         title = track.title,
                                         artistName = track.displayArtistName,
                                         albumTitle = track.displayAlbumTitle,
@@ -789,11 +769,11 @@ fun HybridAlbumScreen(
                                 }
                             }
                         },
-                        onAddToQueue = { onAddToQueue(trackRow) },
+                        onAddToQueue = { onAddToQueue(trackToPlay) },
                         onAddToPlaylist = { activeTrackForPlaylist = trackRow },
                         onLike = { onLikeTrack(trackRow) },
-                        onEditMetadata = if (matchedLocal != null) {
-                            { trackToEditMetadata = matchedLocal }
+                        onEditMetadata = if (exactLocal != null) {
+                            { trackToEditMetadata = exactLocal }
                         } else null
                     )
                 }
@@ -1035,7 +1015,7 @@ private fun ArtistActionBar(
 }
 
 @Composable
-private fun AlbumHeroSection(
+internal fun AlbumHeroSection(
     title: String,
     artistId: String?,
     artistName: String,
@@ -1132,8 +1112,8 @@ private fun AlbumHeroSection(
             }
             Text(
                 text = listOfNotNull(
-                    trackCount?.let { "$it piste(s)" }
-                        ?: if (localTrackCount > 0) "$localTrackCount piste(s) locale(s)" else null,
+                    trackCount?.let { "$it titres" }
+                        ?: if (localTrackCount > 0) "$localTrackCount titres locaux" else null,
                     releaseDate,
                 ).joinToString(" • "),
                 style = MaterialTheme.typography.bodySmall,
@@ -1232,8 +1212,8 @@ fun InteractiveOnlineTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val durationStr = if (track.durationMs > 0) {
-                FastTimeFormatter.formatDuration(track.durationMs.toLong())
+            val durationStr = if ((track.durationMs ?: 0) > 0) {
+                FastTimeFormatter.formatDuration((track.durationMs?.toLong() ?: 0L))
             } else null
             val subtext = listOfNotNull(track.displayArtistName, durationStr).joinToString(" • ")
             Text(
@@ -1290,7 +1270,7 @@ fun InteractiveOnlineTrackRow(
             }
             isSyncedToCloud -> {
                 Icon(
-                    Icons.Rounded.Cloud,
+                    AuraCloudIcons.Cloud,
                     contentDescription = "Sur le Cloud",
                     tint = BlazeOrange,
                     modifier = Modifier.size(20.dp)
@@ -1302,7 +1282,7 @@ fun InteractiveOnlineTrackRow(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.CloudDownload,
+                        AuraCloudIcons.CloudDownload,
                         contentDescription = "Ajouter au Cloud",
                         tint = BlazeOrange,
                         modifier = Modifier.size(22.dp)
@@ -1379,7 +1359,7 @@ fun InteractiveOnlineTrackRow(
                                 menuPage = 0
                                 onDownloadCloud()
                             },
-                            leadingIcon = { Icon(Icons.Rounded.CloudUpload, contentDescription = null) }
+                            leadingIcon = { Icon(AuraCloudIcons.CloudUpload, contentDescription = null) }
                         )
                     }
                     if (onEditMetadata != null) {
@@ -1412,7 +1392,7 @@ private fun com.aura.music.data.network.AlbumSummary.toBrowseRow(): AlbumBrowseR
 private fun AlbumSummary.onlineAlbumMetadata(): String =
     listOfNotNull(
         releaseDate?.take(4),
-        trackCount?.let { "$it piste(s)" },
+        trackCount?.let { "$it titres" },
     ).joinToString(" | ").ifBlank { "En ligne" }
 
 private fun AlbumSummary.isSingleRelease(): Boolean =

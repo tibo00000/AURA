@@ -50,6 +50,7 @@ import com.aura.music.ui.utils.FastTimeFormatter
 import com.aura.music.ui.theme.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
@@ -61,6 +62,7 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
+    discoveryRepository: com.aura.music.data.repository.LocalLibraryRepository? = null,
     onChangeAudioVersion: ((trackId: String, title: String, artist: String, album: String?, coverUri: String?) -> Unit)? = null,
 ) {
     val uiState by playerViewModel.staticUiState.collectAsState()
@@ -75,6 +77,20 @@ fun PlayerScreen(
     var duplicatePromptEvent by remember { mutableStateOf<PlaylistUiEvent.ShowDuplicatePrompt?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    val discovery = rememberDiscoveryFeedback(discoveryRepository, track?.trackId,
+        track?.isDiscovery == true, exploration = uiState.contextType?.startsWith("artist_exploration") == true) {
+        val rejected = track
+        if (rejected != null && playerViewModel.staticUiState.value.currentTrack?.internalId == rejected.internalId) {
+            playerViewModel.onEvent(PlayerEvent.Next)
+            coroutineScope.launch {
+                val moved = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    playerViewModel.staticUiState.first { it.currentTrack?.internalId != rejected.internalId }
+                }
+                if (moved != null) playerViewModel.onEvent(PlayerEvent.RemoveFromMainQueue(rejected.internalId))
+            }
+        }
+    }
 
     LaunchedEffect(playerViewModel) {
         playerViewModel.playlistEvents.collect { event ->
@@ -557,6 +573,7 @@ fun PlayerScreen(
                             textAlign = TextAlign.Center,
                             color = TextPrimary
                         )
+                        if (track.isDiscovery) DiscoveryIndicator()
                         Text(
                             text = track.artistName,
                             style = MaterialTheme.typography.titleMedium,
@@ -621,6 +638,8 @@ fun PlayerScreen(
                         }
                     }
 
+                    discovery.error?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall) }
                     // Transport Controls
                     Row(
                         modifier = Modifier
@@ -629,12 +648,15 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (discovery.data.eligible) DiscoveryThumb(false, discovery.data.value, discovery.busy, discovery.vote)
+                        else {
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.ToggleShuffle) }) {
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = "Lecture aléatoire",
                                 tint = if (uiState.shuffleEnabled) BlazeOrange else TextSecondary,
                             )
+                        }
                         }
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.Previous) }) {
                             Icon(
@@ -666,12 +688,16 @@ fun PlayerScreen(
                                 tint = TextPrimary
                             )
                         }
+                        if (discovery.data.eligible) DiscoveryThumb(true, discovery.data.value, discovery.busy, null,
+                            allowUndoPositive = uiState.contextType?.startsWith("artist_exploration") == true, onVote = discovery.vote)
+                        else {
                         IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.CycleRepeatMode) }) {
                             Icon(
                                 imageVector = if (uiState.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "Mode répétition",
                                 tint = if (uiState.repeatMode == RepeatMode.Off) TextSecondary else BlazeOrange,
                             )
+                        }
                         }
                     }
 
@@ -689,6 +715,22 @@ fun PlayerScreen(
                             size = 36.dp,
                             iconSize = 28.dp
                         )
+                        if (discovery.data.eligible) {
+                        IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.ToggleShuffle) }) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "Lecture aléatoire",
+                                tint = if (uiState.shuffleEnabled) BlazeOrange else TextSecondary,
+                            )
+                        }
+                        IconButton(onClick = { playerViewModel.onEvent(PlayerEvent.CycleRepeatMode) }) {
+                            Icon(
+                                imageVector = if (uiState.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Mode répétition",
+                                tint = if (uiState.repeatMode == RepeatMode.Off) TextSecondary else BlazeOrange,
+                            )
+                        }
+                        }
                         // Ajouter à une playlist
                         IconButton(
                             onClick = { showSelectPlaylistDialog = true }
@@ -793,6 +835,7 @@ fun PlayerScreen(
                                     }
 
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        if (track.isDiscovery) DiscoveryIndicator()
                                         Text(
                                             text = track.title,
                                             style = MaterialTheme.typography.titleMedium,
@@ -1142,14 +1185,12 @@ private fun PriorityQueueItemRow(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = queuedTrack.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (queuedTrack.isDiscovery) DiscoveryIndicator()
+            }
             Text(
                 text = queuedTrack.artistName,
                 style = MaterialTheme.typography.bodySmall,
@@ -1249,14 +1290,12 @@ private fun MainQueueItemRow(
         Spacer(modifier = Modifier.width(12.dp))
         
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = queuedTrack.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (queuedTrack.isDiscovery) DiscoveryIndicator()
+            }
             Text(
                 text = queuedTrack.artistName,
                 style = MaterialTheme.typography.bodySmall,
@@ -1558,7 +1597,7 @@ fun SleepTimerDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    onSetTimer(15, false)
+                                    onSetTimer(5, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1568,11 +1607,11 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("15 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("5 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                             Button(
                                 onClick = {
-                                    onSetTimer(30, false)
+                                    onSetTimer(10, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1582,7 +1621,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("30 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("10 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Row(
@@ -1591,7 +1630,7 @@ fun SleepTimerDialog(
                         ) {
                             Button(
                                 onClick = {
-                                    onSetTimer(45, false)
+                                    onSetTimer(20, false)
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f).height(44.dp),
@@ -1601,7 +1640,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("45 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("20 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                             Button(
                                 onClick = {
@@ -1615,7 +1654,7 @@ fun SleepTimerDialog(
                                     contentColor = TextPrimary
                                 )
                             ) {
-                                Text("60 min", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text("1 h", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

@@ -1,5 +1,109 @@
 # Postgres Schema
 
+## Imports cloud avec ISRC — SRV-IMPORTED-CATALOGUE-001
+
+Migration `20261212231853_personal_audio_catalogue.sql`, validée sur
+PostgreSQL17.12 isolé puis appliquée après accord nominatif « Oui, appliquer,
+remplir et activer » (historique distant20261212234040 / `personal_audio_catalogue`).
+`user_audio_catalogue_assets` indexe les paires personnelles réellement lisibles :
+PK `(user_id,track_id)`, FK propriétaire vers `auth.users`, ISRC obligatoire,
+SHA-256, taille positive, disponibilité, date de vérification et métadonnées
+personnelles limitées. Les IDs locaux restent personnels, sans FK vers `tracks`.
+
+RLS activée, SELECT authenticated limité à `(SELECT auth.uid())=user_id`, aucune
+écriture client/anon ; serveur service_role uniquement pour la RPC
+`aura_sync_personal_audio_catalogue(uuid,jsonb,text[],timestamptz)` SECURITY INVOKER.
+Lots atomiques bornés, reprise idempotente et refus des vérifications anciennes.
+L'indisponibilité constatée ne touche que les lignes du propriétaire concerné.
+Le catalogue partagé et les fichiers privés ne sont ni fusionnés ni supprimés.
+Remplissage initial contrôlé :1172 assets d'un propriétaire,1050 bibliothèque et
+122 découvertes. Test RLS réel : le propriétaire lit1172 lignes, un autre sujet0.
+Backend actif (source `86a2ed61`,70 modules), première réconciliation confirmée.
+
+## Catalogue alimenté par les audios — SRV-AUDIO-CATALOGUE-001
+
+Migration appliquée après accord nominatif : `20261212224125_audio_backed_catalogue.sql`
+(historique distant20261212230553 / `audio_backed_catalogue`).
+`tracks.catalogue_metadata` reçoit les libellés et la pochette projetés depuis
+les acquisitions. `tracks.artist_id`, `tracks.album_id` et `albums.artist_id`
+acceptent l'inconnu sans générer d'identité à partir d'un libellé.
+
+`audio_catalogue_assets` recense les reçus natifs vérifiés : `storage_key` PK,
+`track_id` FK nullable, `storage_track_id`, `audio_sha256`, `size_bytes`,
+`available`, `verified_at` et `metadata` pour les libellés des audios à rattacher.
+Un index partiel couvre les Tracks disponibles. Table RLS, sans droit client.
+RPC serveur `aura_sync_audio_catalogue(jsonb,text[],timestamptz)`, SECURITY INVOKER,
+100 lignes au plus par lot, insertions atomiques des identités/liens/assets et
+invalidations bornées à un inventaire complet. Une vérification plus ancienne
+ne remplace pas un asset plus récent. Aucun fichier ni Track n'est supprimé.
+
+Le remplissage initial a été validé dans PostgreSQL isolé avec les données communes
+projetées :175 assets,172 Tracks,101 artistes,45 albums,3 assets à rattacher.
+Remplissage de production contrôlé après l'accord utilisateur : mêmes compteurs,
+172 liens fournisseur et aucun Track sans asset disponible. RLS et droits serveur
+uniquement vérifiés. Worker et GET backend actifs, lecture réelle de172 titres
+contrôlée après première activation (source `c0d53d06`,69 modules) puis après
+l'extension privée (source `86a2ed61`,70 modules).
+Contrat, reprise et éligibilité audio : `docs/architecture/audio-backed-catalogue.md`.
+
+## Alimentation effective du catalogue — contrôle du12 décembre2026
+
+`artists`, `albums`, `tracks` et `track_source_links` existent en production mais
+contiennent chacune0 ligne lors du contrôle en lecture seule. Les consultations
+actuelles de Deezer produisent des IDs AURA stables et conservent leurs données
+dans le cache durable `_catalogue_v1`, sans remplir systématiquement ces tables.
+Leur existence ne constitue donc pas un inventaire SQL des audios disponibles.
+La disponibilité audio commune provient des reçus `_global_cache/_native_v1` ;
+les bibliothèques et découvertes masquées sont personnelles. Détail et compteurs
+réels : `docs/architecture/aura-track-inventory.md`. Aucun schéma ni donnée SQL
+n'est modifié par ce contrôle.
+
+## ISRC additif sur Track et les cibles de playlist
+
+La migration `20261202212729_track_isrc_and_playlist_metadata.sql` ajoute
+`public.tracks.isrc TEXT NULL`, l’index non unique `idx_tracks_isrc` et une
+contrainte de format compact normalisé. Les lignes existantes restent inconnues,
+sans fusion, suppression ou changement de clé. Le catalogue stateless ne devient
+pas un service de persistance systématique.
+
+Le RPC de refresh conserve `source_metadata.isrc` et le code des intentions
+d’acquisition de même cible ; il ne transfère pas la cible vers un autre Track
+utilisé pour l’audio. Une valeur manquante/invalide ne remplace pas un code connu.
+Les contradictions sont listées dans le bilan `isrc_conflicts`. Les helpers purs
+`aura_normalize_isrc`, `aura_merge_target_isrc` et `aura_playlist_music_relation`
+sont immutables, SECURITY INVOKER, sans accès aux données et non exécutables par
+PUBLIC/anon. La fonction de refresh conserve ses droits et son verrou propriétaire.
+
+Le prédicat musical utilise les codes valides égaux/différents, signale une
+contradiction avec une référence identique et reprend titre/artiste lorsque les
+codes manquent. Les exclusions exactes et distinctions/liaisons utilisateur
+conservent leur priorité. Les identifiants techniques ne changent pas.
+
+La migration vérifie la définition du RPC avant remplacement. Elle est préparée
+et testée localement ; son application distante exige un accord nominatif distinct.
+
+
+## Dates d'ajout des playlists source
+`playlist_items.source_metadata.source_added_at` conserve une date source connue,
+séparée de `added_at` qui reste l'ajout à Aura. La fonction transactionnelle
+`aura_commit_playlist_refresh` complète les occurrences exactes déjà importées et
+retourne `source_added_at_by_item` dans le bilan conservé et synchronisé. Aucun
+changement de table, d'ordre, d'identité audio ou de règle d'appartenance n'est requis.
+Migration : `20261201141129_playlist_source_added_dates.sql`.
+
+## Confirmation d'une copie déjà associée
+
+La migration `20261119005133_playlist_confirmed_occurrence_reuse.sql` remplace
+uniquement `aura_commit_playlist_refresh`. Sous le verrou existant de la playlist,
+une réutilisation explicitement confirmée d'une occurrence déjà associée crée
+une autre occurrence du même `track_id`, à la fin, avec la nouvelle référence.
+La première occurrence, ses métadonnées, son ordre et les exclusions restent
+intacts. La détection d'identité audio ambiguë conserve son refus d'acquisition
+automatique. Aucun lien n'est inféré à partir du titre/artiste. Ni table ni
+permission ni migration Room ne sont modifiées. La suppression manuelle et
+l'idempotence gardent la priorité sur une confirmation concurrente.
+
+
 ## Objectif
 Definir le schema detaille de `Supabase/Postgres` pour les donnees transactionnelles et synchronisables d'AURA.
 
@@ -318,3 +422,34 @@ sans interférence. Aucune suppression de marqueur existant n'est prévue.
 - tout le durable est synchronisable
 - les statistiques et leurs evenements ne montent que si le reseau autorise la sync en Wi-Fi
 - les jobs termines peuvent etre archives en cloud puis purges localement
+
+## Transition multi-artistes
+
+`20261119161443_multi_artist_credits_and_existing_copy_reuse.sql` ajoute `tracks.artists` JSONB (tableau) et reprend le principal connu. Elle remplace la RPC d'actualisation en conservant signature, RLS, auth.uid() et droits. Les nouvelles métadonnées restent aussi dans `playlist_items.source_metadata` et les intentions persistantes existantes. Les crédits de fichiers privés restent dans leurs métadonnées personnelles, sans réécriture du catalogue public depuis les fichiers utilisateur.
+
+Migration complémentaire `20261119171920_playlist_legacy_audio_identity_reuse.sql` : accepte les identifiants audio historiques `track_…` lors de la réutilisation explicite ; précondition sur l’empreinte de la fonction, propriété, RLS et exclusions conservées. Appliquée avec autorisation générale explicite (historique distant `20261119172246`).
+
+## Application ISRC en production — 4 décembre 2026
+
+Après accord nominatif « Oui, appliquer à AURA production », le fichier
+20261202212729_track_isrc_and_playlist_metadata.sql (SHA-256
+d9351a338b615f49de04253a1b5e12c3ef883687dfc1d08c70723a63ff1e5811)
+est appliqué au projet AURA sous 20261204122547/track_isrc_and_playlist_metadata.
+Précondition de fonction b6e5b9c5a49704b2ea7e1d6f94b4ca58 confirmée avant écriture.
+Contrôles : tracks.isrc nullable, idx_tracks_isrc non unique, contrainte de format
+validée, RLS tracks/playlist_items conservée, refresh inaccessible à anon et
+autorisé à authenticated. Normalisation et conservation en conflit vérifiées
+sans écriture de données utilisateur ; le canal REST backend voit la colonne.
+Aucun enrichissement global SQL, aucune fusion, suppression ou migration L5.
+
+## Horodatage des acquisitions cloud
+
+Migration locale préparée `20261213132426_cloud_acquisition_recency.sql` :
+`user_audio_catalogue_assets.cloud_acquired_at` nullable et index partiel
+`(user_id, cloud_acquired_at DESC, track_id)` sur les audios disponibles et datés.
+ISRC devient nullable pour indexer aussi l’audio acquis non identifié ; le CHECK
+ISRC et la route `/imports` identifiée sont conservés. La RPC de synchronisation
+transmet la date prouvée du sidecar personnel et conserve son contrôle de fraîcheur
+et l’atomicité par lot. Aucune date de migration ne remplit les anciens fichiers.
+RLS propriétaire, interdiction d’écriture client, SECURITY INVOKER et exécution
+service_role restent identiques. Accord nominatif reçu « Oui, appliquer et activer pour le test » ; migration appliquée à AURA production sous `20261213135319/cloud_acquisition_recency`. Colonne, nullabilité, index, RLS et privilèges contrôlés conformes.

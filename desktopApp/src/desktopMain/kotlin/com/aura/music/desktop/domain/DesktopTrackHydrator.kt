@@ -1,5 +1,7 @@
 package com.aura.music.desktop.domain
 
+import com.aura.music.domain.identity.*
+import com.aura.music.domain.identity.normalizeIsrc
 import com.aura.music.data.local.AlbumEntity
 import com.aura.music.data.local.ArtistEntity
 import com.aura.music.data.local.AuraDatabase
@@ -16,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
@@ -41,6 +44,23 @@ object DesktopTrackHydrator {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val inFlightResolutions = ConcurrentHashMap.newKeySet<String>()
+
+    internal fun selectHydrationCandidate(
+        target: com.aura.music.data.local.TrackListRow,
+        rows: List<kotlinx.serialization.json.JsonObject>, reference: String?,
+    ): kotlinx.serialization.json.JsonObject? {
+        val compatible = rows.filter { row ->
+            val exact = reference != null && reference == row["id"]?.jsonPrimitive?.contentOrNull
+            val legacy = SearchNormalizer.normalize(target.title) == SearchNormalizer.normalize(row["title"]?.jsonPrimitive?.contentOrNull.orEmpty()) &&
+                SearchNormalizer.normalize(target.artistName) == SearchNormalizer.normalize(row["artist"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty())
+            compareMusicalIdentity(target.isrc, row["isrc"]?.jsonPrimitive?.contentOrNull, exact, legacy).matches
+        }
+        if (reference != null) return compatible.singleOrNull()
+        val edition = target.albumTitle?.takeIf { it.isNotBlank() }?.let { album ->
+            compatible.filter { SearchNormalizer.normalize(it["album"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull.orEmpty()) == SearchNormalizer.normalize(album) }
+        } ?: compatible
+        return edition.singleOrNull()
+    }
 
     suspend fun hydrateTrackStubs(
         database: AuraDatabase,
@@ -128,13 +148,12 @@ object DesktopTrackHydrator {
                             val root = json.parseToJsonElement(response.body()).jsonObject
                             if (root.containsKey("error")) return@withPermit
 
-                            // Si c'est un résultat de recherche, prendre le premier item
-                            val trackObj = if (root.containsKey("data")) {
-                                root["data"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@withPermit
-                            } else {
-                                root
-                            }
+                            val candidates = if (root.containsKey("data")) root["data"]?.jsonArray?.map { it.jsonObject }.orEmpty() else listOf(root)
+                            val trackObj = selectHydrationCandidate(stub, candidates, deezerId) ?: return@withPermit
 
+                            val sourceIsrc = normalizeIsrc(trackObj["isrc"]?.jsonPrimitive?.contentOrNull).takeIf {
+                                deezerId != null && deezerId == trackObj["id"]?.jsonPrimitive?.contentOrNull
+                            }
                             val title = trackObj["title"]?.jsonPrimitive?.content ?: stub.title
                             val durationSec = trackObj["duration"]?.jsonPrimitive?.longOrNull ?: 0L
                             val durationMs = durationSec * 1000L
@@ -189,12 +208,13 @@ object DesktopTrackHydrator {
                             val rawTrack = database.trackDao().getRawTrackById(stub.id)
                             val updatedTrack = (rawTrack ?: TrackEntity(
                                 id = stub.id,
+                                isrc = stub.isrc,
                                 primaryArtistId = artistId,
                                 albumId = albumId,
-                                title = title,
-                                normalizedTitle = SearchNormalizer.normalize(title),
-                                displayArtistName = artistName,
-                                displayAlbumTitle = albumTitle,
+                                title = rawTrack?.title?.takeUnless { it.startsWith("Piste ", true) || it.equals("Titre inconnu", true) } ?: title,
+                                normalizedTitle = SearchNormalizer.normalize(rawTrack?.title?.takeUnless { it.startsWith("Piste ", true) || it.equals("Titre inconnu", true) } ?: title),
+                                displayArtistName = rawTrack?.displayArtistName?.takeUnless { it.equals("Artiste inconnu", true) } ?: artistName,
+                                displayAlbumTitle = rawTrack?.displayAlbumTitle?.takeIf { it.isNotBlank() } ?: albumTitle,
                                 durationMs = durationMs,
                                 coverUri = coverUri,
                                 canonicalAudioSourceType = "cloud",
@@ -203,14 +223,15 @@ object DesktopTrackHydrator {
                                 createdAt = now,
                                 updatedAt = now
                             )).copy(
-                                primaryArtistId = artistId,
-                                albumId = albumId,
-                                title = title,
-                                normalizedTitle = SearchNormalizer.normalize(title),
-                                displayArtistName = artistName,
-                                displayAlbumTitle = albumTitle,
-                                durationMs = if (durationMs > 0L) durationMs else rawTrack?.durationMs,
-                                coverUri = coverUri ?: rawTrack?.coverUri,
+                                isrc = mergeIsrc(rawTrack?.isrc ?: stub.isrc, sourceIsrc).value,
+                                primaryArtistId = rawTrack?.primaryArtistId?.takeUnless { rawTrack.displayArtistName.equals("Artiste inconnu", true) } ?: artistId,
+                                albumId = rawTrack?.albumId ?: albumId,
+                                title = rawTrack?.title?.takeUnless { it.startsWith("Piste ", true) || it.equals("Titre inconnu", true) } ?: title,
+                                normalizedTitle = SearchNormalizer.normalize(rawTrack?.title?.takeUnless { it.startsWith("Piste ", true) || it.equals("Titre inconnu", true) } ?: title),
+                                displayArtistName = rawTrack?.displayArtistName?.takeUnless { it.equals("Artiste inconnu", true) } ?: artistName,
+                                displayAlbumTitle = rawTrack?.displayAlbumTitle?.takeIf { it.isNotBlank() } ?: albumTitle,
+                                durationMs = rawTrack?.durationMs?.takeIf { it > 0 } ?: durationMs.takeIf { it > 0 },
+                                coverUri = rawTrack?.coverUri ?: coverUri,
                                 updatedAt = now
                             )
 

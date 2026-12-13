@@ -87,6 +87,7 @@ import com.aura.music.ui.screens.AlbumDetailViewModel
 import com.aura.music.ui.screens.ArtistDetailViewModel
 import com.aura.music.ui.screens.DownloadsScreen
 import com.aura.music.ui.screens.HomeScreen
+import com.aura.music.ui.screens.WeeklyMixSection
 import com.aura.music.ui.screens.FavoritesScreen
 import com.aura.music.ui.screens.HybridAlbumScreen
 import com.aura.music.ui.screens.HybridArtistScreen
@@ -99,6 +100,7 @@ import com.aura.music.ui.screens.PlaylistsListScreen
 import com.aura.music.ui.screens.SearchScreen
 import com.aura.music.ui.screens.SettingsScreen
 import com.aura.music.ui.screens.CloudSyncScreen
+import com.aura.music.ui.screens.PhoneStorageScreen
 import com.aura.music.ui.screens.ArtistRouteScreen
 import com.aura.music.ui.components.AppUpdateDialog
 import com.aura.music.ui.components.WhatsNewDialog
@@ -199,21 +201,25 @@ fun AuraApp() {
         repository.refreshLocalMediaIndex()
     }
 
-    val onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit = remember(playerViewModel, navController) {
-        { track, allTracks, contextType ->
-            val contextTracks = allTracks.map { it.toQueuedTrack() }
-            val startIndex = allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-            playerViewModel.onEvent(
-                PlayerEvent.PlayTrack(
-                    trackId = track.id,
-                    contextType = contextType,
-                    contextId = contextType,
-                    contextTracks = contextTracks,
-                    startIndex = startIndex,
-                ),
-            )
+    val appScope = rememberCoroutineScope()
+    val addOnlineTrackToQueue: (TrackListRow) -> Unit = { track ->
+        playerViewModel.onEvent(PlayerEvent.AddToQueue(track.toQueuedTrack()))
+    }
+
+    val onPlayDiscovery: (TrackListRow, List<TrackListRow>, String, Set<String>) -> Unit = remember(playerViewModel, navController) {
+        { track, allTracks, contextType, discoveryIds ->
+            val contextTracks = allTracks.map { row -> (if (row.id == track.id) track else row).toQueuedTrack().copy(isDiscovery = row.id in discoveryIds) }
+            playerViewModel.onEvent(PlayerEvent.PlayTrack(
+                trackId = track.id, contextType = contextType, contextId = contextType,
+                contextTracks = contextTracks,
+                startIndex = allTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0),
+            ))
             navController.navigate(AuraRoute.Player)
         }
+    }
+
+    val onPlayTrackInList: (TrackListRow, List<TrackListRow>, String) -> Unit = remember(onPlayDiscovery) {
+        { track, tracks, context -> onPlayDiscovery(track, tracks, context, emptySet()) }
     }
 
     val globalSnackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -232,14 +238,19 @@ fun AuraApp() {
     }
 
     var reassignTarget by remember { mutableStateOf<ReassignAudioTarget?>(null) }
+    LaunchedEffect(downloadRepository) {
+        downloadRepository.audioVersionRefreshFailedFlow.collect {
+            globalSnackbarHostState.showSnackbar("Version cloud modifiée, mais sa récupération sur le téléphone a échoué. L’ancienne copie est conservée.")
+        }
+    }
     val onOpenReassignAudio: (ReassignAudioTarget) -> Unit = remember {
         { target -> reassignTarget = target }
     }
-    val appScope = rememberCoroutineScope()
 
     LaunchedEffect(downloadRepository, playerViewModel) {
-        downloadRepository.audioVersionReassignedFlow.collect { trackId ->
-            playerViewModel.onAudioVersionReassigned(trackId)
+        downloadRepository.scopedAudioVersionReassignedFlow.collect { event ->
+            if (application.container.authSessionManager.sessionScope.value == event.owner)
+                playerViewModel.onAudioVersionReassigned(event)
         }
     }
 
@@ -356,8 +367,24 @@ fun AuraApp() {
                     onOpenArtist = { artistId -> navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true } },
                     onOpenAlbum = { albumId -> navController.navigate(AuraRoute.album(albumId)) { launchSingleTop = true } },
                     onOpenCloudSync = { navController.navigate(AuraRoute.CloudSync) },
-                    onOpenFavorites = { navController.navigate(AuraRoute.Favorites) }
+                    onOpenFavorites = { navController.navigate(AuraRoute.Favorites) },
+                    onPlayDiscovery = onPlayDiscovery,
+                    onAddToQueue = addOnlineTrackToQueue,
+                    onOpenMix = { navController.navigate(AuraRoute.WeeklyMix) { launchSingleTop = true } },
+                    onOpenExploration = { navController.navigate(AuraRoute.ArtistExploration) { launchSingleTop = true } },
                 )
+            }
+            composable(AuraRoute.WeeklyMix) {
+                WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, detailPage = true,
+                    onBack = { navController.popBackStack() },
+                    onOpenArtist = { navController.navigate(AuraRoute.artist(it)) { launchSingleTop = true } },
+                    onOpenAlbum = { navController.navigate(AuraRoute.album(it)) { launchSingleTop = true } })
+            }
+            composable(AuraRoute.ArtistExploration) {
+                WeeklyMixSection(repository, onPlayTrackInList, onPlayDiscovery, detailPage = true, exploration = true,
+                    onBack = { navController.popBackStack() },
+                    onOpenArtist = { navController.navigate(AuraRoute.artist(it)) { launchSingleTop = true } },
+                    onOpenAlbum = { navController.navigate(AuraRoute.album(it)) { launchSingleTop = true } })
             }
             composable(AuraRoute.Search) {
                 SearchScreen(
@@ -429,6 +456,7 @@ fun AuraApp() {
                     repository = repository,
                     playerViewModel = playerViewModel,
                     playlistId = backStackEntry.arguments?.getString(AuraRoute.PlaylistIdArg).orEmpty(),
+                    onOpenDownloads = { navController.navigate(AuraRoute.Downloads) },
                     refreshToken = permissionRefreshTick,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenArtist = { artistId -> navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true } },
@@ -482,7 +510,7 @@ fun AuraApp() {
                     onOpenAlbum = { albumId -> navController.navigate(AuraRoute.album(albumId)) { launchSingleTop = true } },
                     onLikeTrack = { track ->
                         scope.launch {
-                            repository.toggleLike(track.id, track.isLiked, "artist", artistId)
+                            repository.toggleLike(track.id, track.isLiked, "artist", artistId, isrc = track.isrc)
                             vm.refreshLocal()
                         }
                     },
@@ -491,6 +519,7 @@ fun AuraApp() {
                             val result = repository.addTrackToPlaylist(
                                 playlistId = playlist.id,
                                 trackId = track.id,
+                                isrc = track.isrc,
                                 contextType = "artist",
                                 title = track.title,
                                 artistName = track.artistName,
@@ -524,9 +553,7 @@ fun AuraApp() {
                             }
                         }
                     },
-                    onAddToQueue = { track ->
-                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(track.toQueuedTrack()))
-                    },
+                    onAddToQueue = addOnlineTrackToQueue,
                     onRequestJobResolution = onRequestJobResolution
                 )
 
@@ -596,7 +623,7 @@ fun AuraApp() {
                     onOpenArtist = { artistId -> navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true } },
                     onLikeTrack = { track ->
                         scope.launch {
-                            repository.toggleLike(track.id, track.isLiked, "album", albumId)
+                            repository.toggleLike(track.id, track.isLiked, "album", albumId, isrc = track.isrc)
                             vm.refreshLocal()
                         }
                     },
@@ -605,6 +632,7 @@ fun AuraApp() {
                             val result = repository.addTrackToPlaylist(
                                 playlistId = playlist.id,
                                 trackId = track.id,
+                                isrc = track.isrc,
                                 contextType = "album",
                                 title = track.title,
                                 artistName = track.artistName,
@@ -638,9 +666,7 @@ fun AuraApp() {
                             }
                         }
                     },
-                    onAddToQueue = { track ->
-                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(track.toQueuedTrack()))
-                    },
+                    onAddToQueue = addOnlineTrackToQueue,
                     onRequestJobResolution = onRequestJobResolution
                 )
 
@@ -686,10 +712,17 @@ fun AuraApp() {
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToSandbox = { navController.navigate(AuraRoute.Sandbox) },
                     onNavigateToCloudSync = { navController.navigate(AuraRoute.CloudSync) },
+                    onNavigateToPhoneStorage = { navController.navigate(AuraRoute.PhoneStorage) },
                     appUpdateManager = appContainer.appUpdateManager,
-                    onOpenWhatsNew = { whatsNewViewModel.openManually() }
+                    onOpenWhatsNew = { whatsNewViewModel.openManually() },
+                    onIsrcReview = { navController.navigate(AuraRoute.IsrcReview) { launchSingleTop = true } }
                 )
 
+            }
+            composable(AuraRoute.IsrcReview) {
+                val owner by application.container.authSessionManager.sessionScope.collectAsState()
+                com.aura.music.ui.screens.IsrcReviewScreen(application.container.localIsrcReviewCoordinator,
+                    owner, onNavigateBack = { navController.popBackStack() })
             }
             composable(AuraRoute.CloudSync) {
                 val ctx = LocalContext.current
@@ -700,6 +733,9 @@ fun AuraApp() {
                     playerViewModel = playerViewModel,
                     onChangeAudioVersion = onOpenReassignAudio
                 )
+            }
+            composable(AuraRoute.PhoneStorage) {
+                PhoneStorageScreen(application.container.cloudFileRepository, onNavigateBack = { navController.popBackStack() })
             }
             composable(AuraRoute.Sandbox) {
                 com.aura.music.ui.screens.SandboxScreen(
@@ -717,6 +753,7 @@ fun AuraApp() {
             ) {
                 PlayerScreen(
                     playerViewModel = playerViewModel,
+                    discoveryRepository = repository,
                     onNavigateBack = { navController.popBackStack() },
                     onOpenArtist = { artistId ->
                         navController.navigate(AuraRoute.artist(artistId)) { launchSingleTop = true }
@@ -881,17 +918,21 @@ private fun MiniPlayerCard(
 
 object AuraRoute {
     const val Home = "home"
+    const val WeeklyMix = "mix/weekly"
+    const val ArtistExploration = "mix/artists"
     const val Search = "search"
     const val Library = "library"
     const val Playlists = "playlists"
     const val Favorites = "favorites"
     const val Downloads = "downloads"
     const val Settings = "settings"
+    const val IsrcReview = "isrc_review"
     const val Player = "player"
     const val LibraryTracks = "library_tracks"
     const val LibraryArtists = "library_artists"
     const val Sandbox = "sandbox"
     const val CloudSync = "cloud_sync"
+    const val PhoneStorage = "phone_storage"
 
     const val ArtistIdArg = "artistId"
     const val AlbumIdArg = "albumId"
@@ -1161,6 +1202,7 @@ fun LazyListScope.trackList(
 fun PlaylistPreviewList(
     playlists: List<PlaylistListRow>,
     onOpenPlaylist: (String) -> Unit,
+    sourceProviders: Map<String, String> = emptyMap(),
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1168,7 +1210,7 @@ fun PlaylistPreviewList(
     ) {
         if (playlists.isEmpty()) {
             Text(
-                text = "No local playlist yet. Create one from Library to build reusable listening contexts.",
+                text = "Aucune playlist. Crée ou importe une playlist depuis la bibliothèque.",
                 modifier = Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1177,8 +1219,8 @@ fun PlaylistPreviewList(
                 ListItem(
                     headlineContent = { Text(playlist.name) },
                     supportingContent = {
-                        val typeLabel = if (playlist.isPinned) "Pinned playlist" else "Local playlist"
-                        Text("$typeLabel | ${playlist.itemCount} track(s)")
+                        val typeLabel = com.aura.music.ui.screens.playlistOriginLabel(sourceProviders[playlist.id], playlist.isPinned)
+                        Text("$typeLabel · ${playlist.itemCount} titre(s)")
                     },
                     modifier = Modifier.clickable { onOpenPlaylist(playlist.id) },
                 )
@@ -1224,6 +1266,7 @@ fun DashboardSummaryCard(
  */
 fun TrackListRow.toQueuedTrack(): QueuedTrack = QueuedTrack(
     trackId = id,
+    isrc = isrc,
     title = title,
     artistName = artistName,
     albumTitle = albumTitle,
@@ -1237,14 +1280,14 @@ private fun isRouteInTab(route: String?, tabRoute: String): Boolean {
     if (route == null) return false
     if (route == tabRoute) return true
     return when (tabRoute) {
-        AuraRoute.Home -> false
+        AuraRoute.Home -> route == AuraRoute.WeeklyMix || route == AuraRoute.ArtistExploration
         AuraRoute.Search -> route == AuraRoute.Downloads
         AuraRoute.Library -> route == AuraRoute.Playlists ||
                 route == AuraRoute.Favorites ||
                 route == AuraRoute.LibraryTracks ||
                 route == AuraRoute.LibraryArtists ||
                 route == AuraRoute.PlaylistDetailPattern
-        AuraRoute.Settings -> route == AuraRoute.Sandbox || route == AuraRoute.CloudSync
+        AuraRoute.Settings -> route == AuraRoute.Sandbox || route == AuraRoute.CloudSync || route == AuraRoute.PhoneStorage
         else -> false
     }
 }

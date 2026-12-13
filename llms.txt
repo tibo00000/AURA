@@ -1,5 +1,18 @@
 AURA Documentation Index
 
+- `docs/architecture/home-state-and-cloud-recency.md`: cache de session de l’accueil, disponibilité vérifiée des mix et vraies acquisitions cloud.
+- `docs/ops/home-cache-cloud-recents.md`: vérifications, migration préparée et étapes de mise en service de l’accueil conservé.
+
+- `docs/ops/search-and-ui-refinement.md`: diagnostic du crash d'historique, tri mixte, progression des téléchargements et simplification Exploration/ISRC.
+
+- `docs/architecture/audio-backed-catalogue.md`: catalogue SQL alimenté par les audios natifs vérifiés, reprise, disponibilités et lecture authentifiée.
+- `docs/ops/audio-sql-catalogue.md`: validation PostgreSQL et activation du catalogue audio SQL après autorisation nominative.
+- `docs/ops/imported-isrc-catalogue.md`: index privé des imports cloud avec ISRC, validation RLS et diagnostic des confirmations Android.
+
+- `docs/architecture/artist-exploration.md`: second mix indépendant, catalogue durable, couverture, couches, rotation et avis contextuels.
+- `docs/architecture/aura-track-inventory.md`: inventaire réel SQL/cache/audio, appartenance privée et préparation de propositions selon le contexte d'écoute.
+- `docs/ops/artist-exploration-resume.md`: correction et validation de la reprise du mix après épuisement du budget, inventaire de production.
+
 Root
 - `AGENTS.md`: regles d'interaction, contraintes Android, secrets et politique de commit.
 - `BUILD.md`: suivi strict du chantier, statut des travaux code et journal horodate des changements de spec.
@@ -17,6 +30,12 @@ Architecture Decision Records
 - `docs/adrs/008-desktop-tauri-online-only.md`: decision d'adopter Tauri 2 + Rust + React/TypeScript en mode online-only sur Windows 11 ARM64 et x64.
 
 Documentation Governance & Engineering Rules
+- `docs/architecture/weekly-discovery.md`: profil de découverte, budgets et nouveauté par enregistrement.
+- `docs/architecture/musical-comparison-policy.md`: preuves musicales, contradictions, index et frontières de ressources.
+- `docs/planning/isrc-comparison-inventory.md`: statuts et justifications des 76 familles et neuf compléments.
+- `docs/architecture/isrc-track-contract.md`: contrat ISRC facultatif, stockage et limites des lots.
+- `docs/planning/isrc-feature-issue.md`: suivi de l’Issue fonctionnelle ISRC publiée.
+- `docs/planning/isrc-tauri-parity.md`: ticket de parité Tauri indépendant.
 - `docs/architecture/engineering-rules.md`: regles canoniques d'ingenierie, zero-jank, OSA, atomicite Outbox, Scoped Storage, RLS, QueueManager, cycle des releases et changelog utilisateur.
 - `docs/architecture/multi-client-parity-and-github-workflow.md`: gouvernance multi-plateformes, matrice de parite fonctionnelle, workflow GitHub Issues/PR et exceptions documentees.
 - `docs/documentation/style-guide.md`: normes d'ecriture intemporelles et regles de mise a jour.
@@ -35,6 +54,7 @@ Domain
 
 Android
 - `docs/android/app-architecture.md`: couches Android, MVVM, Room, MediaStore et player.
+- `docs/android/local-test-verification.md`: vérification obligatoire des tests fonctionnels et du benchmark 50k dans des JVM distinctes.
 - `docs/android/local-persistence.md`: repartition des donnees entre MediaStore et Room, tables locales candidates.
 - `docs/android/metadata-editor.md`: editeur de metadonnees ID3v2.3, continuite 3 couches, compression d'images et Scoped Storage.
 - `docs/android/room-schema.md`: schema detaille Room avec colonnes, cles et contraintes.
@@ -50,8 +70,9 @@ Android
 - `docs/android/player/states-and-events.md`: etats et evenements du player.
 - `docs/android/screens/home.md`: documentation de l'ecran Home.
 - `docs/android/screens/home-layout.md`: schema visuel canonique de Home.
+- `docs/android/screens/mix-detail.md`: page de mix prête/en préparation et renvoi vers la procédure existante.
 - `docs/android/screens/search.md`: recherche locale et online avec backend AURA pour la partie online.
-- `docs/android/screens/search-layout.md`: layout canonique de Search, suggestions, hero et onglets local/online.
+- `docs/android/screens/search-layout.md`: recherche sans onglets, suggestions sous le champ et résultats locaux/catalogue entrelacés.
 - `docs/android/screens/library.md`: bibliotheque utilisateur.
 - `docs/android/screens/library-layout.md`: layout canonique de Library, titres, artistes, albums et favoris.
 - `docs/android/screens/favorites-layout.md`: layout canonique de la vue Favoris.
@@ -114,3 +135,15 @@ Verification Tools
 - `docs/ops/security-lot3-candidate.md`: SEC-003.3, réserves R1/R2, image autonome locale et preuves embarquées, limites et gates avant activation.
 
 - `docs/ops/security-lot3-preflight.md`: SEC-003.4 terminé, SEC-003.3 déployé et production rouverte le21 octobre ;329 tests VPS,110 hashes, téléchargement/DELETE/streaming réels, reçus expurgés et wrapper courant six fichiers.
+
+- [Transition multi-artistes](docs/architecture/multi-artist-transition.md): contrats, reprise unique et conservation des données.
+
+- `docs/architecture/weekly-discovery.md`: mix hebdomadaire Android, nouveautés, admission durable et lecture.
+- `docs/architecture/listening-statistics.md`: collecte d'écoute réelle v1, couverture, skips, journal local et synchronisation privée.
+- `docs/architecture/metadata-conservation.md`: fusion contrôlée des crédits, champs additionnels et provenance cloud.
+- `docs/ops/weekly-discovery-release.md`: preuves de validation, publication backend/OTA 0.8.0 et reprise.
+- `docs/ops/discovery-library-release.md`: séparation découverte/bibliothèque, avis utilisateur, conservation ISRC et publication 0.11.0.
+- `docs/ops/discovery-procedure-release.md`: cadence mix/favoris, étincelles, procédure consultable et publication 0.12.1.
+- `docs/ops/listening-statistics-release.md`: collecte d'écoute réelle, qualification, synchronisation privée et publication 0.12.2.
+- `docs/ops/release-0.13.0.md`: publication des albums cloud et nouveaux écrans Android, preuves et restauration.
+- `docs/ops/album-cloud-validation.md`: album complet vers le cloud, nuages en contour et validation Android/backend.

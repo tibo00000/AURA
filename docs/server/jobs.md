@@ -73,6 +73,11 @@ ce même ID, jamais d'en générer un second. Une suppression vérifiée clôt l
 
 ## Reprises des remplacements partagés (SEC-005.1)
 
+Le changement manuel accepte aussi les identités audio historiques `track_…` et
+`track:…`, sans les convertir en `trk_…` ni créer une seconde identité. La syntaxe
+est bornée et vérifiée avant admission (voir `api-contract.md`). Ce support ne
+modifie ni les droits sur les jobs ni la preuve de provenance du cache partagé.
+
 `download_jobs.operation_type` persisté est l'autorité pour distinguer une
 réassignation globale d'un téléchargement ordinaire. Un `trigger` transitoire
 ne peut ni accorder ni retirer la propagation partagée ou son historique SQLite.
@@ -99,6 +104,80 @@ garanties SEC-003.2, sans mutation de récupération globale.
 
 ## Limites opérationnelles
 
+### Intentions d’acquisition d’une playlist
+
+Une intention est créée dans la transaction de la mutation playlist qui
+l’a demandée. L’intention identifie le compte, la piste et la provenance de
+la demande. L’admission audio est ensuite traitée par le serveur, avec un
+identifiant de job réservé de façon durable. Les ajouts répétés d’une
+même piste réutilisent l’intention du compte et de cette piste.
+
+Le stockage des intentions est réservé au backend. Les requêtes utilisateur
+passent par des RPC qui vérifient le compte issu du JWT et l’appartenance de
+la playlist. Le job conserve son propre cycle de vie et sa progression
+dans `download_jobs`. La reprise recourt aux intentions arrivées à échéance,
+avec bail et comparaison du jeton avant toute finalisation. L’activation
+de l’acquisition réelle requiert une source vérifiée côté serveur.
+
+Le worker contrôle les intentions dès le démarrage de FastAPI puis à
+intervalles réguliers. PostgreSQL attribue les demandes arrivées à échéance
+via `FOR UPDATE SKIP LOCKED`, y compris celles dont le bail a expiré pendant
+un arrêt du VPS. Un jeton protège la réservation d’ID de job et les
+changements d’état. Une réservation survit à un crash avant ou après
+l’insertion du job. Le worker retrouve un job par son identité persistée,
+utilise l’admission protégée existante et relance uniquement les tentatives
+orphelines rattachées à une intention. Les cas de choix de version et la
+progression restent gérés par `download_jobs`.
+
+Les jobs créés par le worker portent le marqueur persistant
+`playlist_acquisition`. Leur réparation et leur relance passent par
+l’intention et la source autorisée par le manifeste. Les routes
+historiques gardent leur comportement pour les jobs ordinaires,
+y compris ceux simplement rattachés à une intention.
+Un arrêt supervisé laisse le job de playlist en attente avec le même
+identifiant. Après un arrêt brutal, le worker reprend le job orphelin à
+l’expiration de son bail. La relance vérifie à nouveau le manifeste.
+Quand l’intention conserve le titre et l’artiste, le téléchargement
+utilise ces métadonnées persistées et la source audio autorisée même
+pendant une panne du catalogue Deezer.
+Si PostgREST est temporairement indisponible pendant le passage à l’état
+`running`, le job de playlist reste récupérable avec le même identifiant.
+Le poller reprend l’intention à sa prochaine échéance et revérifie le
+manifeste avant de démarrer une nouvelle tentative. Cette reprise couvre
+la transition qui précède la lecture ou la publication d’un fichier.
+Le déploiement actuel du downloader utilise un processus d’exécution.
+Les baux empêchent deux pollers de réserver ou redémarrer le même job
+avec le même compteur. Le lancement d’un second processus de
+téléchargement nécessite d’abord des verrous de publication interprocessus.
+
+`ENABLE_PLAYLIST_ACQUISITION_WORKER` active le poll serveur. En mode `manifest`, pour autoriser
+un transfert, le manifeste local au backend désigne l’enregistrement, la
+vidéo exacte, l’autorisation cloud et sa provenance. Sans entrée validée,
+le worker peut confirmer un fichier déjà lisible ou retrouver un job actif
+et affiche une source non autorisée pour les autres titres. Il ne lance
+aucune recherche heuristique pour ces intentions.
+
+Pour les essais sans liste de titres, `PLAYLIST_AUDIO_SOURCE_MODE=automatic`
+autorise le worker à utiliser le résolveur YouTube Music existant avant
+l'admission du job. La valeur par défaut reste `manifest`. Une entrée explicite
+du manifeste garde la priorité. Le worker transmet toujours une vidéo précise
+au service de téléchargement : ses gardes de bail, d'identité, de compte et
+d'exclusion restent identiques. Ce mode exprime un choix d'exécution du serveur,
+pas une vérification des droits sur les sources audio.
+
+Une recherche ambiguë ne sélectionne pas arbitrairement le premier résultat :
+l'intention indique `audio_source_ambiguous`, sans démarrer de transfert. Une
+absence de résultat donne `audio_source_unresolved`. Une erreur technique de
+résolution conserve la reprise avec temporisation. Les intentions déjà refusées
+peuvent être relancées par l'action cloud de la playlist, sans recréer ses entrées.
+
+Une occurrence locale rattachée explicitement à Spotify ou Deezer utilise
+l’identifiant Aura du catalogue pour demander l’acquisition. Le même job
+peut ainsi servir l’occurrence locale et les occurrences du catalogue.
+La copie cloud existante du compte est prioritaire. Des rattachements
+contradictoires pour le même titre local dans une playlist demandent une
+correction humaine avant une acquisition automatique.
+
 La coordination concerne un seul processus Uvicorn et une seule instance de service
 responsable des mutations. Une exécution multiworker nécessite une coordination
 interprocessus avant activation. Le passage à une image corrigée doit terminer les
@@ -118,6 +197,14 @@ travail natif réel et peut prolonger la maintenance si ce travail ne répond pa
 
 ## Vérification locale
 
+La résolution des acquisitions utilise une recherche stricte : une panne du
+fournisseur remonte comme indisponibilité temporaire, avec reprise du worker.
+La comparaison accepte une liste d'artistes qui inclut le même artiste principal
+et les mentions de featuring du titre ; elle conserve les distinctions live,
+remix et instrumentales. Une recherche encore ambiguë reste sans job et sans
+téléchargement ; une relance ne prouve pas l'admission dans la file.
+
+
 Depuis une copie sans `.env` ni credentials, avec configuration synthétique et
 réseau extérieur bloqué :
 
@@ -131,6 +218,19 @@ un conteneur PostgreSQL Docker local jetable, sans réseau ni port publié. Elle
 contrôle les préconditions/RLS du lot 2 et les predicates CAS/rollback du lot 3.
 Les tests ASGI utilisent des JWT signés synthétiques et le test SDK un transport
 HTTP local simulé. Ils ne constituent pas une intégration Supabase réelle.
+
+## Compatibilité du lecteur YouTube
+
+- Le backend fixe `yt-dlp==2026.11.23` pour intégrer la correction du lecteur
+  YouTube provoquant `a.addOnDisposeCallback is not a function` dans le solveur
+  JavaScript, puis `Requested format is not available`. Le runtime Deno et le
+  solveur EJS restent nécessaires ; une recherche de catalogue réussie ne valide
+  pas l'extraction audio.
+- Toute mise à jour de cet outil se valide dans une image candidate avec un
+  contrôle de dépendances, les tests backend et une extraction de la vidéo
+  concernée sans publication dans le cache ou les fichiers des utilisateurs.
+  Les cookies, jetons et URL signées ne sont pas inclus dans le diagnostic rendu.
+- Source du correctif : https://github.com/yt-dlp/yt-dlp/issues/18123.
 
 ## Integration produit
 - L'ecran `Downloads` consomme directement cet etat.

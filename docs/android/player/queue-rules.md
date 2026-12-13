@@ -33,3 +33,44 @@ Si une playlist joue et que l'utilisateur ajoute des titres a la file d'attente,
 ## Code Mapping
 - `android/app/src/main/java/com/aura/music/data/player/QueueManager.kt` : implementation des regles ci-dessus (next, prev, add, remove, reorder, shuffle, repeat)
 - `android/app/src/main/java/com/aura/music/domain/player/PlaybackModels.kt` : modeles `QueuedTrack`, `PlaybackContext`, `TrackSource`, `RepeatMode`
+### Disponibilité des playlists
+
+La construction de la file utilise l’état de disponibilité déjà observé
+de l’appareil ou du compte Aura. Une vérification cloud groupée actualise
+l’état pour les prochaines actions. Elle ne change jamais la file active.
+Une coupure laisse la disponibilité inconnue. Les IDs d’occurrence restent
+distincts pour le choix de départ, la navigation et la reprise Media3.
+Avant de préparer la file, Aura vérifie hors du thread principal les
+références MediaStore par lots. Quand une requête locale confirme une
+absence, l’occurrence utilise une autre copie locale ou un fichier cloud
+déjà confirmé quand il existe. Sinon elle reste dans la playlist, sans
+entrer dans la file. Une réponse MediaStore indisponible laisse l’état
+précédent en place.
+Une occurrence locale rattachée à un titre du catalogue garde son ID Aura
+dans Media3. Lorsque le serveur confirme le fichier, le chemin de lecture
+cloud utilise l’identifiant audio renvoyé dans le bilan. Un lien local
+lisible garde la priorité. Pour le contrôleur interne, Media3 conserve
+la source de cette occurrence dans la file préparée. Une référence Room
+devenue invalide ne remplace pas le fichier cloud confirmé ni le lien local
+déjà résolu.
+Le navigateur Media3 peut afficher les titres connus immédiatement.
+Avant cette préparation, les variantes d’un même identifiant Spotify ou
+Deezer peuvent retrouver une copie locale déjà indexée. Cette recherche
+groupée reste locale, hors du thread principal, et conserve l’identifiant
+du titre, celui de l’occurrence et les métadonnées éditées. Une ressemblance
+de titre et d’artiste ne suffit pas à substituer un fichier audio.
+Quand une vérification change les titres admissibles, il signale la mise
+à jour du dossier aux navigateurs abonnés, sans toucher à la file active.
+Seul l’identifiant d’occurrence émis par un dossier playlist choisit une
+occurrence dans ce dossier. Une demande portant sur un identifiant de titre
+ordinaire suit la résolution de la bibliothèque, même après la navigation
+dans une playlist. Une occurrence qui a cessé d’être lisible est refusée.
+Une sélection refusée renvoie une erreur à Media3 et préserve la file
+en cours de lecture.
+À la fin de la file, la répétition de la playlist prépare sa première
+occurrence dans Media3. Pour une playlist à une seule occurrence, Media3
+répète le média en place. Le prochain titre inspecté et la transition
+effective utilisent la même règle.
+Le changement de compte retire aussi les sources cloud de l’état de file
+Aura. Une occurrence locale déjà active continue avec son identifiant et
+son historique local, dans l’ordre aléatoire déjà calculé le cas échéant.

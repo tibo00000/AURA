@@ -21,7 +21,6 @@ import kotlinx.coroutines.withContext
  */
 data class SearchUiState(
     val query: String = "",
-    val selectedTab: Int = 0,
     val isLoadingFullSearch: Boolean = false,
     val currentFullSearchResult: HybridSearchResult? = null,
     val localSuggestions: HybridSearchResult? = null, // Used during typing (3+ chars)
@@ -41,7 +40,7 @@ data class SearchUiState(
      * Is the search complete and showing results
      */
     val isSearchComplete: Boolean
-        get() = currentFullSearchResult != null && !isLoadingFullSearch
+        get() = currentFullSearchResult?.query == query.trim() && !isLoadingFullSearch
 
     /**
      * Should show the suggestions dropdown
@@ -108,10 +107,6 @@ class SearchViewModel(
         }
     }
 
-    fun selectTab(index: Int) {
-        _uiState.update { state -> state.copy(selectedTab = index) }
-    }
-
     /**
      * Clear the search query and reset state.
      */
@@ -144,51 +139,46 @@ class SearchViewModel(
         loadHybridSearch(query)
     }
 
-    fun refreshDisplayedLocalResults() {
-        val state = _uiState.value
-        val query = state.currentFullSearchResult?.query ?: return
-        if (query.length < 3) return
+    private var localRefreshJob: kotlinx.coroutines.Job? = null
+    private var localRefreshGeneration = 0L
 
-        viewModelScope.launch {
+    fun refreshDisplayedLocalResults() {
+        localRefreshJob?.cancel()
+        val generation = ++localRefreshGeneration
+        val state = _uiState.value
+        val query = state.query.trim().takeIf { it.length >= 3 } ?: state.currentFullSearchResult?.query ?: return
+        if (query.length < 3) return
+        localRefreshJob = viewModelScope.launch {
             try {
-                val refreshedLocal = withContext(Dispatchers.IO) {
-                    searchRepository.getLocalSuggestions(query)
-                }
+                val refreshed = withContext(Dispatchers.IO) { searchRepository.getLocalSuggestions(query) }
                 _uiState.update { current ->
-                    val currentResult = current.currentFullSearchResult ?: return@update current
+                    if (generation != localRefreshGeneration) return@update current
+                    val full = current.currentFullSearchResult
+                    val suggestions = current.localSuggestions
                     current.copy(
-                        currentFullSearchResult = currentResult.copy(
-                            localTracks = refreshedLocal.localTracks,
-                            localArtists = refreshedLocal.localArtists,
-                            localAlbums = refreshedLocal.localAlbums,
-                        )
+                        currentFullSearchResult = if (full?.query == query) full.copy(
+                            localTracks = refreshed.localTracks, localArtists = refreshed.localArtists, localAlbums = refreshed.localAlbums,
+                        ) else full,
+                        localSuggestions = if (suggestions?.query == query) suggestions.copy(
+                            localTracks = refreshed.localTracks, localArtists = refreshed.localArtists, localAlbums = refreshed.localAlbums,
+                        ) else suggestions,
                     )
                 }
-            } catch (e: Exception) {
-                // Keep the current result; refresh is opportunistic after returning from detail screens.
-            }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Keep the current results during a temporary local read failure. */ }
         }
     }
 
     /**
-     * Load suggestions (local + online if allowed) for display during typing.
+     * Load local suggestions only; online lookup belongs to explicit validation.
      */
     private fun loadLocalSuggestions(query: String) {
         suggestionsJob?.cancel()
         suggestionsJob = viewModelScope.launch {
             kotlinx.coroutines.delay(150L)
             try {
-                val settings = withContext(Dispatchers.IO) { searchRepository.getSettings() }
-                val onlineSearchEnabled = settings?.onlineSearchEnabled ?: true
-                val networkPolicy = settings?.onlineSearchNetworkPolicy ?: "wifi_only"
-
                 val result = withContext(Dispatchers.IO) {
-                    searchRepository.getSuggestions(
-                        query = query,
-                        onlineSearchEnabled = onlineSearchEnabled,
-                        networkPolicy = networkPolicy,
-                        context = appContext
-                    )
+                    searchRepository.getLocalSuggestions(query)
                 }
                 _uiState.update { state -> state.copy(localSuggestions = result) }
             } catch (e: Exception) {
@@ -230,22 +220,9 @@ class SearchViewModel(
                 }
                 loadRecentQueries()
 
-                val currentTab = _uiState.value.selectedTab
-                val targetTab = if (currentTab == 0 &&
-                    result.localTracks.isEmpty() &&
-                    result.localArtists.isEmpty() &&
-                    result.localAlbums.isEmpty() &&
-                    result.onlineTracks.isNotEmpty()
-                ) {
-                    1
-                } else {
-                    currentTab
-                }
-
                 _uiState.update { state ->
                     state.copy(
                         currentFullSearchResult = result,
-                        selectedTab = targetTab,
                         isLoadingFullSearch = false,
                         errorMessage = result.onlineError // surface online error non-bloquant
                     )
@@ -288,13 +265,12 @@ class SearchViewModel(
     }
 
     /**
-     * Handle suggestion selection (fill query, optionally set tab, and search).
+     * Handle suggestion selection (fill query and search).
      */
-    fun selectSuggestion(query: String, targetTab: Int? = null) {
+    fun selectSuggestion(query: String) {
         _uiState.update { state ->
             state.copy(
                 query = query,
-                selectedTab = targetTab ?: state.selectedTab
             )
         }
         submitSearch()
@@ -414,11 +390,12 @@ class SearchViewModel(
                 withContext(Dispatchers.IO) {
                     searchRepository.toggleLike(
                         trackId = track.id,
+                        isrc = track.isrc,
                         currentlyLiked = track.isLiked,
                         title = track.title,
                         artistName = track.displayArtistName,
                         albumTitle = track.displayAlbumTitle,
-                        durationMs = track.durationMs.toLong(),
+                        durationMs = (track.durationMs?.toLong() ?: 0L),
                         coverUri = track.coverUri,
                     )
                 }

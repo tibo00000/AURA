@@ -4,12 +4,16 @@ Pydantic schemas for download jobs and cookies.
 Matches the canonical contracts defined in docs/server/api-contract.md.
 """
 
+from app.schemas.isrc import Isrc
+
 from typing import Optional, List, Literal
 from pydantic import BaseModel, Field
 from datetime import datetime
+from app.schemas.artist_credits import ArtistCredit
 
 
 class SourceHint(BaseModel):
+    isrc: Isrc = None
     """Optional helper for locating the track source."""
     provider_name: str = "youtube"
     provider_track_id: str = ""
@@ -18,6 +22,7 @@ class SourceHint(BaseModel):
     album_title: Optional[str] = None
     cover_uri: Optional[str] = None
     resolved_video_id: Optional[str] = None
+    artists: list[ArtistCredit] = Field(default_factory=list, max_length=32)
 
 
 class DownloadRequest(BaseModel):
@@ -48,6 +53,16 @@ class CandidatesQueryResponse(BaseModel):
     items: List[YtmCandidate]
 
 
+class DownloadTrackMetadata(BaseModel):
+    isrc: Isrc = None
+    artists: list[ArtistCredit] = Field(default_factory=list, max_length=32)
+    title: Optional[str] = None
+    artist: Optional[str] = None
+    album: Optional[str] = None
+    duration_ms: Optional[int] = None
+    cover_uri: Optional[str] = None
+
+
 class DownloadJobResponse(BaseModel):
     """Standard download job representation in list responses."""
     id: str
@@ -61,6 +76,8 @@ class DownloadJobResponse(BaseModel):
     attempt_count: int = 1
     created_at: datetime
     updated_at: datetime
+    metadata: Optional[DownloadTrackMetadata] = None
+    audio_available: Optional[bool] = None
 
 
 class PaginationMeta(BaseModel):

@@ -1,5 +1,6 @@
 package com.aura.music.ui.screens
 
+import com.aura.music.ui.utils.rememberTrackLookupIndex
 import com.aura.music.ui.utils.TrackLookupIndex
 
 import androidx.compose.foundation.background
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +66,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,6 +95,7 @@ import com.aura.music.data.repository.BestMatchResult
 import com.aura.music.data.repository.LocalLibraryRepository
 import com.aura.music.ui.RouteScaffold
 import com.aura.music.ui.search.SearchViewModel
+import com.aura.music.ui.search.unifySearchResults
 import com.aura.music.ui.search.SearchViewModelFactory
 import com.aura.music.ui.theme.ElevatedGraphite
 import com.aura.music.ui.theme.HairlineDark
@@ -138,7 +145,9 @@ fun SearchScreen(
         factory = SearchViewModelFactory(searchRepository, enrichmentRepository, application)
     )
     
-    val uiState by viewModel.uiState.collectAsState()
+    // LazyColumn evaluates its content later: capture one immutable frame, including
+    // the derived union below, rather than reading a newer delegated State in it.
+    val uiState = viewModel.uiState.collectAsState().value
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var activeTrackForPlaylist by remember { mutableStateOf<TrackListRow?>(null) }
@@ -166,22 +175,19 @@ fun SearchScreen(
     }
     val playlists = playlistsState.value
 
-    val localTracksState = produceState(initialValue = emptyList<TrackListRow>(), repository, refreshToken) {
+    val libraryRevision by repository.searchIndexRevision.collectAsState()
+    val localTracksState = produceState(initialValue = emptyList<TrackListRow>(), repository, refreshToken, libraryRevision) {
         value = repository.getAllTracks()
     }
     val localTracks = localTracksState.value
 
-    val cloudFilesState = produceState(initialValue = emptyList<com.aura.music.data.network.SyncedFileResponseData>(), cloudFileRepository, refreshToken) {
-        cloudFileRepository.listCloudFiles().collect { res ->
-            res.onSuccess { value = it }
-        }
+    val cloudFiles by cloudFileRepository.cachedCloudFiles.collectAsState()
+    LaunchedEffect(cloudFileRepository, refreshToken) {
+        cloudFileRepository.getOrFetchCloudFiles()
     }
-    val cloudFiles = cloudFilesState.value
-    val lookupIndex = remember(localTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracks, cloudFiles, syncedCloudTrackIds)
-    }
+    val lookupIndex = rememberTrackLookupIndex(localTracks, cloudFiles, syncedCloudTrackIds)
 
-    LaunchedEffect(refreshToken) {
+    LaunchedEffect(refreshToken, libraryRevision, cloudFiles) {
         viewModel.refreshDisplayedLocalResults()
     }
 
@@ -197,6 +203,9 @@ fun SearchScreen(
         }
     }
 
+    val unifiedResult = remember(uiState.currentFullSearchResult) { uiState.currentFullSearchResult?.let(::unifySearchResults) }
+    var showAllResults by remember(uiState.currentFullSearchResult?.query) { mutableStateOf(false) }
+
     RouteScaffold(
         title = null,
         snackbarHostState = snackbarHostState,
@@ -205,8 +214,12 @@ fun SearchScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item(key = "search:title") {
+                Text("Recherche", style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp))
+            }
             // Compact Top Search Bar + Downloads Button
-            item {
+            item(key = "search:input") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -218,7 +231,7 @@ fun SearchScreen(
                         query = uiState.query,
                         onQueryChange = viewModel::updateQuery,
                         onSubmit = {
-                            focusManager.clearFocus()
+                            focusManager.clearFocus(force = true)
                             viewModel.submitSearch()
                         },
                         onClear = viewModel::clearQuery,
@@ -242,45 +255,33 @@ fun SearchScreen(
 
             // Local and Online suggestions dropdown (only during typing with 3+ chars)
             if (uiState.shouldShowSuggestions) {
-                item {
+                item(key = "search:suggestions") {
                     LocalSuggestionsSection(
                         result = uiState.localSuggestions,
                         onSelectTrack = { track ->
-                            focusManager.clearFocus()
+                            focusManager.clearFocus(force = true)
                             viewModel.selectSuggestion(track.title)
                         },
                         onSelectArtist = { artist ->
-                            focusManager.clearFocus()
+                            focusManager.clearFocus(force = true)
                             viewModel.selectSuggestion(artist.name)
                         },
                         onSelectAlbum = { album ->
-                            focusManager.clearFocus()
+                            focusManager.clearFocus(force = true)
                             viewModel.selectSuggestion(album.title)
                         },
-                        onSelectOnlineTrack = { track ->
-                            focusManager.clearFocus()
-                            viewModel.selectSuggestion(track.title, targetTab = 1)
-                        },
-                        onSelectOnlineArtist = { artist ->
-                            focusManager.clearFocus()
-                            viewModel.selectSuggestion(artist.name, targetTab = 1)
-                        },
-                        onSelectOnlineAlbum = { album ->
-                            focusManager.clearFocus()
-                            viewModel.selectSuggestion(album.title, targetTab = 1)
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
             // Recent searches (shown when no search is active and no suggestions)
-            if (!uiState.isLoadingFullSearch && !uiState.isSearchComplete && !uiState.shouldShowSuggestions && uiState.recentQueries.isNotEmpty()) {
-                item {
+            if (uiState.query.isBlank() && !uiState.isLoadingFullSearch && !uiState.isSearchComplete && uiState.recentQueries.isNotEmpty()) {
+                item(key = "search:history") {
                     RecentSearchesSection(
                         queries = uiState.recentQueries,
                         onSelectQuery = { query ->
-                            focusManager.clearFocus()
+                            focusManager.clearFocus(force = true)
                             viewModel.selectRecentQuery(query)
                         },
                         modifier = Modifier.padding(horizontal = 16.dp)
@@ -288,116 +289,41 @@ fun SearchScreen(
                 }
             }
 
-            // Loading indicator with Shimmer skeleton
             if (uiState.isLoadingFullSearch) {
-                // Tab navigation displayed during loading
-                item {
-                    TabRow(
-                        selectedTabIndex = uiState.selectedTab,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        androidx.compose.material3.Tab(
-                            selected = uiState.selectedTab == 0,
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.selectTab(0)
-                            },
-                            text = { Text("Bibliothèque") }
-                        )
-                        androidx.compose.material3.Tab(
-                            selected = uiState.selectedTab == 1,
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.selectTab(1)
-                            },
-                            text = { Text("En ligne") }
-                        )
-                    }
-                }
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = BlazeOrange,
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = if (uiState.selectedTab == 1) "Recherche en ligne (Deezer & YouTube)..." else "Recherche en cours...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
-                            )
-                        }
-                        ShimmerTrackList(count = 7)
-                    }
+                item(key = "search:loading") {
+                    ShimmerTrackList(count = 7, modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
 
             // Error banner
-            if (uiState.errorMessage != null) {
-                item {
+            uiState.errorMessage?.let { message ->
+                item(key = "search:error") {
                     ErrorBanner(
-                        message = uiState.errorMessage!!,
+                        message = message,
                         onDismiss = viewModel::dismissError,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
             }
 
-            // Search results with tab navigation
-            if (!uiState.isLoadingFullSearch && uiState.isSearchComplete && uiState.displayResult != null) {
-                val result = uiState.displayResult!!
-
-                // Tab navigation
-                item {
-                    TabRow(
-                        selectedTabIndex = uiState.selectedTab,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        androidx.compose.material3.Tab(
-                            selected = uiState.selectedTab == 0,
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.selectTab(0)
-                            },
-                            text = { Text("Bibliothèque") }
-                        )
-                        androidx.compose.material3.Tab(
-                            selected = uiState.selectedTab == 1,
-                            onClick = {
-                                focusManager.clearFocus()
-                                viewModel.selectTab(1)
-                            },
-                            text = { Text("En ligne") }
-                        )
-                    }
-                }
-
-                // Local library tab content
-                if (uiState.selectedTab == 0) {
-                    if (result.localTracks.isNotEmpty() || result.localArtists.isNotEmpty() || result.localAlbums.isNotEmpty()) {
-                        item {
-                            LocalLibrarySearchTab(
+            // One scrollable result set, independent of the source of each row.
+            val result = uiState.currentFullSearchResult
+            if (!uiState.isLoadingFullSearch && uiState.isSearchComplete && result != null && unifiedResult != null) {
+                unifiedSearchContent(
+                    result = unifiedResult,
+                    showAll = showAllResults,
+                    onShowAll = { showAllResults = true },
+                    artistsFirst = result.bestMatch is BestMatchResult.LocalArtist || result.bestMatch is BestMatchResult.OnlineArtist,
+                    albumsFirst = result.bestMatch is BestMatchResult.LocalAlbum || result.bestMatch is BestMatchResult.OnlineAlbum,
+                    onOpenArtist = { focusManager.clearFocus(force = true); onOpenArtist(it) },
+                    onOpenAlbum = { focusManager.clearFocus(force = true); onOpenAlbum(it) },
+                    libraryTrackContent = { selectedLocal ->
+                        SearchTrackRowItem(
+                                track = selectedLocal,
+                                lookupIndex = lookupIndex,
                                 tracks = result.localTracks,
-                                artists = result.localArtists,
-                                albums = result.localAlbums,
                                 onPlayTrack = { track, allTracks ->
-                                    focusManager.clearFocus()
+                                    focusManager.clearFocus(force = true)
                                     onPlayTrackInList(track, allTracks, "search_local")
                                 },
                                 onLikeTrack = { trackId, isLiked ->
@@ -405,11 +331,11 @@ fun SearchScreen(
                                 },
                                 onAddToPlaylist = { track -> activeTrackForPlaylist = track },
                                 onOpenArtist = { artistId ->
-                                    focusManager.clearFocus()
+                                    focusManager.clearFocus(force = true)
                                     onOpenArtist(artistId)
                                 },
                                 onOpenAlbum = { albumId ->
-                                    focusManager.clearFocus()
+                                    focusManager.clearFocus(force = true)
                                     onOpenAlbum(albumId)
                                 },
                                 onDeleteTrack = { track ->
@@ -426,114 +352,28 @@ fun SearchScreen(
                                 localLibraryRepository = repository,
                                 onRefresh = { viewModel.refreshDisplayedLocalResults() },
                                 onEditMetadata = { track -> trackToEditMetadata = track },
-                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
-                        }
-                    } else {
-                        item {
-                            EmptyStateSurface(
-                                title = "Aucun résultat local",
-                                message = "Essayez une autre recherche",
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Online tab content
-                if (uiState.selectedTab == 1) {
-                    if (result.onlineTracks.isNotEmpty() || result.onlineArtists.isNotEmpty() || result.onlineAlbums.isNotEmpty()) {
-                        item {
-                            OnlineSearchTab(
-                                tracks = result.onlineTracks,
+                    },
+                    onlineTrackContent = { selectedOnline ->
+                        SearchOnlineTrackRowItem(
+                                track = selectedOnline,
+                                downloadStatus = lookupIndex.resolveDownloadStatus(selectedOnline.id, trackDownloadStatusMap),
+                                isDownloadedLocally = !lookupIndex.findLocalResourceMatch(selectedOnline.id)?.contentUri.isNullOrBlank(),
+                                isCloudOnly = (selectedOnline.isAvailableInCloud || lookupIndex.isCloudSynced(selectedOnline.id, selectedOnline.title, selectedOnline.displayArtistName, selectedOnline.displayAlbumTitle)) && lookupIndex.findLocalResourceMatch(selectedOnline.id) == null,
                                 artists = result.onlineArtists,
                                 albums = result.onlineAlbums,
-                                bestMatch = result.bestMatch,
-                                downloadStatusMap = trackDownloadStatusMap,
-                                localTracks = localTracks,
-                                cloudFiles = cloudFiles,
-                                syncedCloudTrackIds = syncedCloudTrackIds,
                                 onLikeTrack = { track -> viewModel.likeOnlineTrack(track) },
                                 onPlayTrack = { track ->
-                                    focusManager.clearFocus()
-                                    val matchedLocal = localTracks.firstOrNull { local ->
-                                        (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                         (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                          local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                          (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                        !local.contentUri.isNullOrBlank()
-                                    }
-                                    val isOnCloud = track.isAvailableInCloud ||
-                                        syncedCloudTrackIds.contains(track.id) ||
-                                        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-                                        cloudFiles.any { cloud ->
-                                            isDeezerTrackMatch(cloud.trackId, track.id) ||
-                                            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                             cloud.artistName?.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                             (cloud.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || cloud.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))
-                                        }
-
-                                    if (matchedLocal != null || isOnCloud) {
-                                        val trackRow = TrackListRow(
-                                            id = track.id,
-                                            artistId = null,
-                                            albumId = null,
-                                            title = track.title,
-                                            artistName = track.displayArtistName,
-                                            albumTitle = track.displayAlbumTitle,
-                                            contentUri = matchedLocal?.contentUri,
-                                            durationMs = track.durationMs.toLong(),
-                                            coverUri = track.coverUri,
-                                            isLiked = track.isLiked
-                                        )
-                                        onPlayTrackInList(
-                                            trackRow,
-                                            listOf(trackRow),
-                                            "search_online_tracks"
-                                        )
-                                    } else {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ce morceau n'est pas sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                        }
-                                    }
+                                    focusManager.clearFocus(force = true)
+                                    val target = TrackListRow(track.id, null, null, track.title, track.displayArtistName,
+                                        track.displayAlbumTitle, null, (track.durationMs?.toLong() ?: 0L), track.coverUri, track.isLiked, isrc = track.isrc)
+                                    onPlayTrackInList(target, listOf(target), "search_online_tracks")
                                 },
                                 onAddToQueue = { track ->
-                                    val matchedLocal = localTracks.firstOrNull { local ->
-                                        (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                         (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                          local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                          (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                        !local.contentUri.isNullOrBlank()
-                                    }
-                                    val isOnCloud = track.isAvailableInCloud ||
-                                        syncedCloudTrackIds.contains(track.id) ||
-                                        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-                                        cloudFiles.any { cloud ->
-                                            isDeezerTrackMatch(cloud.trackId, track.id) ||
-                                            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                             cloud.artistName?.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                             (cloud.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || cloud.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))
-                                        }
-                                    if (matchedLocal != null || isOnCloud) {
-                                        val queued = com.aura.music.domain.player.QueuedTrack(
-                                            trackId = track.id,
-                                            title = track.title,
-                                            artistName = track.displayArtistName,
-                                            albumTitle = track.displayAlbumTitle,
-                                            contentUri = matchedLocal?.contentUri,
-                                            durationMs = track.durationMs.toLong(),
-                                            coverUri = track.coverUri,
-                                            source = com.aura.music.domain.player.TrackSource.PRIORITY
-                                        )
-                                        playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(queued))
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ajouté à la file : ${track.title}")
-                                        }
-                                    } else {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Ce morceau n'est pas sur votre Cloud. Cliquez sur le nuage pour l'ajouter.")
-                                        }
-                                    }
+                                    playerViewModel.onEvent(com.aura.music.domain.player.PlayerEvent.AddToQueue(
+                                        com.aura.music.domain.player.QueuedTrack(track.id, track.title, track.displayArtistName,
+                                            track.displayAlbumTitle, durationMs = (track.durationMs?.toLong() ?: 0L), coverUri = track.coverUri,
+                                            source = com.aura.music.domain.player.TrackSource.PRIORITY, isrc = track.isrc)))
                                 },
                                 onDownloadTrack = { track ->
                                     val currentStatus = trackDownloadStatusMap[track.id] ?: TrackDownloadStatus.Idle
@@ -564,6 +404,7 @@ fun SearchScreen(
                                                 scope.launch {
                                                     downloadRepository.triggerDownload(
                                                         trackId = track.id,
+                                                        isrc = track.isrc,
                                                         title = track.title,
                                                         artistName = track.displayArtistName,
                                                         albumTitle = track.displayAlbumTitle,
@@ -594,13 +435,7 @@ fun SearchScreen(
                                             snackbarHostState.showSnackbar("Connexion requise pour sauvegarder sur le Cloud.")
                                         }
                                     } else {
-                                        val matchedLocal = localTracks.firstOrNull { local ->
-                                            (isDeezerTrackMatch(local.id, track.id) || local.id == track.id ||
-                                             (local.title.trim().equals(track.title.trim(), ignoreCase = true) &&
-                                              local.artistName.trim().equals(track.displayArtistName.trim(), ignoreCase = true) &&
-                                              (local.albumTitle?.trim().equals(track.displayAlbumTitle?.trim(), ignoreCase = true) || local.albumTitle.isNullOrBlank() || track.displayAlbumTitle.isNullOrBlank()))) &&
-                                             !local.contentUri.isNullOrBlank()
-                                        }
+                                        val matchedLocal = lookupIndex.findLocalResourceMatch(track.id)
                                         val trackIdToUpload = matchedLocal?.id ?: track.id
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Envoi vers le Cloud lancé : ${track.title}")
@@ -618,41 +453,17 @@ fun SearchScreen(
                                 onDeleteDownload = { trackId ->
                                     trackToDelete = localTracks.firstOrNull { it.id == trackId }
                                 },
-                                onAddToPlaylist = { track ->
-                                    activeTrackForPlaylist = TrackListRow(
-                                        id = track.id,
-                                        artistId = null,
-                                        albumId = null,
-                                        title = track.title,
-                                        artistName = track.displayArtistName,
-                                        albumTitle = track.displayAlbumTitle,
-                                        contentUri = null,
-                                        durationMs = track.durationMs.toLong(),
-                                        coverUri = track.coverUri,
-                                        isLiked = track.isLiked
-                                    )
-                                },
                                 onOpenArtist = { artistId ->
-                                    focusManager.clearFocus()
+                                    focusManager.clearFocus(force = true)
                                     onOpenArtist(artistId)
                                 },
                                 onOpenAlbum = { albumId ->
-                                    focusManager.clearFocus()
+                                    focusManager.clearFocus(force = true)
                                     onOpenAlbum(albumId)
                                 },
-                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
-                        }
-                    } else {
-                        item {
-                            EmptyStateSurface(
-                                title = "Aucun résultat en ligne",
-                                message = "Vérifiez votre connexion",
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        }
-                    }
-                }
+                    },
+                )
             }
 
             item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -670,6 +481,7 @@ fun SearchScreen(
                     val result = repository.addTrackToPlaylist(
                         playlistId = playlist.id,
                         trackId = track.id,
+                        isrc = track.isrc,
                         contextType = "search",
                         title = track.title,
                         artistName = track.artistName,
@@ -761,253 +573,9 @@ fun SearchScreen(
     }
 }
 
-/**
- * Local library search results tab content.
- */
-@Composable
-private fun LocalLibrarySearchTab(
-    tracks: List<TrackListRow>,
-    artists: List<com.aura.music.data.local.ArtistBrowseRow>,
-    albums: List<com.aura.music.data.local.AlbumBrowseRow>,
-    onPlayTrack: (TrackListRow, List<TrackListRow>) -> Unit,
-    onLikeTrack: (String, Boolean) -> Unit,
-    onAddToPlaylist: (TrackListRow) -> Unit,
-    onOpenArtist: (String) -> Unit,
-    onOpenAlbum: (String) -> Unit,
-    onDeleteTrack: (TrackListRow) -> Unit,
-    onAddToQueue: (TrackListRow) -> Unit,
-    modifier: Modifier = Modifier,
-    cloudFileRepository: com.aura.music.data.repository.CloudFileRepository,
-    syncedCloudTrackIds: Set<String>,
-    cloudFiles: List<com.aura.music.data.network.SyncedFileResponseData> = emptyList(),
-    snackbarHostState: androidx.compose.material3.SnackbarHostState,
-    scope: kotlinx.coroutines.CoroutineScope,
-    localLibraryRepository: com.aura.music.data.repository.LocalLibraryRepository,
-    onRefresh: () -> Unit,
-    onEditMetadata: ((TrackListRow) -> Unit)? = null,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (tracks.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Titres",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                tracks.take(5).forEach { track ->
-                    SearchTrackRowItem(
-                        track = track,
-                        tracks = tracks,
-                        onPlayTrack = onPlayTrack,
-                        onAddToQueue = onAddToQueue,
-                        onLikeTrack = onLikeTrack,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onOpenArtist = onOpenArtist,
-                        onOpenAlbum = onOpenAlbum,
-                        onDeleteTrack = onDeleteTrack,
-                        cloudFileRepository = cloudFileRepository,
-                        syncedCloudTrackIds = syncedCloudTrackIds,
-                        cloudFiles = cloudFiles,
-                        snackbarHostState = snackbarHostState,
-                        scope = scope,
-                        localLibraryRepository = localLibraryRepository,
-                        onRefresh = onRefresh,
-                        onEditMetadata = onEditMetadata
-                    )
-                }
-            }
-        }
-
-        if (artists.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Artistes",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                BrowseArtistRail(artists, onOpenArtist)
-            }
-        }
-
-        if (albums.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Albums",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                BrowseAlbumRail(albums, onOpenAlbum)
-            }
-        }
-    }
-}
-
-/**
- * Online search results tab content.
- */
-@Composable
-private fun OnlineSearchTab(
-    tracks: List<TrackSummary>,
-    artists: List<ArtistSummary>,
-    albums: List<AlbumSummary>,
-    bestMatch: BestMatchResult? = null,
-    downloadStatusMap: Map<String, TrackDownloadStatus> = emptyMap(),
-    localTracks: List<TrackListRow> = emptyList(),
-    cloudFiles: List<com.aura.music.data.network.SyncedFileResponseData> = emptyList(),
-    syncedCloudTrackIds: Set<String> = emptySet(),
-    onLikeTrack: (TrackSummary) -> Unit,
-    onPlayTrack: (TrackSummary) -> Unit,
-    onAddToQueue: (TrackSummary) -> Unit,
-    onDownloadTrack: (TrackSummary) -> Unit,
-    onUploadToCloud: (TrackSummary) -> Unit,
-    onDeleteDownload: (String) -> Unit,
-    onAddToPlaylist: (TrackSummary) -> Unit,
-    onOpenArtist: (String) -> Unit,
-    onOpenAlbum: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var showAllTracks by remember { mutableStateOf(false) }
-
-    val lookupIndex = remember(localTracks, cloudFiles, syncedCloudTrackIds) {
-        TrackLookupIndex.build(localTracks, cloudFiles, syncedCloudTrackIds)
-    }
-
-    val sectionOrder = remember(bestMatch) {
-        when (bestMatch) {
-            is BestMatchResult.LocalArtist, is BestMatchResult.OnlineArtist -> listOf("artists", "tracks", "albums")
-            is BestMatchResult.LocalAlbum, is BestMatchResult.OnlineAlbum -> listOf("albums", "tracks", "artists")
-            else -> listOf("tracks", "artists", "albums")
-        }
-    }
-
-    @Composable
-    fun RenderTracks() {
-        if (tracks.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Titres",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                val displayedTracks = if (showAllTracks) tracks else tracks.take(10)
-                displayedTracks.forEach { track ->
-                    val matchedLocal = lookupIndex.findLocalMatch(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isDownloadedLocally = matchedLocal != null && !matchedLocal.contentUri.isNullOrBlank()
-                    val isOnCloud = track.isAvailableInCloud || lookupIndex.isCloudSynced(track.id, track.title, track.displayArtistName, track.displayAlbumTitle)
-                    val isCloudOnly = isOnCloud && !isDownloadedLocally
-                    val effectiveDlStatus = lookupIndex.resolveDownloadStatus(track.id, downloadStatusMap)
-
-                    SearchOnlineTrackRowItem(
-                        track = track,
-                        artists = artists,
-                        albums = albums,
-                        downloadStatus = effectiveDlStatus,
-                        isDownloadedLocally = isDownloadedLocally,
-                        isCloudOnly = isCloudOnly,
-                        onLikeTrack = onLikeTrack,
-                        onPlayTrack = onPlayTrack,
-                        onAddToQueue = onAddToQueue,
-                        onDownloadTrack = onDownloadTrack,
-                        onUploadToCloud = onUploadToCloud,
-                        onDeleteDownload = onDeleteDownload,
-                        onOpenArtist = onOpenArtist,
-                        onOpenAlbum = onOpenAlbum
-                    )
-                }
-
-                if (!showAllTracks && tracks.size > 10) {
-                    androidx.compose.material3.TextButton(
-                        onClick = { showAllTracks = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                    ) {
-                        Text("Afficher tous les résultats (${tracks.size})", color = BlazeOrange, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun RenderArtists() {
-        if (artists.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Artistes",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                ) {
-                    items(artists.take(6), key = { it.id }) { artist ->
-                        SharedRailCard(
-                            title = artist.name,
-                            subtitle = "Artiste en ligne",
-                            imageUri = artist.pictureUri,
-                            gradientStartColor = Color(0xFF792BEE),
-                            imageShape = CircleShape,
-                            onClick = { onOpenArtist(artist.id) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun RenderAlbums() {
-        if (albums.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Albums",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                ) {
-                    items(albums.take(6), key = { it.id }) { album ->
-                        SharedRailCard(
-                            title = album.title,
-                            subtitle = album.primaryArtistName,
-                            imageUri = album.coverUri,
-                            gradientStartColor = Color(0xFFFF9E00),
-                            imageShape = RoundedCornerShape(20.dp),
-                            onClick = { onOpenAlbum(album.id) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        sectionOrder.forEach { section ->
-            when (section) {
-                "artists" -> RenderArtists()
-                "albums" -> RenderAlbums()
-                "tracks" -> RenderTracks()
-            }
-        }
-    }
-}
-
-/**
- * Search input bar with clear button and submit.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchBarInput(
+internal fun SearchBarInput(
     query: String,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -1015,8 +583,15 @@ private fun SearchBarInput(
     modifier: Modifier = Modifier
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var textFieldValue by remember(query) {
         mutableStateOf(TextFieldValue(text = query, selection = androidx.compose.ui.text.TextRange(query.length)))
+    }
+    var submitKeyPressed by remember { mutableStateOf(false) }
+    val submit = {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onSubmit()
     }
 
     OutlinedTextField(
@@ -1027,7 +602,26 @@ private fun SearchBarInput(
         },
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .heightIn(min = 56.dp)
+            .onPreviewKeyEvent { event ->
+                // Hardware Enter must use the same path as the IME search action.
+                // Leave composing input to the IME (e.g. candidate confirmation).
+                if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            submitKeyPressed = textFieldValue.composition == null
+                            submitKeyPressed
+                        }
+                        KeyEventType.KeyUp -> {
+                            val handled = submitKeyPressed
+                            submitKeyPressed = false
+                            if (handled) submit()
+                            handled
+                        }
+                        else -> false
+                    }
+                } else false
+            },
         placeholder = { Text("Rechercher...") },
         leadingIcon = {
             Icon(
@@ -1048,467 +642,54 @@ private fun SearchBarInput(
             }
         },
         singleLine = true,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
-        colors = OutlinedTextFieldDefaults.colors(),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = com.aura.music.ui.theme.DarkGraphite,
+            unfocusedContainerColor = com.aura.music.ui.theme.DarkGraphite,
+            focusedBorderColor = BlazeOrange,
+            unfocusedBorderColor = Color.Transparent,
+        ),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Text,
+            autoCorrectEnabled = false,
             imeAction = ImeAction.Search
         ),
         keyboardActions = KeyboardActions(
-            onSearch = {
-                onSubmit()
-                keyboardController?.hide()
-            }
+            onSearch = { submit() }
         )
     )
 }
 
 
-/**
- * Local suggestions dropdown (shown during typing with 3+ chars).
- */
+/** Local suggestions live in the page, immediately below the search field. */
 @Composable
-private fun LocalSuggestionsSection(
+internal fun LocalSuggestionsSection(
     result: com.aura.music.data.repository.HybridSearchResult?,
     onSelectTrack: (TrackListRow) -> Unit,
     onSelectArtist: (com.aura.music.data.local.ArtistBrowseRow) -> Unit,
     onSelectAlbum: (com.aura.music.data.local.AlbumBrowseRow) -> Unit,
-    onSelectOnlineTrack: (TrackSummary) -> Unit,
-    onSelectOnlineArtist: (ArtistSummary) -> Unit,
-    onSelectOnlineAlbum: (AlbumSummary) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     if (result == null) return
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(8.dp)
-    ) {
-        // Tracks
-        if (result.localTracks.isNotEmpty()) {
-            result.localTracks.take(3).forEach { track ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectTrack(track)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                track.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                track.artistName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+    val suggestions = buildList<Pair<com.aura.music.ui.search.SearchBrowseEntry, () -> Unit>> {
+        result.localArtists.take(2).forEach { artist ->
+            add(com.aura.music.ui.search.SearchBrowseEntry("artist:${artist.id}", artist.name, "Artiste", artist.pictureUri) to { onSelectArtist(artist) })
         }
-
-        // Online Tracks (Suggestions)
-        if (result.onlineTracks.isNotEmpty()) {
-            result.onlineTracks.take(3).forEach { track ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectOnlineTrack(track)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = BlazeOrange
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                track.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "Titre • ${track.displayArtistName} (En ligne)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+        result.localTracks.take(3).forEach { track ->
+            add(com.aura.music.ui.search.SearchBrowseEntry("track:${track.id}", track.title, track.artistName, track.coverUri) to { onSelectTrack(track) })
         }
-
-        // Artists
-        if (result.localArtists.isNotEmpty()) {
-            result.localArtists.take(2).forEach { artist ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectArtist(artist)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(
-                            artist.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
+        result.localAlbums.take(2).forEach { album ->
+            add(com.aura.music.ui.search.SearchBrowseEntry("album:${album.id}", album.title, album.artistName ?: "Album", album.coverUri) to { onSelectAlbum(album) })
         }
-
-        // Online Artists (Suggestions)
-        if (result.onlineArtists.isNotEmpty()) {
-            result.onlineArtists.take(2).forEach { artist ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectOnlineArtist(artist)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = BlazeOrange
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                artist.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "Artiste en ligne",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Albums
-        if (result.localAlbums.isNotEmpty()) {
-            result.localAlbums.take(2).forEach { album ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectAlbum(album)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                album.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                album.artistName ?: "Artiste inconnu",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Online Albums (Suggestions)
-        if (result.onlineAlbums.isNotEmpty()) {
-            result.onlineAlbums.take(2).forEach { album ->
-                androidx.compose.material3.Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            onSelectOnlineAlbum(album)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = BlazeOrange
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                album.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "Album • ${album.primaryArtistName} (En ligne)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+    }.take(5)
+    Column(modifier = modifier) {
+        suggestions.forEach { (row, select) ->
+            androidx.compose.runtime.key(row.id) {
+                SearchBrowseRow(row, row.id.startsWith("artist:")) { select() }
             }
         }
     }
 }
-
-
-
-
-/**
- * Online tracks section.
- */
-@Composable
-private fun OnlineTracksSection(
-    tracks: List<TrackSummary>,
-    onPlayTrack: (TrackSummary) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle(
-            "En ligne - Titres",
-            "Résultats du backend AURA"
-        )
-
-        tracks.take(5).forEach { track ->
-            androidx.compose.material3.Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .clickable { onPlayTrack(track) },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF1E1E1E))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val cover = track.coverUri
-                    if (cover != null) {
-                        AsyncImage(
-                            model = cover,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(6.dp)),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                        )
-                    } else {
-                        PlaceholderCover(modifier = Modifier.size(40.dp))
-                    }
-
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            track.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            track.displayArtistName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Online artists section.
- */
-@Composable
-private fun OnlineArtistsSection(
-    artists: List<ArtistSummary>,
-    onOpenArtist: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle(
-            "En ligne - Artistes",
-            "Résultats du backend AURA"
-        )
-
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(start = 0.dp)
-        ) {
-            items(artists.take(6), key = { it.id }) { artist ->
-                com.aura.music.ui.screens.SharedRailCard(
-                    title = artist.name,
-                    subtitle = "Artiste",
-                    imageUri = artist.pictureUri,
-                    gradientStartColor = Color(0xFF792BEE),
-                    imageShape = CircleShape,
-                    onClick = { onOpenArtist(artist.id) }
-                )
-            }
-            item { Spacer(modifier = Modifier.size(16.dp)) }
-        }
-    }
-}
-
-/**
- * Online albums section.
- */
-@Composable
-private fun OnlineAlbumsSection(
-    albums: List<AlbumSummary>,
-    onOpenAlbum: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle(
-            "En ligne - Albums",
-            "Résultats du backend AURA"
-        )
-
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(start = 0.dp)
-        ) {
-            items(albums.take(6), key = { it.id }) { album ->
-                com.aura.music.ui.screens.SharedRailCard(
-                    title = album.title,
-                    subtitle = album.primaryArtistName,
-                    imageUri = album.coverUri,
-                    gradientStartColor = Color(0xFFFF9E00),
-                    imageShape = RoundedCornerShape(20.dp),
-                    onClick = { onOpenAlbum(album.id) }
-                )
-            }
-            item { Spacer(modifier = Modifier.size(16.dp)) }
-        }
-    }
-}
-
-
-@Composable
-private fun HeroLocalTrackCard(track: TrackListRow, onPlay: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(ElevatedGraphite, HairlineDark)))
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val cover = track.coverUri
-            if (cover != null) {
-                AsyncImage(
-                    model = cover,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(80.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                PlaceholderCover(modifier = Modifier.size(80.dp))
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    track.artistName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-
 
 /**
  * Recent searches section.
@@ -1521,28 +702,24 @@ private fun RecentSearchesSection(
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "Recherches récentes",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold
+            "Récemment",
+            style = MaterialTheme.typography.titleMedium,
         )
 
         queries.forEach { query ->
-            Card(
+            androidx.compose.runtime.key(query) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectQuery(query) }
-                    .padding(vertical = 4.dp)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
                     Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text(query, style = MaterialTheme.typography.bodyMedium)
-                }
+                    Text(query, style = MaterialTheme.typography.bodyLarge)
+            }
             }
         }
     }
@@ -1648,6 +825,7 @@ private fun normalize(value: String): String {
 @Composable
 private fun SearchTrackRowItem(
     track: TrackListRow,
+    lookupIndex: TrackLookupIndex,
     tracks: List<TrackListRow>,
     onPlayTrack: (TrackListRow, List<TrackListRow>) -> Unit,
     onAddToQueue: (TrackListRow) -> Unit,
@@ -1718,14 +896,8 @@ private fun SearchTrackRowItem(
 
     val isLocalScanned = track.contentUri?.startsWith("content://") == true || track.contentUri?.startsWith("file://") == true || track.contentUri?.startsWith("/") == true
     val isDownloadedLocally = !track.contentUri.isNullOrBlank()
-    val isPresentInCloud = syncedCloudTrackIds.contains(track.id) ||
-        syncedCloudTrackIds.any { isDeezerTrackMatch(it, track.id) } ||
-        cloudFiles.any { cloud ->
-            isDeezerTrackMatch(cloud.trackId, track.id) ||
-            (cloud.title?.trim().equals(track.title.trim(), ignoreCase = true) &&
-             (cloud.artistName?.trim().equals(track.artistName?.trim(), ignoreCase = true) || track.artistName.isNullOrBlank() || cloud.artistName.isNullOrBlank()) &&
-             (cloud.albumTitle?.trim().equals(track.albumTitle?.trim(), ignoreCase = true) || track.albumTitle.isNullOrBlank() || cloud.albumTitle.isNullOrBlank()))
-        }
+
+    val isPresentInCloud = lookupIndex.isCloudSynced(track.id, track.title, track.artistName, track.albumTitle)
     val isAlreadySynced = isPresentInCloud
     val onUploadToCloudLambda = remember(track.id, isLocalScanned, isAlreadySynced) {
         if (isLocalScanned && !isAlreadySynced) {

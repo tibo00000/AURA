@@ -1,146 +1,43 @@
 # Downloads Screen Layout
 
-## Objectif
-Definir le layout canonique de l'ecran `Downloads`, qui suit les jobs de disponibilite hors-ligne, expose les actions de reprise et permet la lecture directe d'un fichier rapatrie dans le stockage prive de l'application.
+## Rôle et composition actuelle
 
-## Structure racine
-- `RouteScaffold`
-- titre : `Telechargements`
-- bouton TopBar `Refresh` pour `forceRefresh()`
-- contenu vertical :
-  - bandeau d'erreur non bloquant si `errorMessage != null`
-  - `LazyColumn` principale
-  - dialogue de resolution YouTube Music si un job demande un choix utilisateur
+`DownloadsScreen` dans `LibraryAndDetailsScreens.kt` utilise `RouteScaffold`,
+le titre Téléchargements, un retour et les actions Rafraîchir / Vider la file
+d'attente. Le shell garde le mini-lecteur et la navigation de l'application.
 
-## Ordre vertical
-```mermaid
-flowchart TD
-    A["RouteScaffold: Telechargements"] --> B["Error banner optionnel"]
-    B --> C["HeroIdentityCard Downloads"]
-    C --> D["FilterRow"]
-    D --> E["Empty state ou liste de jobs"]
-    E --> F["YtmProposalsDialog optionnel"]
-```
+Contenu vertical : bandeau d'erreur facultatif, compteur de titres, puis liste
+commune des traitements ou état vide. Chaque job utilise sa clé stable `jobId`.
+Le nombre affiché est celui des traitements connus. Aucune acquisition n'est
+créée par l'ouverture de l'écran.
 
-## Header hero
-- composant : `HeroIdentityCard`
-- titre : `Downloads`
-- sous-texte : gestion et lecture des pistes hors-ligne en temps reel
-- degrade : orange AURA vers noir profond
+## Ligne d'un traitement
 
-## Filtres
-- composant : `FilterRow`
-- onglets visibles :
-  - `En cours (N)`
-  - `Termines (N)`
-  - `Erreurs (N)`
-- `En cours` regroupe les statuts `queued`, `requires_resolution` et `running`
-- `Termines` regroupe `succeeded`
-- `Erreurs` regroupe `failed` et `cancelled`
-- l'onglet selectionne est stocke dans `DownloadsUiState.selectedTab`
+Carte graphite, pochette44dp ou placeholder, titre `titleSmall` et artiste
+`bodySmall`, sur une ligne chacun. Les actions gardent leurs parcours existants.
 
-## Bandeau d'erreur
-- visible quand `DownloadsUiState.errorMessage` est non nul
-- carte pleine largeur avec fond rouge sombre
-- titre : `Erreur de synchronisation`
-- message : texte d'erreur courant
-- bouton `Close` pour `dismissError()`
-- l'erreur ne masque pas les jobs deja connus localement
+- `running` : `DownloadJobProgress`, libellé et pourcentage connus au-dessus
+  d'une barre pleine largeur de6dp. Accent orange, piste graphite relevée et
+  transition250ms entre les valeurs réellement reçues. Sans progression positive
+  finie : Préparation… et barre indéterminée, sans afficher0%.
+- `queued` : Dans la file d'attente…
+- `requires_resolution` : Choix de version requis, action Choisir.
+- `failed` : message et accès au détail de l'erreur, reprise disponible.
+- `cancelled` : reprise disponible.
+- `succeeded` : Téléchargé avec succès, action Lire et changement de version
+  audio selon les callbacks existants.
 
-## Empty states
-- composant : `DownloadStateCard`
-- chaque filtre possede son message dedie :
-  - `En cours` : aucune progression active
-  - `Termines` : aucun download finalise
-  - `Erreurs` : pas d'erreur de job
-- l'ancien libelle `En attente` reste un fallback de compatibilite, mais l'UI courante expose `En cours`
+## États et dialogues
 
-## DownloadJobRow
+Le bandeau Erreur de synchronisation reste non bloquant et peut être fermé.
+La liste vide affiche Aucun téléchargement et indique où apparaîtront les tâches.
+Vider la file demande confirmation avant réinitialisation de l'historique et
+conserve les fichiers déjà enregistrés. La résolution YouTube Music et le détail
+d'erreur utilisent leurs dialogues existants ; les contrats d'identité, de
+remplacement audio et de récupération restent décrits dans `downloads.md`.
 
-### Conteneur
-- `Card` pleine largeur
-- padding horizontal 16.dp
-- fond de ligne `#1E1E1E`
-- coins 12.dp
-- layout en `Row`
+## Vérification
 
-### Visuel
-- cover 44.dp si `coverUri` existe
-- placeholder AURA sinon
-- coins 6.dp
-
-### Informations
-- titre en `titleSmall`, semi-bold, une ligne
-- artiste en `bodySmall`, une ligne
-- etat affiche sous l'artiste selon `job.status`
-
-### Etats de ligne
-- `running`
-  - `LinearProgressIndicator`
-  - progression `progressPercent / 100`
-  - pourcentage affiche a droite
-- `queued`
-  - texte : `Dans la file d'attente...`
-- `requires_resolution`
-  - texte accent orange : `Choix de version requis`
-  - action `Choisir`
-- `failed`
-  - texte rouge : `Erreur : ...`
-  - action `Reessayer`
-- `cancelled`
-  - action `Reessayer`
-- `succeeded`
-  - texte vert : `Telecharge avec succes`
-  - action `Lire`
-
-### Actions trailing
-- `failed` et `cancelled` : bouton `Refresh`, appelle `retryDownload(jobId)`
-- `requires_resolution` : bouton compact `Choisir`, charge les candidats puis ouvre le dialogue
-- `succeeded` : bouton `PlayArrow`, lance le player avec le contexte `downloads`
-- `queued` et `running` : pas d'action trailing dans l'UI courante
-
-## Lecture d'un download termine
-- le fichier physique attendu est `context.filesDir/downloads/{trackId}.mp3`
-- l'UI verifie l'existence du fichier et sa taille avant de construire le `contentUri`
-- la piste est convertie en `TrackListRow` minimal puis jouee avec :
-  - `contextType = "downloads"`
-  - `contextId = "downloads"`
-  - `contextTracks = listOf(trackRow.toQueuedTrack())`
-  - `startIndex = 0`
-
-## YtmProposalsDialog
-- utilise quand le backend retourne un job `requires_resolution`
-- hauteur maximale : 80% de l'ecran
-- etats internes :
-  - chargement des candidats
-  - aucun candidat
-  - liste de candidats
-- chaque candidat affiche :
-  - miniature ou placeholder
-  - titre
-  - artiste et album si disponible
-  - duree si disponible
-- cliquer un candidat appelle `resolveJob(jobId, videoId)` puis ferme le dialogue
-- bouton secondaire : `Annuler`
-
-## StateFlow
-```kotlin
-data class DownloadsUiState(
-    val selectedTab: String = "En cours",
-    val jobs: List<DownloadJobRowModel> = emptyList(),
-    val queuedCount: Int = 0,
-    val runningCount: Int = 0,
-    val succeededCount: Int = 0,
-    val failedCount: Int = 0,
-    val isSyncing: Boolean = false,
-    val errorMessage: String? = null
-)
-```
-
-## Regles fonctionnelles
-- l'ecran synchronise les jobs actifs au demarrage
-- le polling backend demarre quand le ViewModel est actif
-- le polling est arrete dans `onCleared()`
-- la liste observe `Room` via `getAllJobsWithTrack()`
-- les erreurs reseau restent non bloquantes
-- les jobs termines doivent rester lisibles meme si le rafraichissement backend echoue
+Rendu Android natif et tests pour progression inconnue,0, négative, non finie,
+42 et dépassement100%. Le téléphone inspecté présentait241 traitements terminés,
+sans acquisition active ; aucun job artificiel n'a été créé pour ces contrôles.

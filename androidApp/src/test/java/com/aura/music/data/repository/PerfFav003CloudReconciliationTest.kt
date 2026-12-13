@@ -17,6 +17,9 @@ import com.aura.music.data.local.PlaylistItemEntity
 import com.aura.music.data.local.TrackEntity
 import com.aura.music.data.local.TrackLikeEntity
 import com.aura.music.data.local.TrackMediaLinkEntity
+import com.aura.music.data.media.MediaStoreAudioDataSource
+import com.aura.music.data.network.AuraApiService
+import com.aura.music.ui.utils.TrackLookupIndex
 import com.aura.music.data.network.ApiError
 import com.aura.music.data.network.AuraResponse
 import com.aura.music.data.network.KtorAuraApiService
@@ -95,6 +98,8 @@ class PerfFav003CloudReconciliationTest {
             name = File(temp.root, "perf-fav-003.db").absolutePath,
             factory = { AuraDatabaseConstructor.initialize() }
         ).setDriver(AndroidSQLiteDriver()).build()
+        // Schema/native SQLite initialization is fixture setup, not fetch coalescing latency.
+        runBlocking { db.trackDao().getAllTracks() }
     }
 
     @After
@@ -111,8 +116,25 @@ class PerfFav003CloudReconciliationTest {
             nowSeconds = { 1000L }
         )
 
+    @Test fun discoveryInventoryStaysPlayableWithoutPollutingLibraryAndPreservesExplicitLikes() = runBlocking {
+        val auth = newAuthManager("A")
+        val item = SyncedFileResponseData(trackId = "trk_mix_fixture", title = "Song", artistName = "Artist",
+            isrc = "FR9W12600001", libraryVisible = false)
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(listOf(item)))) }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertTrue(db.trackDao().getAllTracks().isEmpty())
+        assertTrue(repo.isCloudTrackSynced(item.trackId))
+        assertEquals("FR9W12600001", db.trackDao().getTrackById(item.trackId)!!.isrc)
+        db.trackLikeDao().insertLike(TrackLikeEntity(item.trackId, 1))
+        db.trackLikeDao().setTrackIsLiked(item.trackId, true, 1)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(listOf(item.trackId), db.trackDao().getAllTracks().map { it.id })
+        assertEquals("FR9W12600001", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+    }
+
     private fun newCloudRepo(
         auth: AuthSessionManager,
+        onChanged: () -> Unit = {},
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData
     ): CloudFileRepository {
         val client = HttpClient(MockEngine { request ->
@@ -127,7 +149,8 @@ class PerfFav003CloudReconciliationTest {
             apiService = apiService,
             context = context,
             authTokenProvider = { auth.getBearerHeader() },
-            authSessionManagerProvider = { auth }
+            authSessionManagerProvider = { auth },
+            onLibraryChanged = onChanged,
         )
     }
 
@@ -146,6 +169,225 @@ class PerfFav003CloudReconciliationTest {
             status = HttpStatusCode.OK,
             headers = headersOf(HttpHeaders.ContentType, "application/json")
         )
+    }
+
+    @Test
+    fun isrcIsCapturedOnceAndSurvivesLegacyAndContradictoryCloudResponses() = runBlocking {
+        val auth = newAuthManager("A")
+        var item = SyncedFileResponseData(trackId = "trk_isrc_fixture", title = "Song", artistName = "Artist",
+            recordingMetadata = com.aura.music.data.network.RecordingMetadataDto("gb-duw-00-00059"))
+        var requests = 0
+        val repo = newCloudRepo(auth) {
+            requests++
+            jsonOk(AuraResponse(data = SyncedFileListResponseData(listOf(item))))
+        }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        item = item.copy(recordingMetadata = null, isrc = null)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        item = item.copy(isrc = "FR9W12600001")
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("GBDUW0000059", db.trackDao().getRawTrackById(item.trackId)!!.isrc)
+        assertEquals(1, db.trackDao().getTrackCount())
+        assertEquals(3, requests)
+    }
+
+    @Test
+    fun cloudAdditionDatesRepairRecentOrderAndIgnoreLaterMetadataChanges() = runBlocking {
+        val auth = newAuthManager("A")
+        var changes = 0
+        fun track(id: String, createdAt: Long, source: String = "cloud") = TrackEntity(
+            id = id, primaryArtistId = null, albumId = null, title = id, normalizedTitle = id,
+            displayArtistName = "Khali", canonicalAudioSourceType = source, isLiked = true,
+            isDownloadedByAura = false, createdAt = createdAt, updatedAt = 10,
+        )
+        db.trackDao().upsertTrack(track("repaired", 2_000_000_000_000))
+        var items = listOf(
+            SyncedFileResponseData(trackId = "repaired", title = "repaired", artistName = "Khali",
+                uploadedAt = "2026-11-01T12:00:00Z", updatedAt = "2026-12-01T22:00:00Z"),
+            SyncedFileResponseData(trackId = "new-download", title = "new-download", artistName = "Khali",
+                uploadedAt = "2026-12-01T12:00:00+00:00"),
+            SyncedFileResponseData(trackId = "restored", title = "restored", artistName = "Khali",
+                uploadedAt = "2026-11-15T13:00:00+01:00"),
+        )
+        val repo = newCloudRepo(auth, onChanged = { changes++ }) {
+            jsonOk(AuraResponse(data = SyncedFileListResponseData(items)))
+        }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(java.time.Instant.parse("2026-11-01T12:00:00Z").toEpochMilli(),
+            db.trackDao().getRawTrackById("repaired")!!.createdAt)
+        assertEquals(listOf("new-download", "restored", "repaired"),
+            db.trackDao().getAllTracks().sortedByDescending { it.createdAt }.map { it.id })
+        assertTrue(db.trackDao().getRawTrackById("repaired")!!.isLiked)
+        val before = db.trackDao().getAllTracks().associateBy { it.id }
+        val firstChanges = changes
+        items = items.map { it.copy(updatedAt = "2026-12-02T12:00:00Z") }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(before, db.trackDao().getAllTracks().associateBy { it.id })
+        assertEquals(firstChanges, changes)
+        // Re-uploading retagged bytes can refresh uploaded_at on the server.
+        // This is still the same library entry and must not promote it.
+        items = items.map { it.copy(uploadedAt = "2026-12-03T12:00:00Z") }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(before, db.trackDao().getAllTracks().associateBy { it.id })
+        assertEquals(firstChanges, changes)
+    }
+
+    @Test
+    fun missingCloudDateAndLocalAudioKeepTheirExistingAdditionDate() = runBlocking {
+        val auth = newAuthManager("A")
+        for (id in listOf("missing", "invalid", "local")) {
+            db.trackDao().upsertTrack(TrackEntity(
+                id = id, primaryArtistId = null, albumId = null, title = id, normalizedTitle = id,
+                displayArtistName = "Khali", canonicalAudioSourceType = if (id == "local") "local" else "cloud",
+                isLiked = true, isDownloadedByAura = false, createdAt = 123, updatedAt = 456,
+            ))
+        }
+        val items = listOf(
+            SyncedFileResponseData(trackId = "missing", title = "missing", artistName = "Khali"),
+            SyncedFileResponseData(trackId = "invalid", title = "invalid", artistName = "Khali", uploadedAt = "not-a-date"),
+            SyncedFileResponseData(trackId = "local", title = "local", artistName = "Khali", uploadedAt = "2026-12-01T12:00:00Z"),
+        )
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(items))) }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        for (id in listOf("missing", "invalid", "local")) {
+            assertEquals(123L, db.trackDao().getRawTrackById(id)!!.createdAt)
+            assertEquals(456L, db.trackDao().getRawTrackById(id)!!.updatedAt)
+        }
+    }
+
+    @Test
+    fun completedPlaylistAcquisition_refreshesWarmLibraryAndSearch_withoutRepeatedInvalidation() = runBlocking {
+        val auth = newAuthManager("A")
+        val unusedApi = java.lang.reflect.Proxy.newProxyInstance(
+            AuraApiService::class.java.classLoader, arrayOf(AuraApiService::class.java)
+        ) { _, _, _ -> error("Local search must not request the network") } as AuraApiService
+        val library = LocalLibraryRepository(
+            database = db,
+            mediaStoreAudioDataSource = MediaStoreAudioDataSource(context),
+            syncRepositoryProvider = { error("Unused in local search") },
+            apiService = unusedApi,
+            context = context,
+        )
+        val trackId = "spotify:track:paroboy"
+        db.trackDao().upsertTrack(TrackEntity(
+            id = trackId, primaryArtistId = null, albumId = null,
+            title = "paroboy", normalizedTitle = "paroboy", displayArtistName = "disiz",
+            displayAlbumTitle = "on s'en rappellera pas", durationMs = 207_666L,
+            canonicalAudioSourceType = "online", isLiked = false, isDownloadedByAura = false,
+            createdAt = 10L, updatedAt = 10L,
+        ))
+        val oldIndex = library.getOrBuildSearchIndex()
+        assertTrue(library.searchLocalTracks("paroboy").isEmpty())
+        var items = emptyList<SyncedFileResponseData>()
+        var invalidations = 0
+        val repo = newCloudRepo(auth, onChanged = {
+            invalidations++
+            library.invalidateSearchIndex()
+        }) { jsonOk(AuraResponse(data = SyncedFileListResponseData(items))) }
+        assertTrue(repo.getOrFetchCloudFiles().isSuccess)
+        items = listOf(SyncedFileResponseData(
+            trackId = trackId, title = "paroboy", artistName = "disiz",
+            albumTitle = "on s'en rappellera pas", durationMs = 207_666L,
+        ))
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("cloud", db.trackDao().getRawTrackById(trackId)?.canonicalAudioSourceType)
+        assertTrue(library.getAllTracks().any { it.id == trackId })
+        assertEquals(trackId, library.searchLocalTracks("paroboy").single().id)
+        assertTrue(repo.syncedTrackIds.value.contains(trackId))
+        val index = TrackLookupIndex.buildCloudOnly(repo.cachedCloudFiles.value, repo.syncedTrackIds.value)
+        assertFalse(index.isCloudSynced("deezer:track:other-id", "paroboy", "disiz", "on s'en rappellera pas"))
+        assertEquals(trackId, index.findCloudMatch("deezer:track:other-id", "paroboy", "disiz", "on s'en rappellera pas")?.trackId)
+        val freshIndex = library.getOrBuildSearchIndex()
+        assertFalse(oldIndex === freshIndex)
+        assertEquals(1, invalidations)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(1, invalidations)
+        assertTrue(freshIndex === library.getOrBuildSearchIndex())
+    }
+
+    @Test fun musicalRepairPreservesTargetLabelsAndDoesNotMatchDurationAlone() = runBlocking {
+        val auth = newAuthManager("A")
+        db.trackDao().upsertTrack(TrackEntity("local-edition", null, null, "Provider labels", "provider labels", "Artist",
+            displayAlbumTitle = "Album", durationMs = 180000, coverUri = "https://example.invalid/cover.jpg",
+            canonicalAudioSourceType = "local", isLiked = false, isDownloadedByAura = false, createdAt = 1, updatedAt = 1, isrc = "GBDUW0000059"))
+        val items = listOf(
+            SyncedFileResponseData(trackId = "target", title = "My title", artistName = "My artist", albumTitle = "Album", isrc = "GBDUW0000059"),
+            SyncedFileResponseData(trackId = "duration-only", durationMs = 180000),
+            SyncedFileResponseData(trackId = "other-code", title = "Provider labels", artistName = "Artist", albumTitle = "Album", isrc = "FR9W12600001"),
+        )
+        val writes = mutableListOf<com.aura.music.data.network.SyncedFileMetadataUpdateRequest>()
+        val repo = newCloudRepo(auth) { request ->
+            if (request.url.encodedPath.endsWith("/batch-metadata")) {
+                val body = (request.body as io.ktor.http.content.OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                writes.addAll(json.decodeFromString<List<com.aura.music.data.network.SyncedFileMetadataUpdateRequest>>(body))
+                respond("""{"data":{"updated_count":1}}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            } else jsonOk(AuraResponse(data = SyncedFileListResponseData(items)))
+        }
+        assertTrue(repo.repairAndSyncAllCloudMetadata().last().isSuccess)
+        assertEquals(listOf("target"), writes.map { it.trackId })
+        assertEquals("My title", writes.single().title)
+        assertEquals("My artist", writes.single().artistName)
+        assertEquals("Album", writes.single().albumTitle)
+    }
+
+    @Test
+    fun sourceSnapshotTrackGetsMissingArtistPageWithoutOverwritingManualMetadata() = runBlocking {
+        val auth = newAuthManager("A")
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(emptyList()))) }
+        val track = TrackEntity(
+            id = "cloud:source-snapshot", primaryArtistId = null, albumId = null,
+            title = "Monde", normalizedTitle = "monde", displayArtistName = "Luidji, Ryan Koffi",
+            displayAlbumTitle = "Saison 00", canonicalAudioSourceType = "online",
+            isLiked = false, isDownloadedByAura = false,
+            createdAt = 1L, updatedAt = 1L,
+        )
+        db.trackDao().upsertTrack(track)
+        val item = SyncedFileResponseData(trackId = track.id, title = track.title,
+            artistName = track.displayArtistName, albumTitle = track.displayAlbumTitle,
+            artistId = "artist:luidji, ryan koffi", albumId = "album:saison-00")
+        repo.reconcileCloudTracksWithDatabase(listOf(item))
+        val attached = requireNotNull(db.trackDao().getRawTrackById(track.id))
+        assertEquals(item.artistId, attached.primaryArtistId)
+        assertEquals(item.albumId, attached.albumId)
+        assertNotNull(db.artistDao().getArtistDetail(requireNotNull(item.artistId)))
+        repo.reconcileCloudTracksWithDatabase(listOf(item))
+        assertEquals(attached, db.trackDao().getRawTrackById(track.id))
+        db.trackDao().upsertTrack(attached.copy(primaryArtistId = null, albumId = null,
+            displayArtistName = "Manual artist", displayAlbumTitle = "Manual album"))
+        repo.reconcileCloudTracksWithDatabase(listOf(item))
+        val manual = requireNotNull(db.trackDao().getRawTrackById(track.id))
+        assertNull(manual.primaryArtistId)
+        assertNull(manual.albumId)
+        assertEquals("Manual artist", manual.displayArtistName)
+        assertEquals("Manual album", manual.displayAlbumTitle)
+    }
+
+    @Test
+    fun explicitCloudArtistCorrectionAppliesOnceAndPreservesALaterManualChoice() = runBlocking {
+        val auth = newAuthManager("A")
+        val oldId = "artist:wrong"
+        val newId = "artist:correct"
+        db.artistDao().insertArtistsIgnore(listOf(com.aura.music.data.local.ArtistEntity(
+            oldId, "Wrong artist", "wrong artist", createdAt = 1, updatedAt = 1)))
+        val track = TrackEntity("cloud:correction", oldId, null, "Song", "song", "Wrong artist",
+            canonicalAudioSourceType = "cloud", isLiked = true, isDownloadedByAura = false,
+            createdAt = 1, updatedAt = 1)
+        db.trackDao().upsertTrack(track)
+        val item = SyncedFileResponseData(trackId = track.id, title = track.title, artistName = "Correct artist",
+            artistId = newId, artistCorrection = com.aura.music.data.network.CloudArtistCorrection("Wrong artist", oldId))
+        val repo = newCloudRepo(auth) { jsonOk(AuraResponse(data = SyncedFileListResponseData(listOf(item)))) }
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        val fixed = requireNotNull(db.trackDao().getRawTrackById(track.id))
+        assertEquals("Correct artist", fixed.displayArtistName)
+        assertEquals(newId, fixed.primaryArtistId)
+        assertTrue(fixed.isLiked)
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals(fixed, db.trackDao().getRawTrackById(track.id))
+        db.trackDao().upsertTrack(fixed.copy(displayArtistName = "My manual artist"))
+        assertTrue(repo.getOrFetchCloudFiles(forceRefresh = true).isSuccess)
+        assertEquals("My manual artist", db.trackDao().getRawTrackById(track.id)?.displayArtistName)
     }
 
     @Test

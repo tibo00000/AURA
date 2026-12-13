@@ -1,5 +1,9 @@
 package com.aura.music.data.repository
 
+import com.aura.music.domain.identity.mergeIsrc
+import com.aura.music.domain.identity.normalizeIsrc
+import com.aura.music.data.network.targetIsrc
+import com.aura.music.data.playlist.PlaylistRecordingIdentity
 import com.aura.music.data.local.AlbumEntity
 import com.aura.music.data.local.AlbumBrowseRow
 import com.aura.music.data.local.AlbumDetailRow
@@ -23,6 +27,7 @@ import com.aura.music.data.media.MediaStoreAudioDataSource
 import com.aura.music.data.media.UriPathParser
 import com.aura.music.data.network.AuraApiService
 import com.aura.music.data.network.NetworkPolicyChecker
+import com.aura.music.data.network.AndroidServiceSettings
 import android.util.Log
 import androidx.room3.useWriterConnection
 import androidx.room3.immediateTransaction
@@ -32,12 +37,22 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.aura.music.domain.search.LocalSearchEngine
 import com.aura.music.domain.search.LocalSearchIndex
 import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
 
 data class LibraryDashboardSummary(
     val hasAudioPermission: Boolean,
@@ -71,10 +86,199 @@ class LocalLibraryRepository(
     private val cloudFileRepositoryProvider: (() -> CloudFileRepository)? = null,
     private val apiService: AuraApiService,
     private val context: android.content.Context,
+    private val authSessionManagerProvider: () -> com.aura.music.core.AuthSessionManager = { com.aura.music.core.AuthSessionManager.getInstance(context) },
 ) {
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    internal val weeklyMixSession get() = authSessionManagerProvider()
+    private val mixProfileMutex = Mutex()
+    private var profileOwner: com.aura.music.core.AuthSessionManager.Scope? = null
+    private val sentProfiles = mutableMapOf<Boolean, com.aura.music.data.network.WeeklyProfile>()
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    internal val homeState by lazy {
+        com.aura.music.data.repository.HomeStateStore(object : com.aura.music.data.repository.HomeDataSource {
+            override suspend fun resume() = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val playlists = async { getPlaylists(8).map { playlist ->
+                        async { ResumeItem.Playlist(playlist, getPlaylistCoverPreviews(playlist.id)) }
+                    }.map { it.await() } }
+                    val albums = async { getBrowseAlbums(8) }
+                    val artists = async { getBrowseArtists(8) }
+                    buildList {
+                        add(ResumeItem.Favorites); addAll(playlists.await())
+                        albums.await().forEach { add(ResumeItem.Album(it)) }
+                        artists.await().forEach { add(ResumeItem.Artist(it)) }
+                    }
+                }
+            }
+            override suspend fun likedCount() = getLikedTrackCount()
+            override suspend fun recent() = recentCloudTracks()
+            override suspend fun mix(exploration: Boolean, renew: Boolean): com.aura.music.data.network.WeeklyMixData {
+                if (!NetworkPolicyChecker.isConnected(context)) throw java.io.IOException("Offline")
+                return loadWeeklyMix(register = renew, refresh = renew, exploration = exploration)
+            }
+            override suspend fun localReady(mix: com.aura.music.data.network.WeeklyMixData) = localMixAvailable(mix)
+            override suspend fun profiles() {
+                for (exploration in listOf(false, true)) loadWeeklyMix(register = true, exploration = exploration)
+            }
+        }, weeklyMixSession.sessionScope, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { store ->
+            repositoryScope.launch {
+                searchIndexRevision.drop(1).debounce(1_500).collect {
+                    withContext(Dispatchers.Main.immediate) { store.refreshLocal(changed = true); store.updateProfiles() }
+                }
+            }
+        }
+    }
+
+    private suspend fun recentCloudTracks() = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = apiService.recentCloudAudio(lease.bearer)
+        check(weeklyMixSession.isCurrent(owner))
+        val items = response.data?.takeIf { response.error == null }?.items ?: error("Acquisitions indisponibles")
+        items.distinctBy { it.id }.take(4).map { item ->
+            val local = database.trackDao().getTrackById(item.id)
+            TrackListRow(item.id, item.artistId ?: local?.artistId, item.albumId ?: local?.albumId,
+                item.title ?: local?.title ?: "Titre inconnu", item.artistName ?: local?.artistName ?: "Artiste inconnu",
+                item.albumTitle ?: local?.albumTitle, local?.contentUri, item.durationMs ?: local?.durationMs,
+                item.coverUri ?: local?.coverUri, local?.isLiked == true, isrc = item.isrc ?: local?.isrc)
+        }.also { check(weeklyMixSession.isCurrent(owner)) }
+    }
+
+    internal suspend fun localMixAvailable(mix: com.aura.music.data.network.WeeklyMixData): Boolean = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.sessionScope.value ?: return@withContext false
+        if (mix.status != "ready" || mix.tracks.size != 30 || mix.tracks.map { it.id }.distinct().size != 30) return@withContext false
+        val readable = mix.tracks.all { track ->
+            val uri = database.trackDao().getTrackById(track.id)?.contentUri ?: return@all false
+            localUriReadable(uri)
+        }
+        readable && weeklyMixSession.isCurrent(owner)
+    }
+
+    private fun localUriReadable(uri: String?): Boolean = try {
+        uri != null && context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.read() != -1 } == true
+    } catch (_: Exception) { false }
+
+    suspend fun loadWeeklyMix(register: Boolean = false, refresh: Boolean = false, exploration: Boolean = false): com.aura.music.data.network.WeeklyMixData = withContext(Dispatchers.IO) {
+        val auth = weeklyMixSession
+        val owner = auth.captureScope()
+        val lease = auth.validSession(scope = owner)
+        val response = if (register || refresh) mixProfileMutex.withLock {
+            // Apply the server's discovery visibility before building library exclusions.
+            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles()?.getOrThrow()
+            check(auth.isCurrent(owner))
+            val all = database.trackDao().getAllTracks()
+            check(all.size <= 50000) { "Bibliothèque trop grande pour ce premier mix expérimental." }
+            val liked = database.trackDao().getLikedTracks()
+            val recent = getRecentPlaybackHistory(50)
+            val identities = database.trackArtistDao().getArtistIdentities().associateBy { it.id }
+            val credits = database.trackArtistDao().getAllCredits().groupBy { it.trackId }
+            val weights = linkedMapOf<String, Int>()
+            fun add(rows: List<TrackListRow>, weight: Int) {
+                for (row in rows) {
+                    val ids = credits[row.id]?.map { it.artistId }.orEmpty().ifEmpty { listOfNotNull(row.artistId) }
+                    for (id in ids) weights[id] = weights.getOrDefault(id, 0) + weight
+                }
+            }
+            add(liked, 4); add(recent, 8)
+            if (exploration || weights.isEmpty()) add(all, 1)
+            val seeds = weights.entries.sortedWith(compareByDescending<Map.Entry<String,Int>> { it.value }.thenBy { it.key })
+                .mapNotNull { (id, _) -> identities[id]?.let { artist ->
+                    val parts = runCatching { String(java.util.Base64.getUrlDecoder().decode(id.removePrefix("art_")), Charsets.UTF_8).split(':') }.getOrNull()
+                    val deezerId = parts?.takeIf { it.size == 4 && it[1] == "artist" && it[2] == "deezer" }?.get(3)?.takeIf { it.matches(Regex("[1-9][0-9]*")) }
+                    com.aura.music.data.network.WeeklySeed(artist.name.take(250), deezerId, if (exploration) weights[id]?.toDouble() else null)
+                } }.distinctBy { it.deezerId ?: "name:${it.name.lowercase()}" }.take(20)
+            val profile = com.aura.music.data.network.WeeklyProfile(
+                seeds, all.map { it.id }.distinct().take(50000), all.map { it.title.take(250) }.filter { it.isNotBlank() }.distinct().take(50000),
+                all.mapNotNull { track -> normalizeIsrc(track.isrc)?.let { code ->
+                    com.aura.music.data.network.WeeklyKnownTrack(track.id, track.title.take(250), code)
+                } }.take(50000))
+            if (profileOwner != owner) { sentProfiles.clear(); profileOwner = owner }
+            if (!refresh && sentProfiles[exploration] == profile) {
+                if (exploration) apiService.explorationMix(lease.bearer) else apiService.weeklyMix(lease.bearer)
+            } else {
+                val result = if (exploration) apiService.registerExplorationMix(lease.bearer, profile, refresh)
+                    else apiService.registerWeeklyMix(lease.bearer, profile, refresh)
+                if (result.error == null && result.data != null && auth.isCurrent(owner)) sentProfiles[exploration] = profile
+                result
+            }
+        } else if (exploration) apiService.explorationMix(lease.bearer) else apiService.weeklyMix(lease.bearer)
+        if (!auth.isCurrent(owner)) throw com.aura.music.core.SessionUnavailableException()
+        response.data?.takeIf { response.error == null } ?: error("Le mix est temporairement indisponible.")
+    }
+
+    suspend fun addWeeklyTrackToLibrary(trackId: String) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = apiService.addWeeklyTrackToLibrary(lease.bearer, com.aura.music.data.network.WeeklyLibraryAddition(trackId))
+        check(weeklyMixSession.isCurrent(owner))
+        check(response.error == null && response.data?.libraryVisible != false && response.data != null)
+        cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+    }
+
+    suspend fun weeklyFeedback(trackId: String, vote: Int? = null, exploration: Boolean = false) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = if (exploration && vote == null) apiService.explorationFeedback(lease.bearer, trackId)
+            else if (exploration) apiService.setExplorationFeedback(lease.bearer, com.aura.music.data.network.WeeklyFeedbackRequest(trackId, vote!!))
+            else if (vote == null) apiService.weeklyFeedback(lease.bearer, trackId)
+            else apiService.setWeeklyFeedback(lease.bearer, com.aura.music.data.network.WeeklyFeedbackRequest(trackId, vote))
+        check(weeklyMixSession.isCurrent(owner))
+        val result = response.data?.takeIf { response.error == null } ?: error("Avis indisponible")
+        if (vote == 1) cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+        result
+    }
+
+    suspend fun weeklyMixQueue(mix: com.aura.music.data.network.WeeklyMixData, withFavorites: Boolean, exploration: Boolean = false): List<TrackListRow> = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        var offline = !NetworkPolicyChecker.isConnected(context)
+        val current = if (offline) {
+            check(localMixAvailable(mix)) { "Connexion nécessaire pour écouter ce mix." }
+            mix
+        } else (try { loadWeeklyMix(exploration = exploration) }
+            catch (e: java.io.IOException) {
+                if (!localMixAvailable(mix)) throw e
+                offline = true
+                mix
+            }).also {
+            check(it.status == "ready" && it.week == mix.week &&
+                (mix.generationId == null || it.generationId == mix.generationId) &&
+                it.tracks.map { t -> t.id } == mix.tracks.map { t -> t.id }) { "Le mix est en préparation." }
+        }
+        // Full reconciliation is needed only for a newly prepared mix that Room
+        // has not seen yet, never on every play or Home visit.
+        if (current.tracks.any { database.trackDao().getTrackById(it.id) == null })
+            cloudFileRepositoryProvider?.invoke()?.getOrFetchCloudFiles(forceRefresh = true)?.getOrThrow()
+        check(weeklyMixSession.isCurrent(owner))
+        val rows = current.tracks.filter { it.feedback != -1 }.map { database.trackDao().getTrackById(it.id) ?: error("La bibliothèque est en cours de synchronisation.") }
+        check(rows.isNotEmpty())
+        val queue = if (withFavorites) {
+            val favorites = database.trackDao().getLikedTracks().let { rows ->
+                if (offline) rows.filter { localUriReadable(it.contentUri) } else rows
+            }
+            val favoriteIds = favorites.mapTo(hashSetOf()) { it.id }
+            val distinct = com.aura.music.domain.identity.distinctMusicalRepresentatives(favorites + rows, { it.id }, { it.isrc })
+            com.aura.music.domain.player.discoverySequence(distinct.filter { it.id !in favoriteIds }, distinct.filter { it.id in favoriteIds })
+                .ifEmpty { favorites.shuffled() }
+        } else rows
+        check(weeklyMixSession.isCurrent(owner))
+        queue
+    }
+
+    suspend fun weeklyProcedure(exploration: Boolean = false) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.captureScope()
+        val lease = weeklyMixSession.validSession(scope = owner)
+        val response = if (exploration) apiService.explorationProcedure(lease.bearer) else apiService.weeklyProcedure(lease.bearer)
+        check(weeklyMixSession.isCurrent(owner))
+        response.data?.takeIf { response.error == null } ?: error("Préparation indisponible")
+    }
     private val syncRepository: SyncRepository get() = syncRepositoryProvider()
     private val searchIndexRef = AtomicReference<LocalSearchIndex?>(null)
+    private val searchIndexLock = Any()
+    private val searchIndexBuildMutex = Mutex()
+    private val _searchIndexRevision = MutableStateFlow(0L)
+    val searchIndexRevision = _searchIndexRevision.asStateFlow()
 
     private val localMediaScanner by lazy {
         com.aura.music.data.media.LocalMediaScanner(
@@ -98,7 +302,7 @@ class LocalLibraryRepository(
         PlaylistManager(
             database = database,
             syncRepositoryProvider = syncRepositoryProvider,
-            ensureTrackExists = { trackId, title, artistName, albumTitle, durationMs, coverUri, contextType ->
+            ensureTrackExists = { trackId, title, artistName, albumTitle, durationMs, coverUri, contextType, isrc ->
                 ensureTrackEntityExistsInTx(
                     trackId = trackId,
                     title = title,
@@ -107,6 +311,7 @@ class LocalLibraryRepository(
                     durationMs = durationMs,
                     coverUri = coverUri,
                     contextType = contextType,
+                    isrc = isrc,
                 )
             },
             cloudFileRepositoryProvider = cloudFileRepositoryProvider,
@@ -117,36 +322,39 @@ class LocalLibraryRepository(
     private fun getAuthToken(): String = com.aura.music.core.AuthSessionManager.getInstance(context).getBearerHeader()
 
     suspend fun getOrBuildSearchIndex(): LocalSearchIndex {
-        val cached = searchIndexRef.get()
-        if (cached != null) return cached
-
+        synchronized(searchIndexLock) { searchIndexRef.get()?.let { return it } }
         return withContext(Dispatchers.Default) {
-            val allTracks = database.trackDao().getAllTracks()
-            val allArtists = database.artistDao().getAllBrowseArtists()
-            val allAlbums = database.albumDao().getAllBrowseAlbums()
-
-            val built = LocalSearchIndex.build(allTracks, allArtists, allAlbums)
-            searchIndexRef.set(built)
-            built
+            searchIndexBuildMutex.withLock {
+                var ready: LocalSearchIndex? = null
+                while (ready == null) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    val revision = synchronized(searchIndexLock) {
+                        ready = searchIndexRef.get()
+                        _searchIndexRevision.value
+                    }
+                    if (ready != null) break
+                    val tracks = database.trackDao().getAllTracks()
+                    val artists = database.artistDao().getAllBrowseArtists()
+                    val albums = database.albumDao().getAllBrowseAlbums()
+                    val built = LocalSearchIndex.build(tracks, artists, albums)
+                    synchronized(searchIndexLock) {
+                        if (_searchIndexRevision.value == revision) {
+                            searchIndexRef.set(built)
+                            ready = built
+                        }
+                    }
+                }
+                requireNotNull(ready)
+            }
         }
     }
 
-    fun invalidateSearchIndex() {
+    fun invalidateSearchIndex() = synchronized(searchIndexLock) {
         searchIndexRef.set(null)
+        _searchIndexRevision.value += 1L
     }
     suspend fun ensureDefaults() = withContext(Dispatchers.IO) {
-        if (database.userSettingsDao().getSettings() == null) {
-            database.userSettingsDao().insertOrReplace(
-                UserSettingsEntity(
-                    id = DEFAULT_SETTINGS_ID,
-                    syncEnabled = false,
-                    onlineSearchEnabled = true,
-                    onlineSearchNetworkPolicy = "wifi_only",
-                    statsSyncNetworkPolicy = "wifi_only",
-                    lastSyncAt = null,
-                ),
-            )
-        }
+        automaticSettingsStore().prepare()
         sweepCorruptOrMissingMediaLinks()
     }
 
@@ -167,7 +375,7 @@ class LocalLibraryRepository(
 
     private suspend fun shouldSyncDirectly(): Boolean {
         val settings = database.userSettingsDao().getSettings()
-        return settings != null && settings.syncEnabled && NetworkPolicyChecker.isConnected(context)
+        return NetworkPolicyChecker.isSyncAllowed(settings, context)
     }
 
     private var ongoingScanDeferred: kotlinx.coroutines.Deferred<Int>? = null
@@ -235,26 +443,24 @@ class LocalLibraryRepository(
     suspend fun getRecentTracks(limit: Int = 12): List<TrackListRow> =
         withContext(Dispatchers.IO) { database.trackDao().getRecentTracks(limit) }
 
-    suspend fun recordHistoryItem(
-        trackId: String,
-        contextType: String? = null,
-        contextId: String? = null
-    ) = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val historyId = "history_item:${UUID.randomUUID()}"
-        syncRepository.recordLocalOperation(
-            entityType = "history_item",
-            entityId = historyId,
-            operationType = "create",
-            payload = mapOf(
-                "track_id" to trackId,
-                "played_at" to formatMillisToIsoDate(now),
-                "completion_percent" to 1.0,
-                "was_skipped" to false,
-                "source_context_type" to contextType,
-                "source_context_id" to contextId
-            )
-        )
+    /** Persist target metadata for history/restoration, never the URI or identity of an equivalent audio. */
+    internal suspend fun rememberPlaybackTargets(tracks: List<com.aura.music.domain.player.QueuedTrack>, isCurrent: () -> Boolean) = withContext(Dispatchers.IO) {
+        database.useWriterConnection { transactor ->
+            transactor.immediateTransaction {
+                for (track in tracks.distinctBy { it.trackId }) {
+                    if (!isCurrent()) return@immediateTransaction
+                    ensureTrackEntityExistsInTx(track.trackId, track.title, track.artistName, track.albumTitle,
+                        track.durationMs, track.coverUri, "online_playback", isrc = track.isrc)
+                }
+            }
+        }
+    }
+
+    suspend fun getListeningStatistics(trackId: String? = null) = withContext(Dispatchers.IO) {
+        val owner = weeklyMixSession.sessionScope.value
+        val result = database.listeningAttemptDao().statistics(owner?.userId ?: com.aura.music.data.local.ListeningJournal.LOCAL_OWNER, trackId)
+        check(weeklyMixSession.sessionScope.value == owner)
+        result
     }
 
     suspend fun getRecentPlaybackHistory(limit: Int = 12): List<TrackListRow> = withContext(Dispatchers.IO) {
@@ -317,15 +523,32 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
+        provider: String? = null,
+        providerId: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val normArtist = normalize(artistName)
         val normTitle = normalize(title)
         val cleanArtist = normArtist.filter { it.isLetterOrDigit() || it == '_' }
         val cleanTitle = normTitle.filter { it.isLetterOrDigit() || it == '_' }
-        val trackId = "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
+        val reference = PlaylistRecordingIdentity.from(provider, providerId)
+        var trackId = reference?.canonicalId ?: "trk_cloud_${cleanArtist}_${cleanTitle}".take(64)
+        val previous = database.trackDao().getTrackById(trackId)
+        if (reference == null && previous != null &&
+            (com.aura.music.domain.identity.compareMusicalIdentity(previous.isrc, isrc) == com.aura.music.domain.identity.MusicalComparison.DISTINCT ||
+                (!albumTitle.isNullOrBlank() && !previous.albumTitle.isNullOrBlank() && albumTitle != previous.albumTitle))) {
+            trackId = "trk_cloud_${java.util.UUID.randomUUID()}"
+        }
 
         val existing = database.trackDao().getTrackById(trackId)
-        if (existing != null) return@withContext trackId
+        if (existing != null) {
+            val raw = database.trackDao().getRawTrackById(trackId)
+            if (raw != null) {
+                val code = mergeIsrc(raw.isrc, isrc)
+                if (code.value != raw.isrc) database.trackDao().upsertTrack(raw.copy(isrc = code.value))
+            }
+            return@withContext trackId
+        }
 
         val now = System.currentTimeMillis()
         val artistId = "art_cloud_${cleanArtist}".take(64)
@@ -363,6 +586,7 @@ class LocalLibraryRepository(
         database.trackDao().upsertTrack(
             com.aura.music.data.local.TrackEntity(
                 id = trackId,
+                isrc = normalizeIsrc(isrc),
                 primaryArtistId = artistId,
                 albumId = albumId,
                 title = title,
@@ -400,6 +624,11 @@ class LocalLibraryRepository(
 
     suspend fun getRecentQueries(limit: Int = 10): List<String> =
         withContext(Dispatchers.IO) { database.recentSearchDao().getRecentQueries(limit) }
+
+    fun observePlaylistSourceProviders(userId: String): Flow<Map<String, String>> =
+        database.playlistDao().observePlaylistSourceProviders(userId).map { rows ->
+            rows.mapNotNull { row -> row.sourceProvider?.let { row.playlistId to it } }.toMap()
+        }.distinctUntilChanged()
 
     suspend fun getPlaylists(): List<PlaylistListRow> =
         withContext(Dispatchers.IO) { database.playlistDao().getPlaylists() }
@@ -503,8 +732,18 @@ class LocalLibraryRepository(
     suspend fun getPlaylistDetail(playlistId: String): PlaylistDetail? =
         playlistManager.getPlaylistDetail(playlistId)
 
-    suspend fun createPlaylist(name: String): String =
-        playlistManager.createPlaylist(name)
+    fun observePlaylistDetail(playlistId: String): Flow<PlaylistDetail?> =
+        combine(
+            database.playlistDao().observePlaylist(playlistId),
+            database.playlistDao().getPlaylistTracksFlow(playlistId),
+        ) { parent, tracks ->
+            parent?.let {
+                PlaylistDetail(PlaylistDetailRow(it.id, it.name, it.coverUri, it.isPinned, tracks.size, it.updatedAt), tracks)
+            }
+        }.distinctUntilChanged()
+
+    suspend fun createPlaylist(name: String, isCurrent: () -> Boolean = { true }): String =
+        playlistManager.createPlaylist(name, isCurrent)
 
     suspend fun renamePlaylist(playlistId: String, name: String) =
         playlistManager.renamePlaylist(playlistId, name)
@@ -522,6 +761,8 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
+        isCurrent: () -> Boolean = { true },
     ): AddToPlaylistResult = playlistManager.addTrackToPlaylist(
         playlistId = playlistId,
         trackId = trackId,
@@ -532,6 +773,8 @@ class LocalLibraryRepository(
         albumTitle = albumTitle,
         durationMs = durationMs,
         coverUri = coverUri,
+        isCurrent = isCurrent,
+        isrc = isrc,
     )
 
     suspend fun removeTrackFromPlaylist(playlistId: String, playlistItemId: String) =
@@ -555,42 +798,13 @@ class LocalLibraryRepository(
     suspend fun getSettings(): UserSettingsEntity? =
         withContext(Dispatchers.IO) { database.userSettingsDao().getSettings() }
 
-    suspend fun setSyncEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateSyncEnabled(enabled)
-        // If enabling sync, record it and trigger immediate sync
-        if (enabled) {
-            recordUserSettingsMutation()
-            syncRepository.schedulePeriodicSync()
-        }
+    private fun automaticSettingsStore() = AndroidSettingsStore(database) { settings ->
+        syncRepository.createOutboxEntity("user_settings", DEFAULT_SETTINGS_ID, "set", AndroidServiceSettings.payload(settings))
     }
 
-    suspend fun setOnlineSearchEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateOnlineSearchEnabled(enabled)
-        recordUserSettingsMutation()
-    }
-
-    suspend fun setOnlineSearchNetworkPolicy(policy: String) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateOnlineSearchNetworkPolicy(policy)
-        recordUserSettingsMutation()
-    }
-
-    suspend fun setStatsSyncNetworkPolicy(policy: String) = withContext(Dispatchers.IO) {
-        database.userSettingsDao().updateStatsSyncNetworkPolicy(policy)
-        recordUserSettingsMutation()
-    }
-
-    private suspend fun recordUserSettingsMutation() {
-        val settings = database.userSettingsDao().getSettings() ?: return
-        syncRepository.recordLocalOperation(
-            entityType = "user_settings",
-            entityId = DEFAULT_SETTINGS_ID,
-            operationType = "set",
-            payload = mapOf(
-                "online_search_enabled" to settings.onlineSearchEnabled,
-                "online_search_network_policy" to settings.onlineSearchNetworkPolicy,
-                "stats_sync_network_policy" to settings.statsSyncNetworkPolicy
-            )
-        )
+    suspend fun setMobileDataAllowed(allowed: Boolean) = withContext(Dispatchers.IO) {
+        automaticSettingsStore().setMobileData(allowed)
+        syncRepository.triggerManualSync()
     }
 
     /**
@@ -607,12 +821,12 @@ class LocalLibraryRepository(
         coverUri: String? = null,
         contextType: String? = null,
         now: Long = System.currentTimeMillis(),
+        isrc: String? = null,
     ) {
         val existing = database.trackDao().getRawTrackById(trackId)
         if (existing != null) {
-            if (existing.coverUri == null && coverUri != null) {
-                database.trackDao().upsertTrack(existing.copy(coverUri = coverUri, updatedAt = now))
-            }
+            val updated = existing.copy(isrc = mergeIsrc(existing.isrc, isrc).value, coverUri = existing.coverUri ?: coverUri)
+            if (updated != existing) database.trackDao().upsertTrack(updated.copy(updatedAt = now))
             return
         }
 
@@ -684,6 +898,7 @@ class LocalLibraryRepository(
         database.trackDao().upsertTrack(
             TrackEntity(
                 id = trackId,
+                isrc = mergeIsrc(isrc, resolvedCloudItem?.targetIsrc()).value,
                 primaryArtistId = artistId,
                 albumId = albumId,
                 title = cleanTitle,
@@ -724,6 +939,7 @@ class LocalLibraryRepository(
         albumTitle: String? = null,
         durationMs: Long? = null,
         coverUri: String? = null,
+        isrc: String? = null,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         // 1. Mise à jour Room locale synchrone immédiate (0 ms)
@@ -756,6 +972,7 @@ class LocalLibraryRepository(
                         coverUri = coverUri,
                         contextType = contextType,
                         now = now,
+                        isrc = isrc,
                     )
                     database.trackLikeDao().insertLike(
                         TrackLikeEntity(
@@ -890,6 +1107,7 @@ class LocalLibraryRepository(
         coverSourceBytes: ByteArray? = null,
         trackNumber: String? = null,
         year: String? = null,
+        newArtistNames: List<String>? = null,
     ): Result<TrackListRow> = audioMetadataEditor.updateTrackMetadata(
         trackId = trackId,
         newTitle = newTitle,
@@ -899,7 +1117,12 @@ class LocalLibraryRepository(
         coverSourceBytes = coverSourceBytes,
         trackNumber = trackNumber,
         year = year,
+        newArtistNames = newArtistNames,
     )
+
+    suspend fun getTrackArtistNames(trackId: String): List<String> = withContext(Dispatchers.IO) {
+        database.trackArtistDao().getArtists(trackId).map { it.name }
+    }
 
     companion object {
         const val ACTIVE_SNAPSHOT_ID = "active"

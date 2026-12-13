@@ -158,7 +158,8 @@ class TestReassignAudio(unittest.TestCase):
         (private / (key + '.json')).write_text('{}')
         new_audio = self.test_dir / 'new.mp3'
         new_audio.write_bytes(b'ID3-BRAND-NEW-HIGH-QUALITY-AUDIO')
-        self.assertTrue(register_native('user_a', track_id, new_audio, title='New Reassigned Title', artist_name='New Artist'))
+        self.assertTrue(register_native('user_a', track_id, new_audio, operation_type='manual_reassign',
+                                        title='New Reassigned Title', artist_name='New Artist'))
         _propagate_reassigned_track_to_all_users(track_id, _find_globally_cached_track(track_id)[0],
                                                title='New Reassigned Title', artist_name='New Artist')
         for user in ('user_a', 'user_b'):

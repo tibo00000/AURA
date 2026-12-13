@@ -17,10 +17,20 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.aura.music.AuraApplication
 import com.aura.music.data.local.TrackListRow
+import com.aura.music.data.network.PlaylistAcquisitionStatus
+import com.aura.music.domain.player.PlaylistPlayback
 import com.aura.music.domain.player.QueuedTrack
 import com.aura.music.domain.player.TrackSource
+import com.aura.music.domain.player.occurrenceId
+import com.aura.music.domain.player.withOccurrence
+import com.aura.music.domain.player.findPlaylistResumeIndex
+import com.aura.music.domain.player.RepeatMode
+import com.aura.music.data.player.PersistedPlaybackSnapshot
+import com.aura.music.data.player.QueueManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -39,8 +49,10 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastBrowsedFolderId: String? = null
+    private var playlistBrowseObserver: Job? = null
     private val controllerTrust by lazy { ControllerTrustPolicy(this) }
     private val privatePlaybackReady = PlaybackSessionReadiness()
+    private var listeningCollector: com.aura.music.data.player.MediaListeningCollector? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,19 +89,46 @@ class PlaybackService : MediaLibraryService() {
             // Secure preferences/Keystore may initialize on a cold Auto/service start.
             lateinit var auth: com.aura.music.core.AuthSessionManager
             lateinit var privatePlayback: PrivatePlaybackGuard
+            var owner: com.aura.music.core.AuthSessionManager.Scope? = null
             if (!privatePlaybackReady.initialize {
                 auth = withContext(Dispatchers.IO) { (application as AuraApplication).container.authSessionManager }
-                privatePlayback = PrivatePlaybackGuard(exoPlayer, auth.sessionScope.value)
+                owner = auth.sessionScope.value
+                val container = (application as AuraApplication).container
+                val statistics = withContext(Dispatchers.IO) { container.listeningStatisticsStore }
+                listeningCollector = com.aura.music.data.player.MediaListeningCollector(exoPlayer, serviceScope,
+                    container.queueManager, { auth.sessionScope.value?.userId }, container.listeningControlSignals, statistics::submit)
+                privatePlayback = PrivatePlaybackGuard(exoPlayer, owner)
             }) {
                 android.util.Log.e("PlaybackService", "Initialisation de session audio indisponible")
                 return@launch
             }
-            auth.sessionScope.collect(privatePlayback::onScopeChanged)
+            val queue = (application as AuraApplication).container.queueManager
+            auth.sessionScope.collect { active ->
+                if (active != owner) {
+                    listeningCollector?.ownerChanged()
+                    owner = active
+                    com.aura.music.domain.player.invalidatePreparedAccountSources(queue, exoPlayer)
+                }
+                privatePlayback.onScopeChanged(active)
+            }
         }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession.takeIf { controllerTrust.allows(controllerInfo) }
+
+    private fun observePlaylistBrowseAvailability(playback: PlaylistPlayback) {
+        if (playlistBrowseObserver?.isActive == true) return
+        playlistBrowseObserver = serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var previous = playback.statuses.value
+            playback.statuses.collect { current ->
+                for (playlistId in changedPlaylistBrowseFolders(previous, current)) {
+                    mediaSession?.notifyChildrenChanged("playlist:$playlistId", Int.MAX_VALUE, null)
+                }
+                previous = current
+            }
+        }
+    }
 
     internal val librarySessionCallback = object : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
@@ -181,7 +220,15 @@ class PlaybackService : MediaLibraryService() {
                         else -> {
                             if (parentId.startsWith("playlist:")) {
                                 val playlistId = parentId.substringAfter("playlist:")
-                                repository.getPlaylistTrackQueue(playlistId).map { it.toMediaItem(this@PlaybackService, browser.packageName, connectedPackages) }
+                                val playback = container.playlistPlayback
+                                observePlaylistBrowseAvailability(playback)
+                                val rows = repository.getPlaylistDetail(playlistId)?.tracks.orEmpty()
+                                val eligible = playback.prepare(playlistId, rows)
+                                playback.verifyLater(playlistId)
+                                val items = eligible.paginate(page, pageSize)
+                                    .map { it.toPlaylistMediaItem(this@PlaybackService, playlistId) }
+                                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+                                return@launch
                             } else if (parentId.startsWith("album:")) {
                                 val albumId = parentId.substringAfter("album:")
                                 repository.getTracksForAlbum(albumId).map { it.toMediaItem(this@PlaybackService, browser.packageName, connectedPackages) }
@@ -222,7 +269,15 @@ class PlaybackService : MediaLibraryService() {
                         "albums" -> createFolderItem("albums", "Albums", MediaMetadata.FOLDER_TYPE_ALBUMS)
                         "tracks" -> createFolderItem("tracks", "Titres", MediaMetadata.FOLDER_TYPE_MIXED)
                         else -> {
-                            if (mediaId.startsWith("playlist:")) {
+                            if (mediaId.startsWith("playlist-entry:")) {
+                                decodePlaylistBrowseId(mediaId)?.let { (playlistId, occurrenceId) ->
+                                    val rows = repository.getPlaylistDetail(playlistId)?.tracks.orEmpty()
+                                    val eligible = container.playlistPlayback.prepare(playlistId, rows)
+                                    container.playlistPlayback.verifyLater(playlistId)
+                                    eligible.firstOrNull { it.internalId == occurrenceId }
+                                        ?.toPlaylistMediaItem(this@PlaybackService, playlistId)
+                                }
+                            } else if (mediaId.startsWith("playlist:")) {
                                 val playlistId = mediaId.substringAfter("playlist:")
                                 val playlist = repository.getPlaylistDetail(playlistId)
                                 playlist?.let {
@@ -267,11 +322,33 @@ class PlaybackService : MediaLibraryService() {
             privatePlaybackReady.await() // Admit no source until the non-blocking session observer is ready.
             val container = (application as AuraApplication).container
             val repository = container.localLibraryRepository
+            val queueManager = container.queueManager
+            val owner = container.authSessionManager.sessionScope.value
+            if (!controllerTrust.isInternal(controller)) {
+                resolvePlaylistBrowseItems(
+                    mediaItems.singleOrNull(), this@PlaybackService, queueManager,
+                    prepare = { playlistId ->
+                        val rows = repository.getPlaylistDetail(playlistId)?.tracks.orEmpty()
+                        val eligible = container.playlistPlayback.prepare(playlistId, rows)
+                        if (container.authSessionManager.sessionScope.value == owner) {
+                            container.playlistPlayback.verifyLater(playlistId)
+                        }
+                        eligible
+                    },
+                    isCurrent = { container.authSessionManager.sessionScope.value == owner },
+                )?.let { return it }
+            }
+            val queueSnapshot = queueManager.state.value
             val admittedItems = ControllerMediaResolver(this@PlaybackService, controllerTrust,
                 com.aura.music.core.PrivateStreamPolicy(java.net.URI(com.aura.music.data.network.BuildConfig.API_BASE_URL)),
                 repository::getTrackById, { repository.searchLocalTracks(it, limit = 20) }
-            ).resolve(controller, mediaItems)
-            val queueManager = container.queueManager
+            ).resolve(controller, mediaItems, queueSnapshot) {
+                container.authSessionManager.sessionScope.value == owner &&
+                    queueManager.state.value == queueSnapshot
+            }
+            if (container.authSessionManager.sessionScope.value != owner) {
+                throw CancellationException("La session de lecture a changé.")
+            }
             val connectedPackages = mediaSession?.connectedControllers?.map { it.packageName } ?: emptyList()
 
             val resolvedItems = mutableListOf<MediaItem>()
@@ -279,7 +356,7 @@ class PlaybackService : MediaLibraryService() {
             // Resolution de la file d'attente (reprise du contexte de navigation)
             if (admittedItems.size == 1 && !controllerTrust.isInternal(controller)) {
                 val targetTrackId = admittedItems[0].mediaId
-                var parentFolderId = lastBrowsedFolderId
+                var parentFolderId = lastBrowsedFolderId?.takeUnless { it.startsWith("playlist:") }
 
                 // Helper function to load context tracks dynamically
                 suspend fun getTracksForFolder(folderId: String): List<TrackListRow> {
@@ -287,17 +364,9 @@ class PlaybackService : MediaLibraryService() {
                         "favorites" -> repository.getLikedTracks()
                         "downloads" -> repository.getDownloadedTracks()
                         "tracks" -> repository.getAllTracks()
-                        else -> {
-                            if (folderId.startsWith("playlist:")) {
-                                val playlistId = folderId.substringAfter("playlist:")
-                                repository.getPlaylistTrackQueue(playlistId)
-                            } else if (folderId.startsWith("album:")) {
-                                val albumId = folderId.substringAfter("album:")
-                                repository.getTracksForAlbum(albumId)
-                            } else {
-                                emptyList()
-                            }
-                        }
+                        else -> if (folderId.startsWith("album:")) {
+                            repository.getTracksForAlbum(folderId.substringAfter("album:"))
+                        } else emptyList()
                     }
                 }
 
@@ -335,6 +404,7 @@ class PlaybackService : MediaLibraryService() {
                     val mappedQueuedTracks = contextTracks.map {
                         QueuedTrack(
                             trackId = it.id,
+                            isrc = it.isrc,
                             title = it.title,
                             artistName = it.artistName,
                             albumTitle = it.albumTitle,
@@ -352,7 +422,6 @@ class PlaybackService : MediaLibraryService() {
                                 parentFolderId == "favorites" -> "favorites"
                                 parentFolderId == "downloads" -> "downloads"
                                 parentFolderId == "tracks" -> "library_tracks"
-                                parentFolderId.startsWith("playlist:") -> "playlist"
                                 parentFolderId.startsWith("album:") -> "album"
                                 else -> "library_tracks"
                             },
@@ -367,6 +436,7 @@ class PlaybackService : MediaLibraryService() {
                     if (track != null) {
                         val queuedTrack = QueuedTrack(
                             trackId = track.id,
+                            isrc = track.isrc,
                             title = track.title,
                             artistName = track.artistName,
                             albumTitle = track.albumTitle,
@@ -452,17 +522,65 @@ class PlaybackService : MediaLibraryService() {
                     // Resolve correct starting index based on target track ID ONLY for external controllers.
                     // For the internal application controller, use the requested startIndex directly.
                     val resolvedIndex = if (!controllerTrust.isInternal(controller) && mediaItems.size == 1) {
+                        val requestedOccurrence = decodePlaylistBrowseId(mediaItems.first().mediaId)?.second
                         val requestedId = mediaItems.first().mediaId.takeIf { it.isNotBlank() }
                             ?: (application as AuraApplication).container.queueManager.state.value.currentTrack?.trackId
-                        resolved.indexOfFirst { it.mediaId == requestedId }
+                        resolved.indexOfFirst { if (requestedOccurrence != null) it.occurrenceId() == requestedOccurrence else it.mediaId == requestedId }
                     } else -1
                     
                     val targetStartIndex = if (resolvedIndex != -1) resolvedIndex else if (resolved.isEmpty()) C.INDEX_UNSET
                         else if (startIndex == C.INDEX_UNSET) startIndex else startIndex.coerceIn(0, resolved.lastIndex)
+
+                    val current = mediaSession.player.currentMediaItem
+                    val requested = resolved.getOrNull(targetStartIndex.coerceAtLeast(0))
+                    if (current != null && requested != null &&
+                        (current.mediaId != requested.mediaId || current.occurrenceId() != requested.occurrenceId())) {
+                        (application as AuraApplication).container.listeningControlSignals.mark(
+                            current.occurrenceId() ?: "${current.mediaId}#${mediaSession.player.currentMediaItemIndex}", "selection")
+                    }
                     
                     future.set(MediaSession.MediaItemsWithStartPosition(resolved, targetStartIndex, startPositionMs))
                 } catch (e: Exception) {
                     future.setException(e)
+                }
+            }
+            return future
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                try {
+                    if (!controllerTrust.allows(controller)) throw SecurityException("Contrôleur non autorisé")
+                    privatePlaybackReady.await()
+                    val container = (application as AuraApplication).container
+                    val sessionScope = container.authSessionManager.sessionScope.value
+                    val snapshot = container.playbackStateStore.restoreLocalPlaylist()
+                    val contextId = snapshot?.contextId
+                    val detail = contextId?.let {
+                        container.localLibraryRepository.getPlaylistDetail(it)
+                            ?: container.localLibraryRepository.getPlaylistDetail(it.removePrefix("playlist:"))
+                    }
+                    if (snapshot == null || detail == null || snapshot.currentTrackId == null) {
+                        future.set(MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET))
+                        return@launch
+                    }
+                    val playlistId = detail.summary.id
+                    val eligible = container.playlistPlayback.prepare(playlistId, detail.tracks)
+                    container.playlistPlayback.verifyLater(playlistId)
+                    if (eligible.isEmpty() || container.authSessionManager.sessionScope.value != sessionScope) {
+                        future.set(MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET))
+                        return@launch
+                    }
+                    mediaSession.player.repeatMode = if (snapshot.repeatMode == RepeatMode.One ||
+                        (snapshot.repeatMode == RepeatMode.All && eligible.size == 1)
+                    ) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                    future.set(restorePlaylistMediaItems(this@PlaybackService, container.queueManager, playlistId, eligible, snapshot))
+                } catch (failure: Exception) {
+                    future.setException(failure)
                 }
             }
             return future
@@ -492,6 +610,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        listeningCollector?.checkpoint()
         val container = (application as? AuraApplication)?.container
         container?.applicationScope?.launch(Dispatchers.IO) {
             container.playbackStateStore.flushPendingPlaybackSnapshot()
@@ -507,7 +626,10 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         privatePlaybackReady.close()
+        val measurement = listeningCollector?.release()
+        listeningCollector = null
         val container = (application as? AuraApplication)?.container
+        container?.applicationScope?.launch(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { measurement?.await() }
         container?.applicationScope?.launch(Dispatchers.IO) {
             container.playbackStateStore.flushPendingPlaybackSnapshot()
         }
@@ -519,6 +641,22 @@ class PlaybackService : MediaLibraryService() {
         mediaSession = null
         player = null
         super.onDestroy()
+    }
+}
+
+internal fun changedPlaylistBrowseFolders(
+    previous: Map<String, List<PlaylistAcquisitionStatus>>,
+    current: Map<String, List<PlaylistAcquisitionStatus>>,
+): List<String> {
+    fun List<PlaylistAcquisitionStatus>?.knownAvailability() = orEmpty().asSequence()
+        .filter { it.availability == "available" || it.availability == "missing" }
+        .associate { it.trackId to (it.availability to it.audioTrackId.takeIf { _ -> it.availability == "available" }) }
+    // A cache eviction does not invalidate an already published folder.
+    // An empty map signals a change of account.
+    val folders = if (current.isEmpty()) previous.keys else current.keys
+    return folders.filter { id ->
+        if (previous[id] === current[id]) false
+        else previous[id].knownAvailability() != current[id].knownAvailability()
     }
 }
 
@@ -566,9 +704,75 @@ fun TrackListRow.toMediaItem(
         .build()
 }
 
+internal fun QueuedTrack.toPlaylistMediaItem(context: android.content.Context, browsePlaylistId: String? = null): MediaItem {
+    val row = TrackListRow(trackId, null, null, title, artistName, albumTitle, contentUri, durationMs, coverUri, false, isrc = isrc)
+    val item = row.toMediaItem(context)
+    require(com.aura.music.core.PrivateStreamPolicy.validTrackId(trackId))
+    val builder = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().withOccurrence(internalId).build())
+    if (contentUri == null && browsePlaylistId == null) {
+        val origin = java.net.URI(com.aura.music.data.network.BuildConfig.API_BASE_URL)
+        builder.setUri(com.aura.music.core.PrivateStreamPolicy(origin).uriFor(playlistCloudTrackId ?: trackId))
+    }
+    if (browsePlaylistId != null) {
+        builder.setMediaId("playlist-entry:${Uri.encode(browsePlaylistId)}:${Uri.encode(internalId)}")
+        builder.setUri(null as Uri?)
+    }
+    return builder.build()
+}
+
+internal fun decodePlaylistBrowseId(mediaId: String): Pair<String, String>? {
+    if (!mediaId.startsWith("playlist-entry:") || mediaId.length > 1400) return null
+    val parts = mediaId.removePrefix("playlist-entry:").split(':', limit = 2)
+    if (parts.size != 2) return null
+    val playlistId = Uri.decode(parts[0])
+    val occurrenceId = Uri.decode(parts[1])
+    return if (playlistId.isNotBlank() && occurrenceId.isNotBlank()) playlistId to occurrenceId else null
+}
+
+/** A null result leaves an ordinary library request to the standard resolver. */
+internal suspend fun resolvePlaylistBrowseItems(
+    request: MediaItem?,
+    context: android.content.Context,
+    queue: QueueManager,
+    prepare: suspend (String) -> List<QueuedTrack>,
+    isCurrent: () -> Boolean,
+): List<MediaItem>? {
+    val browseId = request?.mediaId?.takeIf { it.startsWith("playlist-entry:") } ?: return null
+    val (playlistId, occurrenceId) = decodePlaylistBrowseId(browseId)
+        ?: throw IllegalArgumentException("L’identifiant de l’occurrence est invalide.")
+    val eligible = prepare(playlistId)
+    if (!isCurrent()) throw CancellationException("La session de lecture a changé.")
+    val index = eligible.indexOfFirst { it.internalId == occurrenceId }
+    // A successful empty list makes Media3 replace the current queue with an empty one.
+    if (index < 0) throw IllegalStateException("Cette occurrence n’est plus disponible.")
+
+    queue.setContext("playlist", playlistId, eligible, index)
+    return listOfNotNull(eligible[index], queue.peekNext()).distinctBy { it.internalId }
+        .map { it.toPlaylistMediaItem(context) }
+}
+
+internal fun restorePlaylistMediaItems(
+    context: android.content.Context,
+    queue: QueueManager,
+    playlistId: String,
+    eligible: List<QueuedTrack>,
+    snapshot: PersistedPlaybackSnapshot,
+): MediaSession.MediaItemsWithStartPosition {
+    if (eligible.isEmpty()) return MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
+    val index = snapshot.currentTrackId?.let { findPlaylistResumeIndex(eligible, it, snapshot.playlistOccurrenceId) } ?: -1
+    val start = index.coerceAtLeast(0)
+    queue.restoreModes(snapshot.shuffleEnabled, snapshot.repeatMode)
+    queue.setContext("playlist", playlistId, eligible, start)
+    val media = listOfNotNull(eligible[start], queue.peekNext()).distinctBy { it.internalId }
+    return MediaSession.MediaItemsWithStartPosition(
+        media.map { it.toPlaylistMediaItem(context) }, 0, if (index < 0) C.TIME_UNSET else snapshot.positionMs,
+    )
+}
+
 fun <T> List<T>.paginate(page: Int, pageSize: Int): List<T> {
-    val fromIndex = page * pageSize
-    if (fromIndex >= size || fromIndex < 0) return emptyList()
-    val toIndex = ((page + 1) * pageSize).coerceAtMost(size)
-    return subList(fromIndex, toIndex)
+    if (page < 0 || pageSize <= 0) return emptyList()
+    val fromIndex = page.toLong() * pageSize
+    if (fromIndex >= size) return emptyList()
+    val toIndex = (fromIndex + pageSize).coerceAtMost(size.toLong())
+    return subList(fromIndex.toInt(), toIndex.toInt())
 }

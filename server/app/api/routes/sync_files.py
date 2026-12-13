@@ -2,7 +2,9 @@ import hashlib
 import json
 import logging
 import os
+import stat
 import tempfile
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from app.schemas.responses import ResponseEnvelope
 from app.api.upload_admission import UploadAdmissionRoute
 from app.services.download_lifecycle import blocking
 from app.services.storage_safety import StorageLimit, replace_pair, stage_json
+from app.services.catalogue_metadata import merge_metadata, mark_source, project_isrc, target_isrc
 
 logger = logging.getLogger(__name__)
 
@@ -31,18 +34,29 @@ def _track_key(track_id: str) -> str:
     return hashlib.sha256(track_id.encode("utf-8")).hexdigest()
 
 
-def _user_dir(user_id: str) -> Path:
+def _user_dir(user_id: str, *, create=True) -> Path:
     safe_user_id = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
     path = _base_dir() / safe_user_id
     if path.is_symlink() or path.is_junction():
         raise HTTPException(503, 'Unsafe personal storage')
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
-def _paths(user_id: str, track_id: str) -> tuple[Path, Path]:
+def _paths(user_id: str, track_id: str, *, create=True) -> tuple[Path, Path]:
     key = _track_key(track_id)
-    return _user_dir(user_id) / f"{key}.audio", _user_dir(user_id) / f"{key}.json"
+    user_dir = _user_dir(user_id, create=create)
+    return user_dir / f"{key}.audio", user_dir / f"{key}.json"
+
+
+def read_stored_target_isrc(user_id: str, track_id: str):
+    """Owner-scoped metadata read for legacy transition requests; never creates a directory."""
+    _, path = _paths(user_id, track_id, create=False)
+    if path.is_symlink() or path.is_junction() or not path.is_file():
+        return None
+    metadata = _read_metadata(path)
+    return target_isrc(metadata) if isinstance(metadata, dict) and metadata.get('track_id') == track_id else None
 
 
 def _read_metadata(path: Path) -> dict[str, Any] | None:
@@ -126,9 +140,22 @@ async def upload_sync_file(
     from app.services.download_service import _STORAGE_LOCK
     staged_metadata = None
     def publish():
-        nonlocal staged_metadata
-        staged_metadata = stage_json(metadata_file, metadata)
+        nonlocal staged_metadata, metadata
         with _STORAGE_LOCK:
+            existing = _read_metadata(metadata_file)
+            if existing:
+                preserved = merge_metadata(existing, metadata, source='personal_upload')
+                for key in ('size_bytes', 'mime_type', 'updated_at'):
+                    preserved[key] = metadata[key]
+                # A private upload must not inherit an obsolete native receipt.
+                preserved.pop('cache_origin', None)
+                preserved.pop('cache_sha256', None)
+                metadata = preserved
+            else:
+                known = merge_metadata({}, metadata, source='personal_upload')
+                metadata.update(known)
+            metadata.update(library_visible=True, library_added_explicitly=True)
+            staged_metadata = stage_json(metadata_file, metadata)
             replace_pair(staged, target_file, staged_metadata, metadata_file, _base_dir())
     try:
         await blocking(publish)
@@ -137,8 +164,10 @@ async def upload_sync_file(
         if staged_metadata:
             staged_metadata.unlink(missing_ok=True)
     # Uploads remain personal, even when a client supplies a catalogue-shaped ID.
+    from app.services.personal_audio_catalogue import notify_personal
+    await blocking(notify_personal,_base_dir(),current_user.id,track_id)
 
-    return ResponseEnvelope(data=metadata)
+    return ResponseEnvelope(data=project_isrc(metadata))
 
 
 @router.get(
@@ -148,33 +177,48 @@ async def upload_sync_file(
 async def list_sync_files(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    user_dir = _user_dir(current_user.id)
+    items = await blocking(_list_playable_sync_files, current_user.id)
+    return ResponseEnvelope(data={"items": [project_isrc(item) for item in items]})
+
+
+def _list_playable_sync_files(user_id: str) -> list[dict[str, Any]]:
+    user_dir = _user_dir(user_id)
     items = []
     for metadata_path in user_dir.glob("*.json"):
+        if metadata_path.is_symlink() or metadata_path.is_junction():
+            continue
         metadata = _read_metadata(metadata_path)
-        if metadata is not None:
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("track_id"), str):
+            continue
+        if metadata_path.stem != _track_key(metadata["track_id"]):
+            continue
+        try:
+            audio = metadata_path.with_suffix(".audio").lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(audio.st_mode) and audio.st_size > 0:
             items.append(metadata)
 
     items.sort(key=lambda item: item.get("uploaded_at") or "", reverse=True)
-    return ResponseEnvelope(data={"items": items})
+    return items
 
 
-@router.get("/{track_id}")
-async def download_sync_file(
-    track_id: str,
-    current_user: AuthenticatedUser = Depends(get_current_user),
-):
-    from app.core.aura_id_codec import get_track_id_aliases
+def find_playable_sync_file(user_id: str, track_id: str):
+    from app.core.aura_id_codec import get_streaming_track_id_aliases
     from app.services.download_service import _find_globally_cached_track
 
-    aliases = get_track_id_aliases(track_id)
+    aliases = get_streaming_track_id_aliases(track_id)
     target_file: Path | None = None
     metadata: dict[str, Any] | None = None
 
     # 1. Vérification dans le répertoire personnel de l'utilisateur (track_id ou alias)
     for alias in aliases:
-        cand_file, cand_meta = _paths(current_user.id, alias)
-        if not cand_file.is_symlink() and cand_file.is_file() and cand_file.stat().st_size > 0:
+        cand_file, cand_meta = _paths(user_id, alias)
+        try:
+            info = cand_file.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_size > 0:
             target_file = cand_file
             metadata = _read_metadata(cand_meta) or {}
             break
@@ -183,12 +227,20 @@ async def download_sync_file(
     # STREAMING ÉPHÉMÈRE : on sert directement le fichier audio du cache global
     # SANS créer de hardlink silencieux ni de fichier .json dans l'espace personnel de l'utilisateur (zéro pollution de bibliothèque / quota).
     if target_file is None:
-        cached = _find_globally_cached_track(track_id)
+        cached = _find_globally_cached_track(track_id, aliases=aliases)
         if cached:
             cached_audio, cached_meta = cached
             target_file = cached_audio
             metadata = cached_meta
+    return target_file, metadata
 
+
+@router.get("/{track_id}")
+async def download_sync_file(
+    track_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    target_file, metadata = await blocking(find_playable_sync_file, current_user.id, track_id)
     if target_file is None or not target_file.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Synced audio file not found")
 
@@ -218,34 +270,96 @@ async def update_sync_file_metadata(
     payload: dict[str, Any],
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    target_file, metadata_file = _paths(current_user.id, track_id)
-    existing = _read_metadata(metadata_file) or {
-        "track_id": track_id,
-        "synced": True,
-        "size_bytes": target_file.stat().st_size if target_file.exists() else 0,
-        "mime_type": "audio/mpeg",
-        "uploaded_at": datetime.now(timezone.utc).isoformat(),
-    }
+    existing = await blocking(apply_metadata_update, current_user.id, track_id, payload)
+    from app.services.personal_audio_catalogue import notify_personal
+    await blocking(notify_personal,_base_dir(),current_user.id,track_id)
+    from app.domain.isrc import merge_isrc
+    result = project_isrc(existing)
+    if merge_isrc(target_isrc(existing), target_isrc(payload)).conflict:
+        result["isrc_conflict"] = True
+    return ResponseEnvelope(data=result)
 
-    now = datetime.now(timezone.utc).isoformat()
-    if "title" in payload and payload["title"]:
-        existing["title"] = payload["title"]
-    if "artist_name" in payload and payload["artist_name"]:
-        existing["artist_name"] = payload["artist_name"]
-    if "album_title" in payload:
-        existing["album_title"] = payload["album_title"]
-    if "duration_ms" in payload and payload["duration_ms"]:
-        existing["duration_ms"] = payload["duration_ms"]
-    if "artist_id" in payload:
-        existing["artist_id"] = payload["artist_id"]
-    if "album_id" in payload:
-        existing["album_id"] = payload["album_id"]
-    if "cover_uri" in payload:
-        existing["cover_uri"] = payload["cover_uri"]
-    existing["updated_at"] = now
 
-    metadata_file.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
-    return ResponseEnvelope(data=existing)
+def apply_metadata_update(user_id, track_id, payload):
+    from app.schemas.artist_credits import ArtistCredit
+    from app.services.metadata_transition import fill_missing
+    from app.services.storage_safety import STORAGE_LOCK
+    artists = payload.get("artists")
+    if artists is not None:
+        if not isinstance(artists,list) or len(artists)>32:
+            raise HTTPException(422,"Invalid artist credits")
+        try: artists=[ArtistCredit.model_validate(a).model_dump(exclude_none=True) for a in artists]
+        except Exception: raise HTTPException(422,"Invalid artist identity") from None
+        if len({a['id'] for a in artists}) != len(artists): raise HTTPException(422,"Repeated artist identity")
+    with STORAGE_LOCK:
+        target_file,metadata_file=_paths(user_id,track_id)
+        existing=_read_metadata(metadata_file)
+        if 'replace_isrc' in payload and not isinstance(payload['replace_isrc'],bool):
+            raise HTTPException(422,'Invalid ISRC replacement flag')
+        if payload.get('replace_isrc') is True:
+            from app.domain.isrc import normalize_isrc
+            previous=normalize_isrc(payload.get('expected_isrc'))
+            desired=normalize_isrc(payload.get('isrc'))
+            if not previous or not desired:
+                raise HTTPException(422,'Valid expected and replacement ISRC required')
+            if payload.get('fill_missing_only') or any(payload.get(k) is not None for k in
+                    ('title','artist_name','album_title','duration_ms','artist_id','album_id','cover_uri','artists')):
+                raise HTTPException(422,'ISRC correction cannot change other metadata')
+            if payload.get('track_id',track_id)!=track_id:
+                raise HTTPException(422,'Target reference mismatch')
+            if not existing or not target_file.is_file():
+                raise HTTPException(404,'Cloud file unavailable')
+            if target_isrc(existing)==desired:
+                return existing  # Repeated acknowledgement after a lost response.
+            if target_isrc(existing)!=previous or existing.get('updated_at')!=payload.get('expected_updated_at'):
+                raise HTTPException(409,'ISRC or metadata changed concurrently')
+            updated=deepcopy(existing)
+            recording=updated.get('recording_metadata')
+            recording=deepcopy(recording) if isinstance(recording,dict) else {}
+            recording['isrc']=desired
+            updated['recording_metadata']=recording
+            updated['isrc']=desired
+            mark_source(updated,'recording_metadata.isrc','manual')
+            updated['updated_at']=datetime.now(timezone.utc).isoformat()
+            staged=stage_json(metadata_file,updated)
+            os.replace(staged,metadata_file)
+            return updated
+        if payload.get('fill_missing_only'):
+            if not existing or not target_file.is_file():raise HTTPException(404,"Cloud file unavailable")
+            if existing.get('updated_at') != payload.get('expected_updated_at'):
+                raise HTTPException(409,"Metadata changed concurrently")
+            if existing.get('metadata_transition_version',0)>=1 and not artists and not target_isrc(payload):return existing
+            result=dict(payload,status='resolved' if artists else 'unidentified',artists=artists or [])
+            updated=fill_missing(existing,result)
+        else:
+            existing=existing or dict(track_id=track_id,synced=True,
+                size_bytes=target_file.stat().st_size if target_file.exists() else 0,mime_type='audio/mpeg',
+                uploaded_at=datetime.now(timezone.utc).isoformat())
+            updated=deepcopy(existing)
+            for key in ('title','artist_name','duration_ms'):
+                if payload.get(key):updated[key]=payload[key]
+            for key in ('album_title','artist_id','album_id','cover_uri'):
+                if key in payload:updated[key]=payload[key]
+            if artists is not None:
+                updated['artists']=artists;updated['artists_origin']='manual'
+            elif payload.get('artist_name') and payload['artist_name'] != existing.get('artist_name'):
+                known=existing.get('artists') or []
+                labels=[existing.get('artist_name'),', '.join(a['name'] for a in known)]
+                if payload['artist_name'] not in labels:
+                    updated['artists']=[];updated['artists_origin']='manual'
+            for key in ('title','artist_name','album_title','duration_ms','artist_id','album_id','cover_uri'):
+                if key in payload:
+                    mark_source(updated, key, 'manual')
+            if updated.get('artists_origin') == 'manual':
+                for credit in updated.get('artists') or []:
+                    mark_source(updated, 'artists:' + credit['id'], 'manual')
+        if target_isrc(payload):
+            updated = merge_metadata(updated, {"isrc": target_isrc(payload)}, source="metadata_update")
+        if updated==existing:return existing
+        updated['updated_at']=datetime.now(timezone.utc).isoformat()
+        staged=stage_json(metadata_file,updated)
+        os.replace(staged,metadata_file)
+        return updated
 
 
 @router.post(
@@ -256,40 +370,14 @@ async def batch_update_sync_files_metadata(
     payload: list[dict[str, Any]],
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    now = datetime.now(timezone.utc).isoformat()
     updated_count = 0
     for item in payload:
         track_id = item.get("track_id")
-        if not track_id:
-            continue
-        target_file, metadata_file = _paths(current_user.id, track_id)
-        existing = _read_metadata(metadata_file) or {
-            "track_id": track_id,
-            "synced": True,
-            "size_bytes": target_file.stat().st_size if target_file.exists() else 0,
-            "mime_type": "audio/mpeg",
-            "uploaded_at": now,
-        }
-        if item.get("title"):
-            existing["title"] = item["title"]
-        if item.get("artist_name"):
-            existing["artist_name"] = item["artist_name"]
-        if "album_title" in item:
-            existing["album_title"] = item["album_title"]
-        if item.get("duration_ms"):
-            existing["duration_ms"] = item["duration_ms"]
-        if "artist_id" in item:
-            existing["artist_id"] = item["artist_id"]
-        if "album_id" in item:
-            existing["album_id"] = item["album_id"]
-        if "cover_uri" in item:
-            existing["cover_uri"] = item["cover_uri"]
-        existing["updated_at"] = now
-
-        metadata_file.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+        if not track_id: continue
+        await blocking(apply_metadata_update,current_user.id,track_id,item)
         updated_count += 1
+    return ResponseEnvelope(data={"updated_count":updated_count})
 
-    return ResponseEnvelope(data={"updated_count": updated_count})
 
 
 @router.delete(
@@ -319,5 +407,7 @@ async def delete_sync_file(
                             logger.warning("Failed to delete %s: %s", path, exc)
         return deleted
     deleted = await blocking(remove_owned)
+    from app.services.personal_audio_catalogue import notify_personal
+    for alias in aliases:await blocking(notify_personal,_base_dir(),current_user.id,alias)
 
     return ResponseEnvelope(data={"track_id": track_id, "deleted": deleted})

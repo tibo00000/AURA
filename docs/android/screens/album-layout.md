@@ -28,8 +28,11 @@ Definir un layout canonique pour `Album` en distinguant les variantes locales et
 - album hybride : tracklist locale + hero enrichi quand un mapping backend est connu
 
 ## Actions
-- `Play`
-- `Shuffle`
+- Bouton lecture orange de 56 dp, icône seule ; aléatoire de 48 dp à côté.
+- À droite, nuage en contour de 48 dp pour l'album complet vers le cloud AURA.
+- Compteur `n/total` sans texte permanent ; progression, reprise et choix de
+  version signalés par leur icône et un court retour si nécessaire.
+- Les libellés TalkBack nomment chaque action et son état.
 
 ## Liste des pistes
 - `TrackRow` standard

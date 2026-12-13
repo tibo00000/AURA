@@ -13,6 +13,7 @@ import tempfile
 from app.services.storage_safety import STORAGE_LOCK, replace_pair, reserve_copy, stage_json
 
 from app.core.aura_id_codec import get_track_id_aliases
+from app.services.catalogue_metadata import merge_metadata
 
 
 def key(track_id):
@@ -54,9 +55,9 @@ def read_entry(root: Path, name: str):
         return None
 
 
-def lookup(base: Path, track_id: str):
+def lookup(base: Path, track_id: str, *, aliases: list[str] | None = None):
     root = directory(base)
-    for alias in get_track_id_aliases(track_id):
+    for alias in get_track_id_aliases(track_id) if aliases is None else aliases:
         found = read_entry(root, key(alias))
         if found:
             return found
@@ -72,12 +73,16 @@ def entries(base: Path):
                 yield found
 
 
-def publish(base: Path, track_id: str, source: Path, metadata: dict):
+def publish(base: Path, track_id: str, source: Path, metadata: dict, *, preserve_isrc=False):
     root = directory(base, create=True)
     target = root / (key(track_id) + '.audio')
     receipt = target.with_suffix('.json')
     temporary = []
     with STORAGE_LOCK, reserve_copy(base, source.stat().st_size) as (guard, reservation):
+        previous = read_entry(root, key(track_id))
+        metadata = merge_metadata(previous[1] if previous else {}, metadata,
+                                  source="native_publication:" + track_id,
+                                  preserve_isrc=preserve_isrc)
         return _publish(root, target, receipt, track_id, source, metadata, temporary, guard, reservation)
 
 
@@ -102,6 +107,8 @@ def _publish(root, target, receipt, track_id, source, metadata, temporary, guard
                     sha256=digest, metadata=metadata)
         temporary.append(stage_json(receipt, data))
         replace_pair(temporary[0], target, temporary[1], receipt, guard.root)
+        from app.services.audio_catalogue import notify_publication
+        notify_publication(root.parent.parent, track_id)
         return target
     finally:
         for path in temporary:

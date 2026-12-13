@@ -16,8 +16,10 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.timeout
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.appendPathSegments
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
 
 /**
  * Concrete implementation of [AuraApiService] using Ktor HTTP Client.
@@ -28,6 +30,69 @@ class KtorAuraApiService(
 ) : AuraApiService {
 
     private val cleanBaseUrl = baseUrl.removeSuffix("/")
+
+    override suspend fun recentCloudAudio(token: String): AuraResponse<RecentCloudAudio> =
+        client.get("$cleanBaseUrl/me/catalogue/audio/recent") { header("Authorization", token) }.body()
+
+    override suspend fun explorationMix(token: String): AuraResponse<WeeklyMixData> =
+        client.get("$cleanBaseUrl/me/artist-exploration") { header("Authorization", token) }.body()
+
+    override suspend fun registerExplorationMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> =
+        client.post("$cleanBaseUrl/me/artist-exploration" + if (refresh) "/refresh" else "") {
+            header("Authorization", token); contentType(ContentType.Application.Json); setBody(profile)
+        }.body()
+
+    override suspend fun explorationProcedure(token: String): AuraResponse<WeeklyProcedureData> =
+        client.get("$cleanBaseUrl/me/artist-exploration/procedure") { header("Authorization", token) }.body()
+
+    override suspend fun explorationFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> =
+        client.get("$cleanBaseUrl/me/artist-exploration/feedback") {
+            header("Authorization", token); url { parameters.append("track_id", trackId) }
+        }.body()
+
+    override suspend fun setExplorationFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> =
+        client.post("$cleanBaseUrl/me/artist-exploration/feedback") {
+            header("Authorization", token); contentType(ContentType.Application.Json); setBody(request)
+        }.body()
+
+    override suspend fun weeklyProcedure(token: String): AuraResponse<WeeklyProcedureData> =
+        client.get("$cleanBaseUrl/me/weekly-mix/procedure") { header("Authorization", token) }.body()
+
+    override suspend fun addWeeklyTrackToLibrary(token: String, request: WeeklyLibraryAddition): AuraResponse<SyncedFileResponseData> =
+        client.post("$cleanBaseUrl/me/weekly-mix/library") {
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+
+    override suspend fun weeklyFeedback(token: String, trackId: String): AuraResponse<WeeklyFeedbackData> =
+        client.get("$cleanBaseUrl/me/weekly-mix/feedback") {
+            header("Authorization", token)
+            url { parameters.append("track_id", trackId) }
+        }.body()
+    override suspend fun setWeeklyFeedback(token: String, request: WeeklyFeedbackRequest): AuraResponse<WeeklyFeedbackData> =
+        client.post("$cleanBaseUrl/me/weekly-mix/feedback") {
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+
+    override suspend fun weeklyMix(token: String): AuraResponse<WeeklyMixData> =
+        client.get("$cleanBaseUrl/me/weekly-mix") { header("Authorization", token) }.body()
+
+    override suspend fun registerWeeklyMix(token: String, profile: WeeklyProfile, refresh: Boolean): AuraResponse<WeeklyMixData> =
+        client.post("$cleanBaseUrl/me/weekly-mix" + if (refresh) "/refresh" else "") {
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(profile)
+        }.body()
+
+    override suspend fun resolveMissingMetadata(token: String, request: MetadataResolveRequestDto): AuraResponse<MetadataResolveResultDto> =
+        client.post("$cleanBaseUrl/me/metadata/resolve") {
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
 
     override suspend fun search(
         query: String,
@@ -101,7 +166,7 @@ class KtorAuraApiService(
         title?.let { parameter("title", it) }
         query?.let { parameter("query", it) }
         parameter("limit", limit)
-    }.body()
+    }.audioVersionBody()
 
     override suspend fun reassignAudio(
         token: String,
@@ -110,7 +175,7 @@ class KtorAuraApiService(
         header("Authorization", token)
         contentType(ContentType.Application.Json)
         setBody(request)
-    }.body()
+    }.audioVersionBody()
 
     override suspend fun getJobStatus(token: String, jobId: String): AuraResponse<JobStatusResponseData> = client.get("$cleanBaseUrl/jobs/$jobId") {
         header("Authorization", token)
@@ -159,6 +224,41 @@ class KtorAuraApiService(
     override suspend fun getPlaylists(token: String): AuraResponse<List<PlaylistResponse>> = client.get("$cleanBaseUrl/me/playlists") {
         header("Authorization", token)
     }.body()
+
+    override suspend fun getPlaylistSnapshot(token: String): AuraResponse<PlaylistSnapshotResponse> =
+        client.get("$cleanBaseUrl/me/playlists/snapshot") {
+            header("Authorization", token)
+        }.body()
+
+    override suspend fun setPlaylistSource(token: String, id: String, request: PlaylistSourceRequest): HttpResponse =
+        client.put("$cleanBaseUrl/me/playlists") {
+            url { appendPathSegments(id, "source", encodeSlash = true) }
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+
+    override suspend fun commitPlaylistRefresh(token: String, id: String, request: PlaylistRefreshRequest): HttpResponse =
+        client.post("$cleanBaseUrl/me/playlists") {
+            url { appendPathSegments(id, "refresh", encodeSlash = true) }
+            header("Authorization", token)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+
+    override suspend fun getPlaylistAcquisitions(token: String, id: String): AuraResponse<List<PlaylistAcquisitionStatus>> =
+        client.get("$cleanBaseUrl/me/playlists") {
+            url { appendPathSegments(id, "acquisitions", encodeSlash = true) }
+            header("Authorization", token)
+        }.body()
+
+    override suspend fun requestPlaylistAcquisitions(token: String, id: String, retryTrackId: String?): AuraResponse<List<PlaylistAcquisitionStatus>> =
+        client.post("$cleanBaseUrl/me/playlists") {
+            url { appendPathSegments(id, "acquisitions", encodeSlash = true) }
+            header("Authorization", token)
+            retryTrackId?.let { parameter("retry_track_id", it) }
+            if (retryTrackId == null) parameter("retry_failed", true)
+        }.body()
 
     override suspend fun getLikes(token: String): AuraResponse<List<LikeResponse>> = client.get("$cleanBaseUrl/me/likes") {
         header("Authorization", token)
@@ -283,7 +383,8 @@ class KtorAuraApiService(
     ): AuraResponse<SyncedFileResponseData> = client.put("$cleanBaseUrl/me/sync/files/$trackId/metadata") {
         header("Authorization", token)
         contentType(ContentType.Application.Json)
-        setBody(request)
+        // A legacy server ignores replace_isrc. Omit default null metadata so it cannot clear covers/albums.
+        if (request.replaceIsrc) setBody(Json.encodeToJsonElement(request)) else setBody(request)
     }.body()
 
     override suspend fun batchUpdateSyncFilesMetadata(

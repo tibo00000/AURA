@@ -41,7 +41,33 @@ Regles importantes :
 - le client ne doit jamais supposer qu'un `track:local:*`, `artist:*` ou `album:*` local correspond directement a un identifiant backend ;
 - la reconciliation local <-> online se fait par matching sur les metadonnees puis par persistance de mappings dedies, en priorite via `track_source_links`.
 
+## Migration ISRC 10 → 11
+
+Migration additive : `tracks.isrc TEXT NULL`, index non unique `index_tracks_isrc`,
+`playlist_items.source_isrc TEXT NULL` pour la cible de l’occurrence lorsque son
+Track lié fournit un autre audio. Aucun changement de FK, favori, position, fichier
+ou occurrence. Valeurs existantes initialisées à null, aucun backfill ni réseau.
+Les upserts de Track conservent les codes valides existants et retournent les
+conflits ; voir le [contrat ISRC](../architecture/isrc-track-contract.md).
+
 ## Tables
+
+La migration 5 → 6 ajoute l’identité de compte de l’outbox et du curseur
+batch, ainsi que `playlist_sync_state` (dernière révision appliquée à chaque
+playlist) et `playlist_snapshot_state` (dernière révision observée par compte).
+Un curseur hérité sans compte provoque une nouvelle hydratation.
+La migration 6 → 7 conserve la référence Spotify/Deezer et sa révision dans
+l’état de synchronisation de la playlist. Les playlists sans association
+commencent à la révision 0.
+La migration 7 → 8 ajoute le dernier bilan d’actualisation confirmé à cet
+état. Les métadonnées d’une nouvelle occurrence alimentent les champs
+manquants de `tracks`. Les liens média restent locaux.
+La même migration garde temporairement la demande d’actualisation préparée.
+Un accusé perdu est rejoué avec le même identifiant et le même inventaire.
+La migration 8 → 9 conserve l’identifiant de l’occurrence active et le
+compte Aura du snapshot de lecture. Les anciens snapshots restent
+restaurables localement selon le propriétaire connu de la playlist.
+Seuls les nouveaux snapshots attribués au compte actif remontent au serveur.
 
 ### `artists`
 
@@ -84,6 +110,7 @@ Indexes:
 | Column | Type | Null | Key | Notes |
 |---|---|---|---|---|
 | `id` | `TEXT` | no | PK | identifiant AURA |
+| `isrc` | `TEXT` | yes | INDEX non unique | code cible normalisé, jamais PK |
 | `primary_artist_id` | `TEXT` | yes | FK -> `artists.id` | artiste principal |
 | `album_id` | `TEXT` | yes | FK -> `albums.id` | album principal |
 | `title` | `TEXT` | no | INDEX | titre |
@@ -217,6 +244,21 @@ Rule:
 Constraints:
 - `UNIQUE(playlist_id, position)`
 - un meme `track_id` peut apparaitre plusieurs fois dans une playlist.
+- La synchronisation met à jour les playlists et les occurrences par leur clé primaire. Une collision sur `(playlist_id, position)` doit échouer ou être résolue dans la transaction de réconciliation. Un remplacement SQLite ne doit jamais supprimer une occurrence ou un parent pour résoudre cette collision.
+
+### `playlist_sync_state`
+
+La migration 5 vers 6 ajoute un état local pour chaque playlist confirmée
+par le serveur. La ligne garde l'identifiant de playlist, le propriétaire,
+l'horodatage serveur, le jeton d'ordre opaque et la révision appliquée.
+Une attribution obtenue avant résolution d'une opération historique ne
+constitue pas à elle seule une confirmation d'application. Une playlist
+locale sans révision appliquée reste conservée si elle est absente. La
+suppression de la playlist supprime uniquement son état et ses occurrences.
+Les nouvelles opérations de playlist dans `sync_outbox` portent le compte
+qui les a créées lorsque la session est connue. Le dépilement conserve les
+opérations des autres comptes. Une opération historique dépourvue de
+propriétaire reste protégée tant que sa cible ne peut pas être attribuée.
 
 ### `playback_snapshots`
 
@@ -366,6 +408,15 @@ Rules:
 - aucune table de niveau de scroll
 
 ## Regles de retention
+
+### Historique des choix ISRC (Room 13)
+
+Migration additive 12→13 : `metadata_transition_state.choice_json TEXT NULL` et
+`decided_at INTEGER NULL`. Aucune table ni identité musicale nouvelle. Les états,
+ISRC, favoris, occurrences et choix existants sont conservés sans réinterprétation.
+Un ancien choix sans snapshot reste présenté comme non mémorisé. Le snapshot
+facultatif est décodé de façon tolérante ; un JSON endommagé n'empêche pas la liste.
+
 - toutes les donnees metier durables sont conservees localement
 - `recent_searches` est limitee a 10 entrees
 - `download_jobs` termines sont purgeables localement apres archivage cloud
@@ -374,3 +425,38 @@ Rules:
 - `android/app/src/main/java/com/aura/music/data/local/LocalEntities.kt` : entities Room correspondant aux tables ci-dessus
 - `android/app/src/main/java/com/aura/music/data/local/AuraDaos.kt` : DAOs Room pour les queries et upserts
 - `android/app/src/main/java/com/aura/music/data/local/AuraDatabase.kt` : declaration de la base Room avec liste des entities et des DAOs
+
+## Crédits multi-artistes (Room 10)
+
+La migration additive 9→10 crée `track_artists` (clé titre/artiste, ordre unique par titre, index inverse artiste), ainsi que `metadata_transition_state` et `metadata_transition_runs`. Elle reprend uniquement le principal existant, sans découper un nom composé. Aucun identifiant, fichier, favori, occurrence ou outbox n'est remplacé. Les champs singuliers restent disponibles ; les pages artiste incluent les collaborations avec déduplication par ID. Le retour vers un APK Room 9 exige une correction vers l'avant, pas une désinstallation. Voir [transition multi-artistes](../architecture/multi-artist-transition.md).
+
+## Réparation ciblée des références historiques manquantes
+
+Des bases Room 9 peuvent contenir des pistes dont `primary_artist_id` ou `album_id` désigne une fiche absente. Le nouveau traitement des crédits, qui met à jour la piste entière, expose alors une contrainte étrangère locale. La correction reconstitue uniquement les parents absents, sous la transaction immédiate déjà utilisée par le snapshot, la réconciliation cloud et le rattrapage différé. Elle conserve les IDs existants et choisit les libellés déjà présents sur les pistes, sans découpage de noms ni écrasement d'une fiche existante. Aucun titre, fichier, favori, outbox ou occurrence n'est supprimé. Deux lectures ciblées détectent les références manquantes ; aucune écriture lorsque la base est cohérente. Pas de nouveau schéma, migration distante ou changement d'authentification.
+
+
+Validation SYNC-PARENTS-001 : le test natif reproduit l'erreur 787 dans `ArtistCreditsPlan.apply` avant correction. Après correction, il vérifie le snapshot, les occurrences répétées, les fichiers locaux, les favoris, les éditions, l'outbox et l'idempotence ; un changement de session annule toute création partielle de parent. Simulation uniquement sur copie privée VPS : 70 violations → 0 par création de 24 fiches artiste et 42 fiches album ; empreintes des titres, liens audio, favoris, playlists/occurrences, outbox, états de transition et snapshot de lecture inchangées, anciennes fiches artiste/album inchangées. 234 tests Android, 12 partagés Desktop et lint sans erreur validés. La base réelle du téléphone n'a pas été modifiée par le diagnostic ; la réparation s'exécutera via l'APK candidat au prochain snapshot ou rattrapage. Room reste en version 10 ; aucune migration distante ni redéploiement backend requis.
+
+## Visibilité de découverte — Room 12
+
+Migration additive 11→12 : `tracks.library_visible INTEGER NOT NULL DEFAULT 1`.
+Les ISRC, index non unique et références ajoutés en Room 11 sont conservés. Une
+piste masquée reste consultable par ID pour la lecture et les ressources ; les
+projections de bibliothèque, artistes/albums et compteurs excluent cette piste.
+La réconciliation cloud transporte `library_visible` sans changer les identités.
+Favori et ajout à une playlist rendent la piste visible dans la transaction locale
+existante avec Outbox. Aucun SQL Supabase nouveau.
+
+## Journal d'écoute réelle — Room 14
+
+La migration 13→14 crée seulement `listening_attempts` et son index propriétaire /
+piste. Chaque ligne conserve l'identifiant de tentative et de piste cible, le
+propriétaire, les dates, durée connue, temps joué, couverture en pourcentage,
+qualification, résultat, pauses/seeks et snapshot JSON typé versionné. Les séquences
+monotones protègent les checkpoints des changements d'horloge civile.
+Une clôture et ses opérations `sync_outbox` sont atomiques. Les opérations portent
+explicitement le propriétaire capturé ; `stats_pending` attend la politique réseau,
+puis `pending` conserve l'ordre `rowid ASC`. Les buffers actifs ne sont pas exportés.
+Le rattrapage clôt les buffers laissés ouverts sans ajouter de temps d'écoute.
+Aucune table de pistes, aucun ISRC ni lien audio n'est modifié. Pas de SQL distant.
+Voir [statistiques d'écoute](../architecture/listening-statistics.md).

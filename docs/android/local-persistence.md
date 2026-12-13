@@ -1,5 +1,20 @@
 # Android Local Persistence
 
+## Contrôle des anciens choix ISRC
+
+Le registre existant `metadata_transition_state` version 4 mémorise uniquement
+le contrôle catalogue des décisions résolues version 3 : `pending`, `same_title`,
+`different_title`, `unidentified`, `needs_review` ou `unavailable`. `choice_json`
+contient le résultat catalogue ; il ne remplace jamais le choix original version
+3. La date correspond au dernier contrôle. Aucun nouveau schéma ni nouvelle
+campagne d'attribution ; Room 13 et migration additive 12→13 du correctif revue
+restent inchangés. Le filtre des titres différents s'applique à tout l'historique,
+avant la limite d'affichage de 100. Une correction explicite actualise le contrôle
+dans la même transaction locale. Les vérifications sont des lectures réseau,
+sans mutation synchronisée ni nouvelle entrée d'outbox.
+Accès permanent : Paramètres → Bibliothèque locale & Données → Vérifier les ISRC
+→ Déjà traités → Titres différents, y compris après fermeture de la bannière.
+
 ## Objectif
 Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persistes dans `Room`, et quelles donnees doivent survivre a un redemarrage de l'application.
 
@@ -43,6 +58,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 - statistiques d'ecoute
 - mappings provider et metadonnees enrichies
 
+## ISRC cible et synchronisation
+- `tracks.isrc` est facultatif, normalisé et indexé sans unicité (Room v11, migration additive 10→11).
+- Les réponses fournisseurs déjà lues, les imports, les actions catalogue, les fichiers cloud et les jobs alimentent cette valeur. Les mappers conservent une valeur connue lorsque le champ est omis, nul, invalide ou contradictoire.
+- `playlist_items.source_isrc` désigne la cible de l’occurrence. Un snapshot ne peut compléter `tracks.isrc` que si la référence fournisseur exacte de la cible désigne ce Track, alias techniques existants compris. Le Track audio d’une liaison différente ne reçoit jamais ce code.
+- Le remplacement audio transmet l’ISRC cible conservé, y compris inconnu ; ni les tags du nouveau fichier ni le candidat YouTube ne redéfinissent la cible.
+- Les transactions Room/outbox, identifiants, favoris par trackId et occurrences restent inchangés. Les conflits de transition utilisent `needs_review` et n’appliquent pas les métadonnées contradictoires.
+- Aucun GET fournisseur supplémentaire par morceau, aucune nouvelle révision de transition et aucun backfill au démarrage : l’enrichissement des inconnus relève de L5. Les scans locaux conservent le code déjà stocké.
+- Voir le [contrat commun ISRC](../architecture/isrc-track-contract.md) et les fixtures `contracts/fixtures/isrc.json`.
+
 ## Persistance des images et metadonnees enrichies
 - `tracks.cover_uri`, `albums.cover_uri` et `artists.picture_uri` stockent les meilleures URIs connues, locales ou distantes
 - une image resolue via backend ou provider doit etre ecrite dans `Room` pour etre reutilisable hors cycle de rendu
@@ -64,6 +88,15 @@ Definir quelles donnees sont observees via `MediaStore`, lesquelles sont persist
 ## Tables Room principales
 
 ### `tracks`
+- `created_at` sert au tri d'ajout de la bibliothèque, jamais au tri des dernières
+  modifications. Pour les pistes cloud, Android utilise `uploaded_at` fourni par
+  le serveur lorsqu'il précède la date locale, et corrige ainsi les anciennes
+  dates de réconciliation. La plus ancienne date connue est conservée pour qu'un
+  nouvel upload des mêmes tags ne remonte pas le titre. Une date absente ou
+  invalide conserve la valeur locale ; les
+  pistes locales gardent leur date d'import. Métadonnées, crédits et pochettes
+  ne changent pas cette chronologie. Un simple cache hors ligne n'est pas un
+  nouvel ajout d'un morceau déjà présent dans la bibliothèque cloud.
 - role : representation canonique locale d'une piste dans AURA
 - champs principaux :
   - `id`
@@ -365,6 +398,14 @@ Une éviction du cache de streaming Media3 ne peut jamais effacer ce fichier pri
 d'un téléchargement hors-ligne suit exclusivement un flux explicite de gestion du stockage, puis
 met à jour son lien Room de façon cohérente.
 
+Un changement manuel explicite de version audio peut remplacer cette copie par
+le résultat validé du dernier job manuel, sans supprimer au préalable l'ancienne
+copie ni toucher au fichier MediaStore d'origine. Le transfert s'effectue hors
+garde ; publication atomique et mise à jour du lien sont coordonnées sous garde
+de piste et transaction immédiate. Favoris et métadonnées sont préservés. Un
+marqueur local compte/job/révision empêche de rejouer un résultat déjà appliqué ;
+les anciens jobs manuels d'une piste ne remplacent jamais le choix plus récent.
+
 ### Coordination des fichiers privés
 
 La garde par piste précède la transaction Room ; aucune attente réseau ne doit
@@ -389,3 +430,51 @@ Room ni de contrat backend n'est nécessaire.
 - **Règle Anti-Écrasement lors des Scans** : Lors de l'exécution de `refreshLocalMediaIndex()`, si une piste locale existe déjà dans Room (`existingTrack != null`), les métadonnées personnalisées par l'utilisateur (titre, nom d'artiste, titre d'album, pochette, relations) ont la priorité absolue et ne sont jamais écrasées par les anciennes métadonnées brutes de `MediaStore`.
 - **Accès au Stockage Android 11+** : L'accès direct en écriture aux fichiers audio physiques nécessite la permission `MANAGE_EXTERNAL_STORAGE` gérée via `StoragePermissionHelper`.
 
+## Rattrapage ISRC borné — L5
+
+Exception ciblée à l’enrichissement des seules entités visibles : le rattrapage
+ISRC différé de la bibliothèque, autorisé et suivi dans l’interface, utilise les
+tables de transition existantes (version locale 2, version serveur 1 inchangée).
+Après 30 secondes, chaque passage traite au plus 100 états, avec au plus dix
+résolutions distantes ISRC et cinq éléments de la transition historique, puis
+attend une minute ; les lots réutilisant uniquement des données disponibles
+peuvent avancer après 500 ms. L’inventaire cloud partage le cache existant.
+Les métadonnées et états d’un lot sont persistés en une transaction immédiate,
+avec un seul signal d’invalidation, sans écriture audio/favori/occurrence.
+La politique online_search_enabled/online_search_network_policy est vérifiée
+avant les accès ; les codes du cache restent utilisables hors ligne.
+Trois tentatives au plus par titre après erreur fournisseur ; les cas sans
+référence exacte ou sans code sont terminaux pour ce passage, sans boucle.
+La reprise s’appuie sur les états durables et intervient au prochain passage
+ou à la réouverture de l’app. Changement de compte : annulation et progression
+filtrée par époque de session ; aucun ISRC connu/modification concurrente écrasé.
+Les morceaux analysés et codes ajoutés restent distincts : l’absence de code
+ne constitue pas un échec d’installation et n’empêche jamais l’écoute.
+
+Le rattrapage local complémentaire utilise le même registre en version logique 3
+(Room v11 inchangé). Son inventaire n'est créé qu'une fois, après la fin du
+passage exact. Les états `pending`, `resolved`, `already_known`, `needs_review`,
+`left_without_isrc` et `skipped_changed` mémorisent aussi la revue manuelle.
+Un mutex commun sérialise passage et décisions ; chaque écriture revalide le
+compte/époque et la ligne attendue dans une transaction immédiate. Les codes
+confirmés côté cloud sont ensuite mis en cache avec leur état ; les refus locaux
+n'engendrent aucune opération de synchronisation. Les accès DAO/réseau restent
+sur IO et les comparaisons sont pures, sans index de bibliothèque sur UI.
+Voir les critères et limites dans le [contrat ISRC](../architecture/isrc-track-contract.md).
+
+## Reprise de la revue ISRC et choix mémorisés
+
+Le correctif local conserve la version logique 3 et ses décisions déjà prises.
+Room 12→13 ajoute seulement le snapshot JSON facultatif de la proposition et sa
+date dans le registre existant. Le snapshot est typé/sérialisé dans shared ;
+ancienne ligne ou JSON non lisible = choix détaillé indisponible, jamais un choix
+reconstitué. La liste par compte est bornée à 100 résultats, filtrée et décodée sur IO.
+Le titre choisi est comparé au titre cible pour le badge « Titre différent ».
+
+Passer un morceau est temporaire pour la session, distinct du choix durable de
+le laisser sans ISRC. Les réponses d'une recherche remplacée/annulée ne sont pas
+publiées. Une correction explicite vérifie à nouveau l'inventaire cloud, l'ancien
+code et sa révision ; après accusé distant, une transaction immédiate compare la
+ligne locale attendue, remplace seulement son code et enregistre le choix. Les
+upserts ordinaires gardent leur conservation des codes connus. Métadonnées,
+audio, appartenance à la bibliothèque, favoris et occurrences restent inchangés.

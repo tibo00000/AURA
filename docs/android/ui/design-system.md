@@ -138,10 +138,12 @@ Figer la direction visuelle complete d'AURA avant la poursuite des ecrans produi
   - actions
 - Les actions visibles doivent rester limitees pour ne pas surcharger.
 
-### Search tabs
-- Onglets pilule ou segmented control haut contraste.
-- L'etat actif est orange ou gradient chaud.
-- L'etat inactif reste sombre mais lisible.
+### Recherche commune
+- Aucun onglet de source ni filtre par type dans Search : bibliothèque et catalogue partagent le même défilement.
+- Suggestions locales directement sous le champ ; clavier Android habituel fermé à la validation.
+- Familles communes Titres, Artistes, Albums, avec résultats des sources entrelacés et actions adaptées à leur disponibilité.
+- Artistes et albums en lignes compactes dans Search ; les cartes et rails restent disponibles sur les autres surfaces d'exploration.
+- Contrat détaillé : [Recherche](../screens/search.md) et [Présentation](../screens/search-layout.md).
 
 ## Densite et responsive
 
@@ -174,6 +176,18 @@ Figer la direction visuelle complete d'AURA avant la poursuite des ecrans produi
 ## Code Mapping
 - `android/app/src/main/java/com/aura/music/ui/AuraApp.kt` : shell visuel global, mini-player shell et structure top-level actuelle
 - `android/app/src/main/java/com/aura/music/ui/screens/HomeScreen.kt` : premier point d'application des hero cards et de la hierarchie Home
-- `android/app/src/main/java/com/aura/music/ui/screens/SearchScreen.kt` : premier point d'application de la SearchBar, des tabs et des resultats mixtes
+- `androidApp/src/main/java/com/aura/music/ui/screens/SearchScreen.kt` : champ, historique, suggestions sous le champ et actions de recherche
+- `androidApp/src/main/java/com/aura/music/ui/screens/UnifiedSearchContent.kt` : sections paresseuses sans onglets, avec sources entrelacées
+- `androidApp/src/main/java/com/aura/music/ui/search/UnifiedSearchResults.kt` : union d'affichage et déduplication par identité fiable
 - `android/app/src/main/java/com/aura/music/ui/screens/ScreenSharedComponents.kt` : composants transverses (`HeroIdentityCard`, `EmptyStateSurface`, `FilterRow`, `SectionTitle`, `BrowseAlbumRail`, `BrowseArtistRail`)
 - `android/app/src/main/java/com/aura/music/ui/screens/LibraryAndDetailsScreens.kt` : surfaces secondaires et composition detaillee des ecrans Library/Playlists/Details
+
+## Iconographie cloud
+
+Les nuages utilisent la famille en contour `AuraCloudIcons`, issue des tracés
+Lucide (ISC, licence embarquée dans les ressources partagées). Elle remplace
+les nuages Material remplis dans les lignes, menus, paramètres et états cloud.
+Un trait de 2 unités, terminaisons et jonctions rondes sur une grille 24 × 24
+porte les variantes disponibilité, téléchargement, envoi et validation. Le sens
+des flèches et les descriptions accessibles sont conservés. Le style et la
+barre d'actions de l'album ont été explicitement validés le 2026-12-08.

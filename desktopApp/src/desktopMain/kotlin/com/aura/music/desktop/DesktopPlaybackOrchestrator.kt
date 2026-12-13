@@ -323,16 +323,18 @@ class DesktopPlaybackOrchestrator(
 
     fun playOnlineTrack(
         track: TrackSummary,
-        contextTracks: List<TrackSummary>
+        contextTracks: List<TrackSummary>,
+        localRepresentatives: Map<String, TrackListRow> = emptyMap(),
     ) {
         val queuedTracks = contextTracks.map { t ->
             QueuedTrack(
                 trackId = t.id,
+                isrc = t.isrc,
                 title = t.title,
                 artistName = t.displayArtistName,
                 albumTitle = t.displayAlbumTitle,
-                contentUri = null,
-                durationMs = t.durationMs.toLong(),
+                contentUri = localRepresentatives[t.id]?.contentUri,
+                durationMs = (t.durationMs?.toLong() ?: 0L),
                 coverUri = t.coverUri,
                 source = TrackSource.CONTEXT
             )
@@ -496,6 +498,7 @@ class DesktopPlaybackOrchestrator(
     fun toQueuedTrack(row: TrackListRow): QueuedTrack {
         return QueuedTrack(
             trackId = row.id,
+            isrc = row.isrc,
             title = row.title,
             artistName = row.artistName,
             albumTitle = row.albumTitle,
@@ -847,6 +850,7 @@ class DesktopPlaybackOrchestrator(
             "playlist" -> database.playlistDao().getPlaylistTracks(id).map { row ->
                 QueuedTrack(
                     trackId = row.trackId,
+                    isrc = row.isrc,
                     title = row.title,
                     artistName = row.artistName,
                     albumTitle = row.albumTitle,
@@ -1071,7 +1075,7 @@ class DesktopPlaybackOrchestrator(
     suspend fun renamePlaylist(id: String, newName: String) = playlistManager?.renamePlaylist(id, newName)
     suspend fun deletePlaylist(id: String) = playlistManager?.deletePlaylist(id)
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String) = playlistManager?.addTrackToPlaylist(playlistId, trackId)
-    suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) = playlistManager?.removeTrackFromPlaylist(playlistId, trackId)
+    suspend fun removeTrackFromPlaylist(playlistId: String, playlistItemId: String) = playlistManager?.removeTrackFromPlaylist(playlistId, playlistItemId)
     suspend fun deduplicatePlaylist(playlistId: String): Int = playlistManager?.deduplicatePlaylist(playlistId) ?: 0
 
     fun triggerTrackDownload(track: TrackSummary) {

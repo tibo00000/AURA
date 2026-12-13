@@ -150,4 +150,17 @@ class PlaylistImportExportEngineTest {
         // Malformed JSON should safely return null without throwing
         assertNull(PlaylistImportExportEngine.parseJson("{not_valid_json"))
     }
+
+    @Test fun recordingReconciliationKeepsManualRepeatedEntriesAndRejectsDifferentCodes() {
+        val local = TrackListRow("original-id", null, null, "Song", "Artist", "Album", null, 180000, null, false, isrc = "GBDUW0000059")
+        val items = listOf(ParsedPlaylistItem("Different label", "Elsewhere", null, local.isrc),
+            ParsedPlaylistItem("Different label", "Elsewhere", null, local.isrc),
+            ParsedPlaylistItem("Song", "Artist", null, "FR9W12600001"))
+        val result = PlaylistImportExportEngine.reconcile("Mix", items, listOf(local))
+        assertEquals(listOf(local, local), result.matchedTracks)
+        assertEquals(listOf(items.last()), result.unmatchedEntries)
+        val ambiguous = PlaylistImportExportEngine.reconcile("Mix", listOf(ParsedPlaylistItem("Song", "Artist", null)),
+            listOf(local, local.copy(id = "live", isrc = "FR9W12600001")))
+        assertTrue(ambiguous.matchedTracks.isEmpty())
+    }
 }

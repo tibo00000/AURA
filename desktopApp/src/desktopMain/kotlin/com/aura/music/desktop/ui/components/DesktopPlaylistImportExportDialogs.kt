@@ -100,7 +100,7 @@ fun DesktopImportPlaylistDialog(
                                             val parsed = if (file.extension.lowercase() == "json") {
                                                 val json = PlaylistImportExportEngine.parseJson(content)
                                                 json?.tracks?.map {
-                                                    ParsedPlaylistItem(it.title, it.artist, null)
+                                                    ParsedPlaylistItem(it.title, it.artist, it.durationMs?.div(1000)?.toInt(), it.isrc, it.album)
                                                 } ?: emptyList()
                                             } else {
                                                 PlaylistImportExportEngine.parseM3u(content, name)
