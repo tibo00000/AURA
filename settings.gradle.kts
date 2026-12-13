@@ -37,5 +37,4 @@ dependencyResolutionManagement {
 rootProject.name = "AURA"
 include(":shared")
 include(":androidApp")
-include(":desktopApp")
 include(":webApp")

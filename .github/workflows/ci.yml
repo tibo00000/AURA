@@ -60,8 +60,8 @@ jobs:
           path: server/test-results/junit.xml
           if-no-files-found: warn
 
-  shared-and-desktop-tests:
-    name: KMP Shared & Desktop JVM Tests
+  shared-kmp-tests:
+    name: KMP Shared JVM Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -83,23 +83,21 @@ jobs:
       - name: Create local.properties if missing
         run: touch local.properties
 
-      - name: Compile & run KMP Shared and Desktop unit/integration tests
+      - name: Compile & run KMP Shared unit tests
         run: |
-          ./gradlew :shared:desktopTest :desktopApp:desktopTest :desktopApp:compileKotlinDesktop \
+          ./gradlew :shared:desktopTest \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dos.arch=amd64" \
             -Djava.awt.headless=true \
             --no-daemon --console=plain
 
-      - name: Upload Shared & Desktop test reports
+      - name: Upload Shared test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shared-and-desktop-test-reports
+          name: shared-test-reports
           path: |
             shared/build/reports/tests/desktopTest/
             shared/build/test-results/desktopTest/*.xml
-            desktopApp/build/reports/tests/desktopTest/
-            desktopApp/build/test-results/desktopTest/*.xml
           if-no-files-found: warn
 
   android-tests-and-lint:
