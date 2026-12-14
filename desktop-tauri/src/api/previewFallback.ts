@@ -761,6 +761,8 @@ export const previewBridge = {
       played_at: "2026-12-12T20:00:00Z",
       completion_percent: 100,
       was_skipped: false,
+      source_context_type: "PLAYLIST",
+      source_context_id: "pl_night",
     },
     {
       id: "hist_2",
@@ -768,6 +770,8 @@ export const previewBridge = {
       played_at: "2026-12-12T19:30:00Z",
       completion_percent: 96,
       was_skipped: false,
+      source_context_type: "ALBUM",
+      source_context_id: "aura:album:deezer:201",
     },
     {
       id: "hist_3",
@@ -775,6 +779,8 @@ export const previewBridge = {
       played_at: "2026-12-12T18:55:00Z",
       completion_percent: 100,
       was_skipped: false,
+      source_context_type: "FAVORITES",
+      source_context_id: null,
     },
     {
       id: "hist_4",
@@ -782,6 +788,8 @@ export const previewBridge = {
       played_at: "2026-12-12T18:10:00Z",
       completion_percent: 94,
       was_skipped: false,
+      source_context_type: "PLAYLIST",
+      source_context_id: "pl_2026",
     },
   ],
   checkAppUpdate: async (): Promise<UpdateCheckResult> => ({

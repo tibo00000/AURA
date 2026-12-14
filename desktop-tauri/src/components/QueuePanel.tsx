@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { GripVertical, Sparkles, X } from "lucide-react";
+import { GripVertical, X } from "lucide-react";
 import {
   computeDropTargetIndex,
   getActiveIndex,
@@ -7,6 +7,7 @@ import {
   type QueueState,
 } from "../state/queueManager";
 import { CoverArt } from "./CoverArt";
+import { DiscoveryIndicator } from "./DiscoveryIndicator";
 
 interface QueuePanelProps {
   queue: QueueState;
@@ -159,9 +160,9 @@ export function QueuePanel({
                   radius={4}
                 />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                    {activeItem.isDiscovery && (
-                      <Sparkles size={11} color="#FF6B00" style={{ flexShrink: 0 }} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
+                    {activeItem.isDiscovery && activeItem.track.library_visible === false && (
+                      <DiscoveryIndicator size={14} />
                     )}
                     <div
                       className="aura-ellipsis"
@@ -213,6 +214,10 @@ export function QueuePanel({
                     dragState?.dragging &&
                     relIdx === upcomingItems.length - 1 &&
                     dragState.dropSlot === upcomingItems.length;
+
+                  const isDiscoveryOnly = Boolean(
+                    item.isDiscovery && item.track.library_visible === false,
+                  );
 
                   return (
                     <div
@@ -274,10 +279,8 @@ export function QueuePanel({
                           radius={4}
                         />
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                            {item.isDiscovery && (
-                              <Sparkles size={11} color="#FF6B00" style={{ flexShrink: 0 }} />
-                            )}
+                          <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
+                            {isDiscoveryOnly && <DiscoveryIndicator size={13} />}
                             <div
                               className="aura-ellipsis"
                               style={{

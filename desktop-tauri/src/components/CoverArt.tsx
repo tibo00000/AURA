@@ -73,6 +73,7 @@ interface MosaicCoverProps {
   tracks: readonly CloudTrack[];
   fallbackLabel: string;
   size?: number;
+  fluid?: boolean;
   radius?: number;
   className?: string;
   shadow?: boolean;
@@ -82,6 +83,7 @@ export function MosaicCover({
   tracks,
   fallbackLabel,
   size = 42,
+  fluid = false,
   radius = 5,
   className = "",
   shadow = false,
@@ -94,6 +96,7 @@ export function MosaicCover({
         alt={first?.album_title || fallbackLabel}
         seed={first?.id || fallbackLabel}
         size={size}
+        fluid={fluid}
         radius={radius}
         className={className}
         shadow={shadow}
@@ -102,14 +105,15 @@ export function MosaicCover({
   }
 
   const tiles = tracks.slice(0, 4);
-  const fontSize = size >= 110 ? 13 : 8;
+  const fontSize = fluid ? 13 : size >= 110 ? 13 : 8;
 
   return (
     <div
       className={className}
       style={{
-        width: size,
-        height: size,
+        width: fluid ? "100%" : size,
+        height: fluid ? undefined : size,
+        aspectRatio: fluid ? "1 / 1" : undefined,
         borderRadius: `${radius}px`,
         overflow: "hidden",
         display: "grid",
@@ -153,6 +157,7 @@ export function MosaicCover({
 
 interface LikedCoverProps {
   size?: number;
+  fluid?: boolean;
   radius?: number;
   className?: string;
   shadow?: boolean;
@@ -160,17 +165,19 @@ interface LikedCoverProps {
 
 export function LikedCover({
   size = 42,
+  fluid = false,
   radius = 5,
   className = "",
   shadow = false,
 }: LikedCoverProps) {
-  const iconSize = size >= 110 ? 48 : size >= 48 ? 20 : 17;
+  const iconSize = fluid ? 44 : size >= 110 ? 48 : size >= 48 ? 20 : 17;
   return (
     <div
       className={className}
       style={{
-        width: size,
-        height: size,
+        width: fluid ? "100%" : size,
+        height: fluid ? undefined : size,
+        aspectRatio: fluid ? "1 / 1" : undefined,
         borderRadius: `${radius}px`,
         background: "linear-gradient(135deg, #FF6B00 0%, #9E3D00 100%)",
         display: "flex",

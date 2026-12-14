@@ -1,12 +1,13 @@
 import { useState } from "react";
 import {
+  Disc3,
   FileSearch,
   Heart,
   MoreHorizontal,
   Pause,
   Play,
   RefreshCw,
-  Sparkles,
+  Shuffle,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
@@ -169,7 +170,7 @@ export function MixScreen({
               boxShadow: "0 12px 28px rgba(0, 0, 0, 0.52)",
             }}
           >
-            <Sparkles size={42} color="#FF6B00" />
+            <Disc3 size={42} color="#FF6B00" />
           </div>
         )}
 
@@ -177,9 +178,6 @@ export function MixScreen({
           <div className="aura-hero-tag">{meta.tag}</div>
           <h1 className="aura-hero-title aura-ellipsis">{meta.title}</h1>
           <div className="aura-hero-meta aura-tabular">
-            <span className="aura-hero-avatar">
-              <Sparkles size={11} color="#FF6B00" />
-            </span>
             <span className="aura-ellipsis">{subtitle}</span>
           </div>
         </div>
@@ -219,7 +217,7 @@ export function MixScreen({
           title="Lire 2 favoris puis 1 découverte"
           onClick={onInterleaveMix}
         >
-          <Sparkles size={13} color={ready ? "#FF6B00" : "currentColor"} />
+          <Shuffle size={14} />
           Mélanger aux favoris
         </button>
 
@@ -325,7 +323,7 @@ export function MixScreen({
                 disabled={actionBusy}
                 onClick={onRenewMix}
               >
-                <Sparkles size={13} />
+                <RefreshCw size={13} />
                 {mix?.status === "failed" ? "Réessayer" : "Préparer maintenant"}
               </button>
               <button
@@ -361,12 +359,13 @@ export function MixScreen({
               );
               const effectiveFeedback =
                 mixTrack.feedback === -1 ? -1 : isAddedToLibrary ? 1 : 0;
+              const isExcluded = effectiveFeedback === -1;
               const popoverOpen = openFeedbackTrackId === mixTrack.id;
 
               return (
                 <div
                   key={mixTrack.id}
-                  className="aura-mix-row"
+                  className={`aura-mix-row ${isExcluded ? "is-excluded" : ""}`}
                   onDoubleClick={() => onPlayMix(idx)}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -450,8 +449,17 @@ export function MixScreen({
                           })
                         }
                       >
-                        {cloudTrack.artist_name}
+                        {isExcluded ? `Écarté · ${cloudTrack.artist_name}` : cloudTrack.artist_name}
                       </button>
+                      {mixTrack.reason && (
+                        <div
+                          className="aura-ellipsis"
+                          style={{ fontSize: 11, color: "var(--aura-text-muted)", marginTop: 1 }}
+                          title={mixTrack.reason}
+                        >
+                          {mixTrack.reason}
+                        </div>
+                      )}
                     </div>
                   </div>
 

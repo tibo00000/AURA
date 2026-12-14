@@ -1237,23 +1237,70 @@ input:focus-visible,
   }
 }
 
-/* Écoutés récemment (Accueil agrandi) */
-.aura-recent-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+/* Écoutés récemment : ligne horizontale unique par contextes */
+.aura-recent-rail {
+  display: flex;
+  flex-wrap: nowrap;
   gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+  scroll-behavior: smooth;
 }
 
-.aura-recent-card {
-  padding: 14px;
+.aura-scroll-x::-webkit-scrollbar {
+  height: 5px;
+}
+
+.aura-scroll-x::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+.aura-recent-context-card {
+  flex: 0 0 176px;
+  padding: 12px;
   border-radius: 8px;
 }
 
 .aura-media-card .aura-card-play.aura-recent-play {
   width: 44px;
   height: 44px;
-  right: 20px;
-  bottom: 66px;
+  right: 18px;
+  bottom: 62px;
+}
+
+/* Emblème & badges Découverte */
+.aura-cover-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.aura-discovery-cover-badge {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  background: rgba(24, 24, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  padding: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.aura-discovery-cover-badge.sm {
+  right: 3px;
+  bottom: 3px;
+  border-radius: 5px;
+  padding: 3px;
+}
+
+.aura-mix-row.is-excluded {
+  opacity: 0.46;
 }
 
 /* Cartes Découvertes (Accueil) */
@@ -1779,8 +1826,8 @@ body.aura-grabbing * {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .aura-recent-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .aura-recent-context-card {
+    flex: 0 0 154px;
   }
 
   .aura-recent-search-grid {

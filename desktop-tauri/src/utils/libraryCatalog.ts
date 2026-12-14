@@ -2,6 +2,8 @@ import type {
   CloudTrack,
   DerivedAlbum,
   DerivedArtist,
+  DesktopRoute,
+  HistoryItem,
   Playlist,
 } from "../types";
 
@@ -259,4 +261,192 @@ export function formatAddedDate(isoDate: string | null | undefined): string {
     day: "2-digit",
     month: "short",
   }).format(new Date(parsed));
+}
+
+export interface RecentListeningContext {
+  key: string;
+  kind: "favorites" | "playlist" | "album" | "artist";
+  title: string;
+  subtitle: string;
+  route: DesktopRoute;
+  playTracks: CloudTrack[];
+  contextType: string;
+  contextId: string | null;
+  coverUri?: string | null;
+}
+
+export function buildRecentListeningContexts(params: {
+  history: readonly HistoryItem[];
+  tracks: readonly CloudTrack[];
+  playlists: readonly Playlist[];
+  albums: readonly DerivedAlbum[];
+  artists: readonly DerivedArtist[];
+  trackById: Map<string, CloudTrack>;
+  activeContextType?: string | null;
+  activeContextId?: string | null;
+  limit?: number;
+}): RecentListeningContext[] {
+  const {
+    history,
+    tracks,
+    playlists,
+    albums,
+    artists,
+    trackById,
+    activeContextType,
+    activeContextId,
+    limit = 12,
+  } = params;
+
+  const likedTracks = tracks.filter((t) => t.is_liked);
+  const result: RecentListeningContext[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (ctx: RecentListeningContext | null) => {
+    if (!ctx || seenKeys.has(ctx.key) || result.length >= limit) return;
+    seenKeys.add(ctx.key);
+    result.push(ctx);
+  };
+
+  const makeFavorites = (): RecentListeningContext => ({
+    key: "favorites",
+    kind: "favorites",
+    title: "Titres likés",
+    subtitle: `Favoris • ${formatTrackCount(likedTracks.length)}`,
+    route: { kind: "favorites" },
+    playTracks: likedTracks,
+    contextType: "FAVORITES",
+    contextId: null,
+  });
+
+  const makePlaylist = (pl: Playlist): RecentListeningContext => {
+    const plTracks = resolvePlaylistTracks(pl, trackById);
+    return {
+      key: `pl-${pl.id}`,
+      kind: "playlist",
+      title: pl.name,
+      subtitle: `Playlist • ${formatTrackCount(plTracks.length)}`,
+      route: { kind: "playlist", playlistId: pl.id },
+      playTracks: plTracks,
+      contextType: "PLAYLIST",
+      contextId: pl.id,
+      coverUri: pl.cover_uri,
+    };
+  };
+
+  const makeAlbum = (alb: DerivedAlbum): RecentListeningContext => ({
+    key: `alb-${alb.key}`,
+    kind: "album",
+    title: alb.title,
+    subtitle: `Album • ${alb.artistName}`,
+    route: {
+      kind: "album",
+      albumKey: alb.key,
+      albumTitle: alb.title,
+      artistName: alb.artistName,
+      coverUri: alb.coverUri,
+    },
+    playTracks: alb.tracks,
+    contextType: "ALBUM",
+    contextId: alb.key,
+    coverUri: alb.coverUri,
+  });
+
+  const makeArtist = (art: DerivedArtist): RecentListeningContext => ({
+    key: `art-${art.key}`,
+    kind: "artist",
+    title: art.name,
+    subtitle: `Artiste • ${formatTrackCount(art.tracks.length)}`,
+    route: {
+      kind: "artist",
+      artistKey: art.key,
+      artistName: art.name,
+      coverUri: art.coverUri,
+    },
+    playTracks: art.tracks,
+    contextType: "ARTIST",
+    contextId: art.key,
+    coverUri: art.coverUri,
+  });
+
+  const resolveFromContextRef = (
+    rawType?: string | null,
+    rawId?: string | null,
+    fallbackTrackId?: string,
+  ): RecentListeningContext | null => {
+    const normType = (rawType ?? "").trim().toUpperCase();
+    const trimmedId = rawId?.trim() || null;
+
+    if (normType === "FAVORITES" || normType === "LIKED") {
+      return makeFavorites();
+    }
+    if (normType === "PLAYLIST" && trimmedId) {
+      const pl = playlists.find((p) => p.id === trimmedId);
+      if (pl) return makePlaylist(pl);
+    }
+    if (normType === "ALBUM" && trimmedId) {
+      const alb = albums.find(
+        (a) =>
+          a.key === trimmedId ||
+          a.id === trimmedId ||
+          a.key.toLowerCase() === trimmedId.toLowerCase(),
+      );
+      if (alb) return makeAlbum(alb);
+    }
+    if (normType === "ARTIST" && trimmedId) {
+      const art = artists.find(
+        (a) =>
+          a.key === trimmedId ||
+          a.id === trimmedId ||
+          a.key.toLowerCase() === trimmedId.toLowerCase(),
+      );
+      if (art) return makeArtist(art);
+    }
+
+    if (fallbackTrackId) {
+      const track = trackById.get(fallbackTrackId);
+      if (track && track.library_visible !== false) {
+        const alb = albums.find(
+          (a) =>
+            (track.album_id && (a.id === track.album_id || a.key === track.album_id)) ||
+            a.title.toLowerCase() === track.album_title.trim().toLowerCase(),
+        );
+        if (alb) return makeAlbum(alb);
+      }
+    }
+    return null;
+  };
+
+  if (activeContextType) {
+    pushUnique(resolveFromContextRef(activeContextType, activeContextId));
+  }
+
+  for (const item of history) {
+    if (result.length >= limit) break;
+    pushUnique(
+      resolveFromContextRef(
+        item.source_context_type,
+        item.source_context_id,
+        item.track_id,
+      ),
+    );
+  }
+
+  if (likedTracks.length > 0) {
+    pushUnique(makeFavorites());
+  }
+  for (const pl of playlists) {
+    if (result.length >= limit) break;
+    pushUnique(makePlaylist(pl));
+  }
+  for (const alb of albums) {
+    if (result.length >= limit) break;
+    pushUnique(makeAlbum(alb));
+  }
+  for (const art of artists) {
+    if (result.length >= limit) break;
+    pushUnique(makeArtist(art));
+  }
+
+  return result;
 }

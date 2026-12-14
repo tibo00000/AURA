@@ -9,7 +9,6 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Volume2,
@@ -18,6 +17,7 @@ import {
 import type { ArtistCredit, CloudTrack, MixKind, RepeatMode } from "../types";
 import { formatDurationMs } from "../utils/formatters";
 import { CoverArt } from "./CoverArt";
+import { DiscoveryCoverBadge, DiscoveryIndicator } from "./DiscoveryIndicator";
 
 interface PlayerBarProps {
   track: CloudTrack | null;
@@ -98,6 +98,7 @@ export function PlayerBar({
       <div className="aura-player-left">
         <button
           type="button"
+          className="aura-cover-badge-wrap"
           disabled={!track || !onOpenAlbum}
           title={track ? `Voir l'album ${track.album_title}` : undefined}
           onClick={() => {
@@ -113,12 +114,15 @@ export function PlayerBar({
             size={48}
             radius={5}
           />
+          {isDiscoveryItem && track?.library_visible === false && (
+            <DiscoveryCoverBadge size="sm" />
+          )}
         </button>
 
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
-            {isDiscoveryItem && (
-              <Sparkles size={12} color="#FF6B00" style={{ flexShrink: 0 }} aria-label="Découverte" />
+          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            {isDiscoveryItem && track?.library_visible === false && (
+              <DiscoveryIndicator size={15} />
             )}
             <div
               className="aura-ellipsis"

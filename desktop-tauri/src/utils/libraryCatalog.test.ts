@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CloudTrack, Playlist } from "../types";
 import {
   buildDerivedCatalog,
+  buildRecentListeningContexts,
   formatCollectionDuration,
   formatTrackCount,
   getMonogram,
@@ -192,5 +193,85 @@ describe("libraryCatalog", () => {
       "t-old-added",
       "t-no-date",
     ]);
+  });
+
+  it("builds unified recent listening contexts prioritizing active and history contexts without duplicates", () => {
+    const t1 = sampleTrack({
+      id: "t1",
+      title: "Alpha",
+      artist_name: "Artist One",
+      artist_id: "art-1",
+      album_title: "Album Alpha",
+      album_id: "alb-1",
+      is_liked: true,
+    });
+    const t2 = sampleTrack({
+      id: "t2",
+      title: "Beta",
+      artist_name: "Artist Two",
+      artist_id: "art-2",
+      album_title: "Album Beta",
+      album_id: "alb-2",
+      is_liked: false,
+    });
+    const pl: Playlist = {
+      id: "pl-1",
+      user_id: "u1",
+      name: "Night Mix",
+      cover_uri: null,
+      is_pinned: false,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      items: [
+        {
+          id: "pi-1",
+          playlist_id: "pl-1",
+          track_id: "t1",
+          position: 0,
+          added_at: "2026-01-01T00:00:00Z",
+          added_from_context_type: null,
+          added_from_context_id: null,
+        },
+      ],
+    };
+
+    const { albums, artists, trackById } = buildDerivedCatalog([t1, t2]);
+    const contexts = buildRecentListeningContexts({
+      history: [
+        {
+          id: "h1",
+          track_id: "t2",
+          played_at: "2026-12-13T10:00:00Z",
+          was_skipped: false,
+          source_context_type: "playlist",
+          source_context_id: "pl-1",
+        },
+        {
+          id: "h2",
+          track_id: "t2",
+          played_at: "2026-12-13T09:00:00Z",
+          was_skipped: false,
+          source_context_type: "LIBRARY",
+          source_context_id: null,
+        },
+      ],
+      tracks: [t1, t2],
+      playlists: [pl],
+      albums,
+      artists,
+      trackById,
+      activeContextType: "ALBUM",
+      activeContextId: "alb-1",
+    });
+
+    // Active album -> history playlist -> history track album fallback -> Favorites -> remaining artists
+    expect(contexts.slice(0, 4).map((c) => c.key)).toEqual([
+      "alb-alb-1",
+      "pl-pl-1",
+      "alb-alb-2",
+      "favorites",
+    ]);
+    // No duplicates allowed.
+    expect(new Set(contexts.map((c) => c.key)).size).toBe(contexts.length);
   });
 });

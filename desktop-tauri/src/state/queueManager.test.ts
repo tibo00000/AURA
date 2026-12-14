@@ -178,4 +178,35 @@ describe("QueueManager invariants (Rule 4)", () => {
     expect(computeDropTargetIndex(1, 1, 4)).toBe(1);
     expect(computeDropTargetIndex(1, 2, 4)).toBe(1);
   });
+
+  it("marks tracks as discovery in buildQueueFromContext when playing a mix or hidden library track", () => {
+    const tHidden = { ...makeTrack("mix-hidden"), library_visible: false };
+    const tInLib = { ...makeTrack("mix-in-lib"), library_visible: true };
+    const tOther = { ...makeTrack("lib-normal"), library_visible: true };
+
+    const q = buildQueueFromContext(
+      [tHidden, tInLib, tOther],
+      0,
+      "WEEKLY_MIX",
+      "weekly",
+      false,
+      "NONE",
+      deterministicRng(),
+      {
+        discoveryTrackIds: new Set(["mix-hidden", "mix-in-lib"]),
+        mixKind: "weekly",
+      },
+    );
+
+    expect(q.items[0].isDiscovery).toBe(true);
+    expect(q.items[0].mixKind).toBe("weekly");
+    expect(q.items[1].isDiscovery).toBe(true);
+    expect(q.items[1].mixKind).toBe("weekly");
+    expect(q.items[2].isDiscovery).toBe(false);
+    expect(q.items[2].mixKind).toBeNull();
+
+    const qAuto = buildQueueFromContext([tHidden, tOther], 0, "LIBRARY", null, false, "NONE");
+    expect(qAuto.items[0].isDiscovery).toBe(true);
+    expect(qAuto.items[1].isDiscovery).toBe(false);
+  });
 });

@@ -65,6 +65,7 @@ import {
 } from "./utils/discoveryMix";
 import {
   buildDerivedCatalog,
+  buildRecentListeningContexts,
   resolveSnapshotContextTracks,
 } from "./utils/libraryCatalog";
 
@@ -180,19 +181,30 @@ export function App() {
     [tracks],
   );
 
-  const recentlyPlayedTracks = useMemo(() => {
-    const seen = new Set<string>();
-    const out: CloudTrack[] = [];
-    for (const item of listeningHistory) {
-      if (seen.has(item.track_id)) continue;
-      const track = trackById.get(item.track_id);
-      if (!track || track.library_visible === false) continue;
-      seen.add(item.track_id);
-      out.push(track);
-      if (out.length >= 8) break;
-    }
-    return out;
-  }, [listeningHistory, trackById]);
+  const recentContexts = useMemo(
+    () =>
+      buildRecentListeningContexts({
+        history: listeningHistory,
+        tracks: libraryTracks,
+        playlists,
+        albums,
+        artists,
+        trackById,
+        activeContextType: queue.contextType,
+        activeContextId: queue.contextId,
+        limit: 12,
+      }),
+    [
+      listeningHistory,
+      libraryTracks,
+      playlists,
+      albums,
+      artists,
+      trackById,
+      queue.contextType,
+      queue.contextId,
+    ],
+  );
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -579,8 +591,8 @@ export function App() {
             played_at: new Date().toISOString(),
             completion_percent: null,
             was_skipped: false,
-            source_context_type: null,
-            source_context_id: null,
+            source_context_type: queueRef.current.contextType,
+            source_context_id: queueRef.current.contextId,
           },
           ...prev.filter((item) => item.track_id !== track.id),
         ]);
@@ -600,6 +612,10 @@ export function App() {
       index: number,
       contextType: string,
       contextId: string | null,
+      discoveryOptions?: {
+        discoveryTrackIds?: ReadonlySet<string>;
+        mixKind?: MixKind | null;
+      },
     ) => {
       const target = list[index];
       if (!target) return;
@@ -627,7 +643,10 @@ export function App() {
         contextId,
         queueRef.current.shuffleEnabled,
         queueRef.current.repeatMode,
+        Math.random,
+        discoveryOptions,
       );
+      queueRef.current = nextQueue;
       setQueue(nextQueue);
       void startPlaybackForTrack(target, true, 0);
     },
@@ -982,12 +1001,23 @@ export function App() {
     (kind: MixKind, startIndex = 0) => {
       const mix = kind === "weekly" ? weeklyMix : artistExplorationMix;
       if (!isMixReady(mix) || !mix) return;
-      const mixCloudTracks = mix.tracks.map((t) =>
+      const clickedTrack = mix.tracks[startIndex];
+      const playableMixEntries = mix.tracks.filter(
+        (t) => t.feedback !== -1 || t.id === clickedTrack?.id,
+      );
+      const effectiveIndex = clickedTrack
+        ? Math.max(0, playableMixEntries.findIndex((t) => t.id === clickedTrack.id))
+        : 0;
+      const mixCloudTracks = playableMixEntries.map((t) =>
         mixTrackToCloudTrack(t, trackById.get(t.id)),
       );
+      const discoveryIds = new Set(mixCloudTracks.map((t) => t.id));
       const contextType =
         kind === "weekly" ? "WEEKLY_MIX" : "ARTIST_EXPLORATION";
-      playFromContext(mixCloudTracks, startIndex, contextType, kind);
+      playFromContext(mixCloudTracks, effectiveIndex, contextType, kind, {
+        discoveryTrackIds: discoveryIds,
+        mixKind: kind,
+      });
     },
     [weeklyMix, artistExplorationMix, trackById, playFromContext],
   );
@@ -996,9 +1026,9 @@ export function App() {
     (kind: MixKind) => {
       const mix = kind === "weekly" ? weeklyMix : artistExplorationMix;
       if (!isMixReady(mix) || !mix) return;
-      const mixCloudTracks = mix.tracks.map((t) =>
-        mixTrackToCloudTrack(t, trackById.get(t.id)),
-      );
+      const mixCloudTracks = mix.tracks
+        .filter((t) => t.feedback !== -1)
+        .map((t) => mixTrackToCloudTrack(t, trackById.get(t.id)));
       const favoriteTracks = tracks.filter((t) => t.is_liked);
       const nextQueue = buildInterleavedMixQueue(
         mixCloudTracks,
@@ -1006,6 +1036,7 @@ export function App() {
         kind,
         queueRef.current.repeatMode,
       );
+      queueRef.current = nextQueue;
       setQueue(nextQueue);
       const first = getActiveItem(nextQueue);
       if (first) {
@@ -1044,12 +1075,26 @@ export function App() {
               t.id === trackId ? { ...t, library_visible: true } : t,
             ),
           );
+          setQueue((prev) => ({
+            ...prev,
+            items: prev.items.map((item) =>
+              item.track.id === trackId
+                ? { ...item, track: { ...item.track, library_visible: true } }
+                : item,
+            ),
+            canonicalOrder: prev.canonicalOrder.map((item) =>
+              item.track.id === trackId
+                ? { ...item, track: { ...item.track, library_visible: true } }
+                : item,
+            ),
+          }));
           showToast("Titre conservé dans votre bibliothèque");
         } else if (res.value === -1) {
           showToast("Titre exclu des prochains mix");
           const current = getActiveItem(queueRef.current);
           if (current?.track.id === trackId && current.isDiscovery) {
             handleNext();
+            setQueue((prev) => removeByInternalId(prev, current.internalId));
           }
         }
       } catch (err) {
@@ -1373,8 +1418,7 @@ export function App() {
             <HomeScreen
               session={session}
               tracks={libraryTracks}
-              recentlyPlayedTracks={recentlyPlayedTracks}
-              playlists={playlists}
+              recentContexts={recentContexts}
               trackById={trackById}
               likedCount={likedCount}
               loading={loadingLibrary}

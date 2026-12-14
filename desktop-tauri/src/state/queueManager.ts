@@ -68,6 +68,10 @@ export function buildQueueFromContext(
   shuffleEnabled: boolean,
   repeatMode: RepeatMode,
   rng: () => number = Math.random,
+  discoveryOptions?: {
+    discoveryTrackIds?: ReadonlySet<string>;
+    mixKind?: MixKind | null;
+  },
 ): QueueState {
   if (tracks.length === 0) {
     return {
@@ -79,10 +83,18 @@ export function buildQueueFromContext(
     };
   }
   const safeStart = Math.max(0, Math.min(startIndex, tracks.length - 1));
-  const canonicalOrder: QueueItem[] = tracks.map((track) => ({
-    internalId: nextInternalId(track.id),
-    track,
-  }));
+  const canonicalOrder: QueueItem[] = tracks.map((track) => {
+    const isDiscovery = Boolean(
+      discoveryOptions?.discoveryTrackIds?.has(track.id) ||
+        track.library_visible === false,
+    );
+    return {
+      internalId: nextInternalId(track.id),
+      track,
+      isDiscovery,
+      mixKind: isDiscovery ? (discoveryOptions?.mixKind ?? null) : null,
+    };
+  });
   const activeItem = canonicalOrder[safeStart];
 
   if (!shuffleEnabled) {
