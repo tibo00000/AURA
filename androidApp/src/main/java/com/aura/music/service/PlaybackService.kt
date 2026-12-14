@@ -4,9 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -81,7 +83,7 @@ class PlaybackService : MediaLibraryService() {
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaLibrarySession.Builder(this, exoPlayer, librarySessionCallback)
+        mediaSession = MediaLibrarySession.Builder(this, AutoPlayOnSkipPlayer(exoPlayer), librarySessionCallback)
             .setSessionActivity(sessionActivityPendingIntent)
             .build()
         player = exoPlayer
@@ -641,6 +643,38 @@ class PlaybackService : MediaLibraryService() {
         mediaSession = null
         player = null
         super.onDestroy()
+    }
+}
+
+@OptIn(UnstableApi::class)
+internal class AutoPlayOnSkipPlayer(player: Player) : ForwardingPlayer(player) {
+    private fun ensurePlayingAfterSkip() {
+        if (mediaItemCount > 0) {
+            if (playbackState == STATE_IDLE) {
+                prepare()
+            }
+            play()
+        }
+    }
+
+    override fun seekToNext() {
+        super.seekToNext()
+        ensurePlayingAfterSkip()
+    }
+
+    override fun seekToNextMediaItem() {
+        super.seekToNextMediaItem()
+        ensurePlayingAfterSkip()
+    }
+
+    override fun seekToPrevious() {
+        super.seekToPrevious()
+        ensurePlayingAfterSkip()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        super.seekToPreviousMediaItem()
+        ensurePlayingAfterSkip()
     }
 }
 

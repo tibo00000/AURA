@@ -344,7 +344,8 @@ class KtorAuraApiService(
         durationMs: Long?,
         artistId: String?,
         albumId: String?,
-        coverUri: String?
+        coverUri: String?,
+        isrc: String?
     ): AuraResponse<SyncedFileResponseData> = client.post("$cleanBaseUrl/me/sync/files/$trackId") {
         header("Authorization", token)
         setBody(io.ktor.client.request.forms.MultiPartFormDataContent(
@@ -360,6 +361,7 @@ class KtorAuraApiService(
                 if (artistId != null) append("artist_id", artistId)
                 if (albumId != null) append("album_id", albumId)
                 if (coverUri != null) append("cover_uri", coverUri)
+                com.aura.music.domain.identity.normalizeIsrc(isrc)?.let { append("isrc", it) }
             }
         ))
     }.body()

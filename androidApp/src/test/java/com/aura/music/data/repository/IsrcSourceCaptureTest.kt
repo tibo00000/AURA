@@ -9,6 +9,17 @@ import com.aura.music.data.network.PlaylistTrackMetadata
 import com.aura.music.data.network.DownloadTrackMetadataDto
 import com.aura.music.data.network.DownloadJobResponseData
 import com.aura.music.data.local.TrackEntity
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +32,7 @@ import org.robolectric.annotation.ConscryptMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, manifest = Config.NONE)
+@org.robolectric.annotation.SQLiteMode(org.robolectric.annotation.SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class IsrcSourceCaptureTest {
     private val fixtures get() = JSONObject(javaClass.getResource("/isrc.json")!!.readText())
@@ -117,6 +129,137 @@ class IsrcSourceCaptureTest {
                 assertEquals(1, requests)
                 assertEquals(target, db.trackDao().getRawTrackById("target"))
             } finally { db.close() }
+        }
+    }
+
+    @Test fun uploadSyncFileFormTransmitsNormalizedIsrcAndRepairPushesMissingCloudIsrc() = runBlocking {
+        val capturedParts = mutableListOf<String>()
+        val mockEngine = MockEngine { request ->
+            val bodyBytes = (request.body as OutgoingContent.WriteChannelContent)
+            val channel = ByteChannel(autoFlush = true)
+            runBlocking {
+                bodyBytes.writeTo(channel)
+                channel.close()
+                capturedParts.add(channel.toInputStream().readBytes().decodeToString())
+            }
+            respond(
+                content = """{"data":{"track_id":"trk_up","synced":true,"isrc":"GBDUW0000059"},"error":null}""",
+                status = HttpStatusCode.Created,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val client = HttpClient(mockEngine) {
+            install(ContentNegotiation) {
+                json(kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
+            }
+        }
+        val service = KtorAuraApiService(client, "https://example.invalid")
+        val resp = service.uploadSyncFile(
+            token = "Bearer tok",
+            trackId = "trk_up",
+            fileBytes = "ID3".toByteArray(),
+            mimeType = "audio/mpeg",
+            title = "Song",
+            isrc = " gb-duw-00-00059 ",
+        )
+        assertEquals("GBDUW0000059", resp.data?.targetIsrc())
+        assertTrue(capturedParts.single().contains("isrc"))
+        assertTrue(capturedParts.single().contains("GBDUW0000059"))
+        client.close()
+    }
+
+    @Test fun cloudRepairAndUploadPreserveTargetIsrc() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val db = androidx.room3.Room.inMemoryDatabaseBuilder<com.aura.music.data.local.AuraDatabase>(
+            context, factory = { com.aura.music.data.local.AuraDatabaseConstructor.initialize() })
+            .setDriver(androidx.sqlite.driver.AndroidSQLiteDriver()).build()
+        val audioFile = java.io.File.createTempFile("aura-upload-", ".mp3", context.cacheDir).apply {
+            writeBytes("ID3-TEST-AUDIO-BYTES".toByteArray())
+        }
+        try {
+            db.trackDao().upsertTrack(
+                TrackEntity(
+                    id = "trk_local_isrc",
+                    primaryArtistId = null,
+                    albumId = null,
+                    title = "Ma chanson",
+                    normalizedTitle = "ma chanson",
+                    displayArtistName = "Mon Artiste",
+                    canonicalAudioSourceType = "local",
+                    isLiked = false,
+                    isDownloadedByAura = false,
+                    coverUri = "https://example.invalid/cover.jpg",
+                    createdAt = 1L,
+                    updatedAt = 1L,
+                    isrc = "GBDUW0000059",
+                )
+            )
+            db.trackDao().upsertTrackMediaLinks(
+                listOf(
+                    com.aura.music.data.local.TrackMediaLinkEntity(
+                        id = "lnk_1",
+                        trackId = "trk_local_isrc",
+                        mediaStoreId = 1L,
+                        contentUri = audioFile.toURI().toString(),
+                        availabilityStatus = "available",
+                        lastScannedAt = 1L,
+                    )
+                )
+            )
+
+            var uploadedIsrc: String? = null
+            var batchUpdates: List<SyncedFileMetadataUpdateRequest> = emptyList()
+            val api = java.lang.reflect.Proxy.newProxyInstance(
+                AuraApiService::class.java.classLoader,
+                arrayOf(AuraApiService::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "uploadSyncFile" -> {
+                        uploadedIsrc = args!![11] as? String
+                        AuraResponse(
+                            data = SyncedFileResponseData(
+                                trackId = "trk_local_isrc",
+                                synced = true,
+                                title = "Ma chanson",
+                                artistName = "Mon Artiste",
+                                isrc = uploadedIsrc,
+                            )
+                        )
+                    }
+                    "listSyncFiles" -> AuraResponse(
+                        data = SyncedFileListResponseData(
+                            items = listOf(
+                                SyncedFileResponseData(
+                                    trackId = "trk_local_isrc",
+                                    synced = true,
+                                    title = "Ma chanson",
+                                    artistName = "Mon Artiste",
+                                    durationMs = 180_000L,
+                                    coverUri = "https://example.invalid/cover.jpg",
+                                    isrc = null,
+                                )
+                            )
+                        )
+                    )
+                    "batchUpdateSyncFilesMetadata" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        batchUpdates = args!![1] as List<SyncedFileMetadataUpdateRequest>
+                        AuraResponse(data = SyncedFileBatchMetadataResponse(updatedCount = batchUpdates.size))
+                    }
+                    else -> error("Unexpected API call: ${method.name}")
+                }
+            } as AuraApiService
+
+            val cloudRepo = CloudFileRepository(db, api, context, authTokenProvider = { "Bearer tok" })
+            cloudRepo.uploadTrack("trk_local_isrc").collect { result -> assertTrue(result.isSuccess) }
+            assertEquals("GBDUW0000059", uploadedIsrc)
+
+            cloudRepo.repairAndSyncAllCloudMetadata().collect { result -> assertEquals(1, result.getOrNull()) }
+            assertEquals(1, batchUpdates.size)
+            assertEquals("GBDUW0000059", batchUpdates.single().isrc)
+        } finally {
+            audioFile.delete()
+            db.close()
         }
     }
 

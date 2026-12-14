@@ -204,7 +204,9 @@ class AuraAppContainer(context: Context) {
                 val reason = when (event) {
                     com.aura.music.domain.player.PlayerEvent.Next -> "next"
                     com.aura.music.domain.player.PlayerEvent.Previous -> "previous"
-                    is com.aura.music.domain.player.PlayerEvent.PlayTrack -> "selection"
+                    is com.aura.music.domain.player.PlayerEvent.PlayTrack,
+                    is com.aura.music.domain.player.PlayerEvent.PlayPriorityQueueItem,
+                    is com.aura.music.domain.player.PlayerEvent.PlayMainQueueItem -> "selection"
                     else -> null
                 }
                 if (reason != null) listeningControlSignals.mark(track?.internalId, reason)

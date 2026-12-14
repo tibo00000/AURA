@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbsUpDown
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -184,12 +187,12 @@ internal fun weeklyMixPage(data: WeeklyMixData?, connected: Boolean, error: Stri
         }
         Box {
             IconButton(onClick = { voting = true }, enabled = !busy) {
-                Icon(when(selected) { 1 -> Icons.Rounded.ThumbUp; -1 -> Icons.Rounded.ThumbDown; else -> Icons.Rounded.ThumbsUpDown },
+                Icon(when(selected) { 1 -> Icons.Outlined.ThumbUp; -1 -> Icons.Outlined.ThumbDown; else -> Icons.Outlined.ThumbsUpDown },
                     when(selected) {
                         1 -> "Modifier l’avis sur ${track.title} : ajouté à la bibliothèque"
                         -1 -> "Modifier l’avis sur ${track.title} : écarté des recommandations"
                         else -> "Donner un avis sur ${track.title}"
-                    }, tint = if (selected == 0) TextSecondary else BlazeOrange)
+                    }, modifier = Modifier.size(20.dp), tint = if (selected == 0) TextSecondary else BlazeOrange)
             }
             DropdownMenu(expanded = voting, onDismissRequest = { voting = false },
                 containerColor = ElevatedGraphite, shape = RoundedCornerShape(16.dp)) {

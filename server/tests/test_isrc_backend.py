@@ -188,3 +188,166 @@ def test_legacy_transition_uses_owner_stored_target_and_reports_contradiction(st
     assert path.read_bytes() == before
     assert sync_files.read_stored_target_isrc('other-owner', TRACK) is None
     assert not sync_files._user_dir('other-owner', create=False).exists()
+
+
+def test_upload_sync_file_stores_normalized_isrc_and_protects_existing(storage, monkeypatch):
+    import time
+    import jwt
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.config import Settings
+    from app.core import auth
+
+    signing_key = 'test-isrc-upload-signing-key-0000000000000000'
+    owner_uuid = '00000000-0000-0000-0000-00000000000a'
+    monkeypatch.setattr(auth, 'get_settings', lambda: Settings(
+        supabase_url='https://example.supabase.co', supabase_jwt_secret=signing_key))
+    now = int(time.time())
+    token = jwt.encode(dict(sub=owner_uuid, role='authenticated', aud='authenticated',
+                            iss='https://example.supabase.co/auth/v1', iat=now - 2, exp=now + 300),
+                       signing_key, algorithm='HS256')
+    headers = {'Authorization': 'Bearer ' + token}
+
+    app = FastAPI()
+    app.include_router(sync_files.router)
+    client = TestClient(app)
+
+    created = client.post(
+        f'/me/sync/files/{TRACK}',
+        headers=headers,
+        data={
+            'title': 'Song',
+            'artist_name': 'Artist',
+            'album_title': 'Album',
+            'duration_ms': '180000',
+            'artist_id': 'artist:1',
+            'album_id': 'album:1',
+            'cover_uri': 'https://example.invalid/cover.jpg',
+            'isrc': ' gb-duw-00-00059 ',
+        },
+        files={'file': ('song.mp3', b'ID3-UPLOAD-BYTES', 'audio/mpeg')},
+    )
+    assert created.status_code == 201
+    assert created.json()['data']['isrc'] == CODE
+    _, meta_path = sync_files._paths(owner_uuid, TRACK)
+    stored = json.loads(meta_path.read_text(encoding='utf-8'))
+    assert stored['recording_metadata']['isrc'] == CODE
+    assert 'isrc' not in stored
+
+    # A subsequent upload with a conflicting ISRC must preserve the existing ISRC.
+    updated = client.post(
+        f'/me/sync/files/{TRACK}',
+        headers=headers,
+        data={'title': 'Song', 'artist_name': 'Artist', 'isrc': OTHER},
+        files={'file': ('song2.mp3', b'ID3-UPLOAD-BYTES-2', 'audio/mpeg')},
+    )
+    assert updated.status_code == 201
+    assert updated.json()['data']['isrc'] == CODE
+    assert target_isrc(json.loads(meta_path.read_text(encoding='utf-8'))) == CODE
+
+
+def test_playlist_acquisition_without_intent_isrc_fetches_deezer_isrc_and_survives_lookup_error(storage, monkeypatch):
+    from app.domain.models import DownloadJob
+    from datetime import datetime, timezone
+
+    service = downloads.DownloadService(supabase_client=MagicMock())
+    service.deezer_client = SimpleNamespace(get_track=AsyncMock(return_value=catalogue_track(isrc=' gb-duw-00-00059 ')))
+    job = DownloadJob(id='job_1', user_id='owner', track_id=TRACK, provider_name='youtube',
+                      status='running', created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
+                      playlist_acquisition=True)
+    attempt = downloads.DownloadAttempt(job)
+    published_metadata = {}
+
+    async def fake_publish(att, audio, metadata, hint):
+        published_metadata.update(metadata)
+        return True
+
+    class FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def extract_info(self, target, download=True):
+            out = Path(self.opts['outtmpl'].replace('%(ext)s', 'mp3'))
+            out.write_bytes(b'ID3-AUDIO')
+            return {'id': 'vid'}
+
+    monkeypatch.setattr(downloads.yt_dlp, 'YoutubeDL', FakeYdl)
+    monkeypatch.setattr(service, '_with_attempt', AsyncMock(side_effect=lambda att, fn: fn(att.job)))
+    monkeypatch.setattr(service, '_update_job_status', AsyncMock(return_value=True))
+    monkeypatch.setattr(service, '_publish_audio', fake_publish)
+
+    asyncio.run(service._execute_download_workflow(attempt, {
+        'title': 'Song',
+        'artist_name': 'Artist',
+        'resolved_video_id': 'fixture0001',
+    }))
+    assert service.deezer_client.get_track.await_count == 1
+    assert target_isrc(published_metadata) == CODE
+
+    # If Deezer lookup fails when playlist metadata already has title & artist, download still proceeds.
+    published_metadata.clear()
+    attempt2 = downloads.DownloadAttempt(job)
+    service.deezer_client = SimpleNamespace(get_track=AsyncMock(side_effect=RuntimeError('deezer down')))
+    asyncio.run(service._execute_download_workflow(attempt2, {
+        'title': 'Song',
+        'artist_name': 'Artist',
+        'resolved_video_id': 'fixture0001',
+    }))
+    assert published_metadata['title'] == 'Song'
+    assert target_isrc(published_metadata) is None
+
+
+def test_global_cache_hit_without_isrc_enriches_user_metadata_best_effort(storage, monkeypatch):
+    from app.domain.models import DownloadJob
+    from datetime import datetime, timezone
+
+    source = storage / 'cached.mp3'
+    source.write_bytes(b'ID3-CACHED-BYTES')
+    assert register_native('seed-owner', TRACK, source, title='Song', artist_name='Artist')
+    cached = downloads._find_globally_cached_track(TRACK)
+    assert target_isrc(cached[1]) is None
+
+    service = downloads.DownloadService(supabase_client=MagicMock())
+    service.deezer_client = SimpleNamespace(get_track=AsyncMock(return_value=catalogue_track(isrc=' gb-duw-00-00059 ')))
+    job = DownloadJob(id='job_2', user_id='owner', track_id=TRACK, provider_name='youtube',
+                      status='running', created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc))
+    attempt = downloads.DownloadAttempt(job)
+    monkeypatch.setattr(service, '_with_attempt', AsyncMock(side_effect=lambda att, fn: fn(att.job)))
+    monkeypatch.setattr(service, '_mutate_job', MagicMock())
+
+    assert asyncio.run(service._publish_cached(attempt, cached, None)) is True
+    assert service.deezer_client.get_track.await_count == 1
+    _, owner_meta_path = sync_files._paths('owner', TRACK)
+    assert target_isrc(json.loads(owner_meta_path.read_text(encoding='utf-8'))) == CODE
+
+
+def test_list_downloads_projects_isrc_from_personal_sync_file(storage, monkeypatch):
+    from app.api.routes import downloads as routes
+    from datetime import datetime, timezone
+
+    audio, meta_path = sync_files._paths('owner', TRACK)
+    audio.write_bytes(b'ID3-PERSONAL')
+    meta_path.write_text(json.dumps(dict(track_id=TRACK, recording_metadata=dict(isrc=CODE))), encoding='utf-8')
+
+    fake_job = SimpleNamespace(
+        id='job_list_1', user_id='owner', track_id=TRACK, provider_name='youtube',
+        operation_type='download', status='succeeded', progress_percent=100.0,
+        error_code=None, error_message=None, attempt_count=1,
+        created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
+    )
+    table = MagicMock()
+    table.select.return_value = table
+    table.eq.return_value = table
+    table.in_.return_value = table
+    table.execute.return_value = SimpleNamespace(data=[])
+    fake_sb = SimpleNamespace(table=MagicMock(return_value=table))
+    monkeypatch.setattr(routes.download_service, '_supabase', fake_sb)
+    monkeypatch.setattr(routes.download_service, 'list_jobs', MagicMock(return_value=([fake_job], None)))
+
+    res = asyncio.run(routes.list_downloads(status_filter=None, limit=20, cursor=None,
+                                            current_user=AuthenticatedUser(id='owner', token='synthetic')))
+    assert res.data.items[0].metadata is not None
+    assert res.data.items[0].metadata.isrc == CODE

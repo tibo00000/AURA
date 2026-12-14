@@ -19,6 +19,8 @@ sealed interface PlayerEvent {
     data object Previous : PlayerEvent
     data class SeekTo(val positionMs: Long) : PlayerEvent
     data class AddToQueue(val track: QueuedTrack) : PlayerEvent
+    data class PlayPriorityQueueItem(val index: Int) : PlayerEvent
+    data class PlayMainQueueItem(val internalId: String) : PlayerEvent
     data class RemoveFromQueue(val index: Int) : PlayerEvent
     data object ClearPriorityQueue : PlayerEvent
     data class ReorderQueue(val fromIndex: Int, val toIndex: Int) : PlayerEvent

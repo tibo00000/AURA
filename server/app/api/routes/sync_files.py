@@ -85,6 +85,7 @@ async def upload_sync_file(
     artist_id: str = Form(None),
     album_id: str = Form(None),
     cover_uri: str = Form(None),
+    isrc: str = Form(None),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     if getattr(request.state, 'upload_owner', current_user.id) != current_user.id:
@@ -143,8 +144,9 @@ async def upload_sync_file(
         nonlocal staged_metadata, metadata
         with _STORAGE_LOCK:
             existing = _read_metadata(metadata_file)
+            incoming = {**metadata, "isrc": isrc}
             if existing:
-                preserved = merge_metadata(existing, metadata, source='personal_upload')
+                preserved = merge_metadata(existing, incoming, source='personal_upload')
                 for key in ('size_bytes', 'mime_type', 'updated_at'):
                     preserved[key] = metadata[key]
                 # A private upload must not inherit an obsolete native receipt.
@@ -152,7 +154,7 @@ async def upload_sync_file(
                 preserved.pop('cache_sha256', None)
                 metadata = preserved
             else:
-                known = merge_metadata({}, metadata, source='personal_upload')
+                known = merge_metadata({}, incoming, source='personal_upload')
                 metadata.update(known)
             metadata.update(library_visible=True, library_added_explicitly=True)
             staged_metadata = stage_json(metadata_file, metadata)

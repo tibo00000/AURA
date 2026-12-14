@@ -4,7 +4,7 @@ API routes for downloads and settings.
 Matches the API contracts defined in docs/server/api-contract.md.
 All endpoints require authentication and use standard envelope responses.
 """
-from app.services.catalogue_metadata import project_isrc
+from app.services.catalogue_metadata import project_isrc, target_isrc
 
 
 import logging
@@ -32,7 +32,7 @@ from app.schemas.responses import ErrorDetails, ResponseEnvelope
 from app.services.download_service import DownloadService, DOWNLOADS_DIR
 from app.services.exceptions import BadRequest, Conflict, NotFound, ProviderUnavailable
 from app.services.download_lifecycle import blocking, legacy_audio
-from app.api.routes.sync_files import find_playable_sync_file
+from app.api.routes.sync_files import find_playable_sync_file, read_stored_target_isrc
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,18 @@ async def list_downloads(
         ).eq("user_id", current_user.id).in_("track_id", list({job.track_id for job in jobs})).execute().data if jobs else []
         metadata = {row["track_id"]: row["metadata"] for row in metadata_rows or []
                     if isinstance(row.get("metadata"), dict)}
+        def job_metadata(job):
+            raw = metadata.get(job.track_id)
+            stored_isrc = read_stored_target_isrc(current_user.id, job.track_id) if (
+                job.status == "succeeded" and (raw is None or target_isrc(raw) is None)
+            ) else None
+            if raw is None and stored_isrc is None:
+                return None
+            base = dict(raw) if raw is not None else {}
+            if stored_isrc and target_isrc(base) is None:
+                base["isrc"] = stored_isrc
+            return project_isrc(base)
+
         items = [
             DownloadJobResponse(
                 id=job.id,
@@ -141,7 +153,7 @@ async def list_downloads(
                 attempt_count=job.attempt_count,
                 created_at=job.created_at,
                 updated_at=job.updated_at,
-                metadata=project_isrc(metadata[job.track_id]) if job.track_id in metadata else None,
+                metadata=job_metadata(job),
                 audio_available=(find_playable_sync_file(current_user.id, job.track_id)[0] is not None
                                  or legacy_audio(DOWNLOADS_DIR, job.id) is not None)
                     if job.status == "succeeded" else None,

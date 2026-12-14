@@ -720,10 +720,8 @@ Les routes suivantes permettent aux utilisateurs de pousser (upload) et tirer (d
 - Auth : requise.
 - Path params :
   - `track_id` requis.
-- Body : `multipart/form-data` contenant la clé `file` (le fichier audio).
-- SEC-005 :50Mio audio maximum,51Mio avec enveloppe multipart, un seul fichier,
-  huit champs de64Kio ; authentification/admission avant spooling. Un upload
-  reste personnel et ne remplace pas l'audio partagé global.
+- Body : `multipart/form-data` contenant la clé `file` (le fichier audio) et les champs optionnels de métadonnées (`title`, `artist`, `album`, `album_artist`, `track_number`, `disc_number`, `duration_ms`, `isrc`). Le champ `isrc` est normalisé et fusionné dans `recording_metadata.isrc` sans écraser un ISRC déjà enregistré.
+- SEC-005 : 50Mio audio maximum, 51Mio avec enveloppe multipart, un seul fichier, huit champs de 64Kio ; authentification/admission avant spooling. Un upload reste personnel et ne remplace pas l'audio partagé global.
 - Erreurs supplémentaires :413 dépassement effectif,429 troisième upload simultané
   du même compte (`Retry-After: 10`),507 réserve disque insuffisante. Le compteur
   ne se fonde pas sur Content-Length et les erreurs ne tronquent pas l'ancien audio.

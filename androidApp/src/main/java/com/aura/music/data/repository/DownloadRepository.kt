@@ -950,7 +950,8 @@ class DownloadRepository(
                             durationMs = finalTrack.durationMs,
                             artistId = finalTrack.primaryArtistId,
                             albumId = finalTrack.albumId,
-                            coverUri = finalTrack.coverUri
+                            coverUri = finalTrack.coverUri,
+                            isrc = finalTrack.isrc
                         )
                         val uploadError = uploadResponse.error
                         if (uploadError != null) {

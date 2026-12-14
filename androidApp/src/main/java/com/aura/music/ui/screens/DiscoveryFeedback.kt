@@ -1,11 +1,14 @@
 package com.aura.music.ui.screens
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ThumbDown
-import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.aura.music.data.network.WeeklyFeedbackData
 import com.aura.music.data.repository.LocalLibraryRepository
 import com.aura.music.ui.theme.BlazeOrange
@@ -58,13 +61,14 @@ internal fun DiscoveryThumb(positive: Boolean, value: Int, busy: Boolean, trackT
     val selected = value == if (positive) 1 else -1
     IconButton(onClick = { onVote(if (selected && (!positive || allowUndoPositive)) 0 else if (positive) 1 else -1) },
         enabled = !busy && !(positive && selected && !allowUndoPositive)) {
-        Icon(if (positive) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown,
+        Icon(if (positive) Icons.Outlined.ThumbUp else Icons.Outlined.ThumbDown,
             contentDescription = if (positive) {
                 if (selected && allowUndoPositive) "Annuler l’avis positif"
                 else if (selected) trackTitle?.let { "$it ajouté à la bibliothèque" } ?: "Ajouté à la bibliothèque"
                 else trackTitle?.let { "J’aime, ajouter $it à la bibliothèque" } ?: "J’aime, ajouter à la bibliothèque"
             } else if (selected) trackTitle?.let { "Autoriser à nouveau $it dans les recommandations" } ?: "Autoriser à nouveau dans les recommandations"
             else trackTitle?.let { "Ne plus recommander $it" } ?: "Ne plus recommander ce titre",
+            modifier = Modifier.size(20.dp),
             tint = if (selected) BlazeOrange else TextSecondary)
     }
 }

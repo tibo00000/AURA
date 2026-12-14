@@ -22,7 +22,7 @@ from app.core.aura_id_codec import parse_aura_id
 from app.core.id_generator import generate_id
 from app.domain.models import DownloadJob
 from app.providers.deezer.client import DeezerClient
-from app.services.catalogue_metadata import download_metadata, merge_metadata
+from app.services.catalogue_metadata import download_metadata, merge_metadata, target_isrc
 from app.services.audio_matching import artist_match_score, title_match_score
 from app.services.exceptions import AmbiguousMutation, BadRequest, Conflict, NotFound, ProviderUnavailable, RequiresResolutionException
 from app.services.download_lifecycle import (
@@ -1331,9 +1331,23 @@ class DownloadService:
                 logger.warning('Stopped download status could not be recorded for %s', attempt.job.id)
 
     async def _publish_cached(self, attempt, cached, source_hint=None):
+        effective_hint = source_hint
+        if target_isrc(cached[1]) is None and target_isrc(source_hint) is None:
+            try:
+                ref = parse_aura_id(attempt.job.track_id, expected_kind='track')
+                if ref.provider_name == 'deezer':
+                    track_data = await self.deezer_client.get_track(ref.provider_id)
+                    if isinstance(track_data, dict) and str(track_data.get('id')) == ref.provider_id:
+                        from app.domain.isrc import normalize_isrc
+                        code = normalize_isrc(track_data.get('isrc'))
+                        if code:
+                            effective_hint = {**(source_hint or {}), 'isrc': code}
+            except Exception:
+                logger.debug('Optional ISRC enrichment on cache hit skipped for %s', attempt.job.track_id)
+
         def publish(current):
             ok = _link_cached_track_to_user(current.user_id, current.track_id,
-                                           cached[0], cached[1], source_hint)
+                                           cached[0], cached[1], effective_hint)
             self._mutate_job(current, dict(status='succeeded' if ok else 'failed',
                              progress_percent=100.0 if ok else 0.0,
                              error_code=None if ok else 'cache_link_failed'))
@@ -1520,9 +1534,14 @@ class DownloadService:
         try:
             # Check if this is a valid encoded stateless AURA ID
             ref = parse_aura_id(job.track_id)
-            if ref.provider_name == "deezer" and not has_intent_metadata:
+            if ref.provider_name == "deezer" and (not has_intent_metadata or not target_isrc(source_hint)):
                 logger.info("Resolving Deezer metadata for track: %s", ref.provider_id)
-                track_data = await self.deezer_client.get_track(ref.provider_id)
+                try:
+                    track_data = await self.deezer_client.get_track(ref.provider_id)
+                except Exception as exc:
+                    if not has_intent_metadata:
+                        raise
+                    logger.warning("Optional Deezer ISRC lookup failed for %s: %s", job.track_id, type(exc).__name__)
         except ValueError:
             # Fallback for manual/test IDs (e.g. trk_cloud_...)
             pass

@@ -190,6 +190,16 @@ fun PlayerScreen(
         coverOffsetX.snapTo(0f)
     }
 
+    val onPlayPriorityItem = remember(playerViewModel) {
+        { index: Int ->
+            playerViewModel.onEvent(PlayerEvent.PlayPriorityQueueItem(index))
+        }
+    }
+    val onPlayMainItem = remember(playerViewModel) {
+        { internalId: String ->
+            playerViewModel.onEvent(PlayerEvent.PlayMainQueueItem(internalId))
+        }
+    }
     val onRemoveFromQueue = remember(playerViewModel) {
         { index: Int ->
             playerViewModel.onEvent(PlayerEvent.RemoveFromQueue(index))
@@ -557,49 +567,11 @@ fun PlayerScreen(
                     }
 
                     // Track Meta
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = track.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            color = TextPrimary
-                        )
-                        if (track.isDiscovery) DiscoveryIndicator()
-                        Text(
-                            text = track.artistName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onArtistClick)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                        val albumTitle = track.albumTitle
-                        if (!albumTitle.isNullOrEmpty()) {
-                            Text(
-                                text = albumTitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onAlbumClick)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                    PlayerTrackMetaBlock(
+                        track = track,
+                        onArtistClick = onArtistClick,
+                        onAlbumClick = onAlbumClick,
+                    )
 
                     // Progress Block
                     PlaybackProgressBlock(
@@ -773,105 +745,12 @@ fun PlayerScreen(
                     ) {
                         // 1. CARTE EN COURS DE LECTURE
                         item(key = "now_playing_card", contentType = "header") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(ElevatedGraphite)
-                                    .border(1.dp, HairlineDark, RoundedCornerShape(16.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(BlazeOrange)
-                                    )
-                                    Text(
-                                        text = "EN COURS DE LECTURE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = BlazeOrange,
-                                        letterSpacing = 0.5.sp
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    val cover = track.coverUri
-                                    if (cover != null) {
-                                        AsyncImage(
-                                            model = cover,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(DarkGraphite),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MusicNote,
-                                                contentDescription = null,
-                                                tint = TextMuted,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        if (track.isDiscovery) DiscoveryIndicator()
-                                        Text(
-                                            text = track.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = track.artistName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .clickable(onClick = onArtistClick)
-                                        )
-                                    }
-
-                                    IconButton(
-                                        onClick = { playerViewModel.onEvent(PlayerEvent.TogglePlayPause) },
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(BlazeOrange)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (uiState.playbackState == PlaybackState.Playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = "Lecture / Pause",
-                                            tint = DeepBlack,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            NowPlayingQueueCard(
+                                track = track,
+                                isPlaying = uiState.playbackState == PlaybackState.Playing,
+                                onArtistClick = onArtistClick,
+                                onTogglePlayPause = { playerViewModel.onEvent(PlayerEvent.TogglePlayPause) },
+                            )
                         }
 
                         // 2. FILE D'ATTENTE PRIORITAIRE (Ajouts manuels)
@@ -954,6 +833,7 @@ fun PlayerScreen(
                                 PriorityQueueItemRow(
                                     queuedTrack = queuedTrack,
                                     isDragging = isDragging,
+                                    onClick = { onPlayPriorityItem(index) },
                                     onRemove = { onRemoveFromQueue(index) },
                                     dragModifier = Modifier.detectReorderAfterLongPress(reorderState)
                                 )
@@ -1016,6 +896,7 @@ fun PlayerScreen(
                                 MainQueueItemRow(
                                     queuedTrack = queuedTrack,
                                     isDragging = isDragging,
+                                    onClick = { onPlayMainItem(queuedTrack.internalId) },
                                     onRemove = { onRemoveFromMainQueue(queuedTrack.internalId) },
                                     dragModifier = Modifier.detectReorderAfterLongPress(reorderState)
                                 )
@@ -1124,114 +1005,226 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PriorityQueueItemRow(
-    queuedTrack: com.aura.music.domain.player.QueuedTrack,
-    isDragging: Boolean,
-    onRemove: () -> Unit,
-    dragModifier: Modifier,
-    modifier: Modifier = Modifier
+internal fun PlayerTrackMetaBlock(
+    track: com.aura.music.domain.player.QueuedTrack,
+    onArtistClick: () -> Unit,
+    onAlbumClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val elevation by animateDpAsState(
-        targetValue = if (isDragging) 12.dp else 0.dp,
-        animationSpec = androidx.compose.animation.core.tween(150),
-        label = "pq_elevation"
-    )
-    val itemShape = RoundedCornerShape(14.dp)
-    val bgColor = if (isDragging) ElevatedGraphite else Color.Transparent
-    val borderStroke = if (isDragging) BlazeOrange else Color.Transparent
-
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .graphicsLayer {
-                shadowElevation = elevation.toPx()
-                shape = itemShape
-                clip = false
-            }
-            .clip(itemShape)
-            .background(bgColor)
-            .border(if (isDragging) 1.dp else 0.dp, borderStroke, itemShape)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 24.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        val cover = queuedTrack.coverUri
-        if (cover != null) {
-            AsyncImage(
-                model = cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (track.isDiscovery) DiscoveryIndicator()
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f, fill = false),
             )
-        } else {
+        }
+        Text(
+            text = track.artistName,
+            style = MaterialTheme.typography.titleMedium,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onArtistClick)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+        val albumTitle = track.albumTitle
+        Text(
+            text = albumTitle.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = !albumTitle.isNullOrEmpty(), onClick = onAlbumClick)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+internal fun NowPlayingQueueCard(
+    track: com.aura.music.domain.player.QueuedTrack,
+    isPlaying: Boolean,
+    onArtistClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ElevatedGraphite)
+            .border(1.dp, HairlineDark, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(DarkGraphite),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(BlazeOrange)
+            )
+            Text(
+                text = "EN COURS DE LECTURE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = BlazeOrange,
+                letterSpacing = 0.5.sp
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val cover = track.coverUri
+            if (cover != null) {
+                AsyncImage(
+                    model = cover,
                     contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(20.dp)
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DarkGraphite),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (track.isDiscovery) DiscoveryIndicator()
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                Text(
+                    text = track.artistName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(onClick = onArtistClick)
                 )
             }
-        }
-        
-        Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (queuedTrack.isDiscovery) DiscoveryIndicator()
+            IconButton(
+                onClick = onTogglePlayPause,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(BlazeOrange)
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Lecture / Pause",
+                    tint = DeepBlack,
+                    modifier = Modifier.size(22.dp)
+                )
             }
-            Text(
-                text = queuedTrack.artistName,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Retirer",
-                modifier = Modifier.size(18.dp),
-                tint = TextMuted
-            )
-        }
-
-        Box(
-            modifier = dragModifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DragHandle,
-                contentDescription = "Réorganiser",
-                tint = if (isDragging) BlazeOrange else TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }
 
 @Composable
-private fun MainQueueItemRow(
+internal fun PriorityQueueItemRow(
     queuedTrack: com.aura.music.domain.player.QueuedTrack,
     isDragging: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    dragModifier: Modifier,
+    modifier: Modifier = Modifier
+) {
+    QueueTrackItemRow(
+        queuedTrack = queuedTrack,
+        isDragging = isDragging,
+        elevationLabel = "pq_elevation",
+        removeContentDescription = "Retirer",
+        onClick = onClick,
+        onRemove = onRemove,
+        dragModifier = dragModifier,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun MainQueueItemRow(
+    queuedTrack: com.aura.music.domain.player.QueuedTrack,
+    isDragging: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    dragModifier: Modifier,
+    modifier: Modifier = Modifier
+) {
+    QueueTrackItemRow(
+        queuedTrack = queuedTrack,
+        isDragging = isDragging,
+        elevationLabel = "mq_elevation",
+        removeContentDescription = "Retirer de la suite",
+        onClick = onClick,
+        onRemove = onRemove,
+        dragModifier = dragModifier,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun QueueTrackItemRow(
+    queuedTrack: com.aura.music.domain.player.QueuedTrack,
+    isDragging: Boolean,
+    elevationLabel: String,
+    removeContentDescription: String,
+    onClick: () -> Unit,
     onRemove: () -> Unit,
     dragModifier: Modifier,
     modifier: Modifier = Modifier
@@ -1239,7 +1232,7 @@ private fun MainQueueItemRow(
     val elevation by animateDpAsState(
         targetValue = if (isDragging) 12.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(150),
-        label = "mq_elevation"
+        label = elevationLabel
     )
     val itemShape = RoundedCornerShape(14.dp)
     val bgColor = if (isDragging) ElevatedGraphite else Color.Transparent
@@ -1257,6 +1250,7 @@ private fun MainQueueItemRow(
             .clip(itemShape)
             .background(bgColor)
             .border(if (isDragging) 1.dp else 0.dp, borderStroke, itemShape)
+            .clickable(enabled = !isDragging, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1286,15 +1280,15 @@ private fun MainQueueItemRow(
                 )
             }
         }
-        
+
         Spacer(modifier = Modifier.width(12.dp))
-        
+
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (queuedTrack.isDiscovery) DiscoveryIndicator()
                 Text(queuedTrack.title, modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                     color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (queuedTrack.isDiscovery) DiscoveryIndicator()
             }
             Text(
                 text = queuedTrack.artistName,
@@ -1311,7 +1305,7 @@ private fun MainQueueItemRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "Retirer de la suite",
+                contentDescription = removeContentDescription,
                 modifier = Modifier.size(18.dp),
                 tint = TextMuted
             )

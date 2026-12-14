@@ -179,6 +179,9 @@ fun AuraApp() {
     LaunchedEffect(downloadRepository) {
         downloadRepository.downloadSuccessFlow.collect {
             permissionRefreshTick++
+            launch {
+                runCatching { application.container.cloudFileRepository.getOrFetchCloudFiles(forceRefresh = true) }
+            }
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(

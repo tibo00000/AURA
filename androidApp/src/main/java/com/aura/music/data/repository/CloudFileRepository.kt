@@ -880,7 +880,8 @@ class CloudFileRepository(
                 durationMs = trackRow.durationMs,
                 artistId = trackRow.artistId,
                 albumId = trackRow.albumId,
-                coverUri = uploadCoverUri
+                coverUri = uploadCoverUri,
+                isrc = trackRow.isrc
             )
 
             val data = response.data
@@ -1453,13 +1454,15 @@ class CloudFileRepository(
                     val resolvedDuration = cloudItem.durationMs?.takeIf { it > 0 } ?: matchingLocal.durationMs
                     val resolvedCover = cloudItem.coverUri?.takeIf { it.isNotBlank() } ?: matchingLocal.coverUri
 
+                    val missingCloudIsrc = cloudItem.targetIsrc() == null && !matchingLocal.isrc.isNullOrBlank()
                     val needsUpdate = cloudItem.title.isNullOrBlank() ||
                             cloudItem.title?.startsWith("Piste ", ignoreCase = true) == true ||
                             cloudItem.title.equals("Titre inconnu", ignoreCase = true) ||
                             cloudItem.artistName.isNullOrBlank() ||
                             cloudItem.artistName.equals("Artiste Inconnu", ignoreCase = true) ||
                             cloudItem.durationMs == null || cloudItem.durationMs == 0L ||
-                            (cloudItem.coverUri.isNullOrBlank() && !resolvedCover.isNullOrBlank())
+                            (cloudItem.coverUri.isNullOrBlank() && !resolvedCover.isNullOrBlank()) ||
+                            missingCloudIsrc
 
                     if (needsUpdate) {
                         updates.add(
@@ -1471,7 +1474,8 @@ class CloudFileRepository(
                                 durationMs = resolvedDuration,
                                 artistId = cloudItem.artistId ?: matchingLocal.artistId,
                                 albumId = cloudItem.albumId ?: matchingLocal.albumId,
-                                coverUri = resolvedCover
+                                coverUri = resolvedCover,
+                                isrc = matchingLocal.isrc.takeIf { cloudItem.targetIsrc() == null }
                             )
                         )
                     }

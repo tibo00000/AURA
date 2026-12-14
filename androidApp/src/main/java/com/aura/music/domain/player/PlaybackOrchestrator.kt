@@ -73,7 +73,15 @@ class PlaybackOrchestrator(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var controller: MediaController? = null
+    private var controller: Player? = null
+
+    @androidx.annotation.VisibleForTesting
+    internal fun attachPlayerForTest(player: Player) {
+        controller?.removeListener(playerListener)
+        controller = player
+        player.addListener(playerListener)
+        syncUiState()
+    }
     private var playlistPlayRequest: Job? = null
     private var playbackSelection = 0L
     private var resourceObserver: Job? = null
@@ -158,12 +166,20 @@ class PlaybackOrchestrator(
                     android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: matches targetNextTrack. Shifting context to next...")
                     queueManager.next()
                     syncExoPlayerPlaylist()
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                        (!ctrl.playWhenReady || ctrl.playbackState == Player.STATE_IDLE)) {
+                        ensurePreparedAndPlay(ctrl)
+                    }
                     saveSnapshot()
                     syncUiState()
                 } else if (targetPrevTrack != null && transitionedItem.matchesQueueTrack(targetPrevTrack)) {
                     android.util.Log.d("PlaybackOrchestrator", "onMediaItemTransition: matches targetPrevTrack. Shifting context to previous...")
                     queueManager.previous(0L)
                     syncExoPlayerPlaylist()
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                        (!ctrl.playWhenReady || ctrl.playbackState == Player.STATE_IDLE)) {
+                        ensurePreparedAndPlay(ctrl)
+                    }
                     saveSnapshot()
                     syncUiState()
                 } else {
@@ -426,6 +442,8 @@ class PlaybackOrchestrator(
         onListeningControl(event, queueManager.state.value.currentTrack)
         when (event) {
             is PlayerEvent.PlayTrack,
+            is PlayerEvent.PlayPriorityQueueItem,
+            is PlayerEvent.PlayMainQueueItem,
             is PlayerEvent.Pause,
             is PlayerEvent.TogglePlayPause,
             is PlayerEvent.Next,
@@ -437,6 +455,8 @@ class PlaybackOrchestrator(
         }
         when (event) {
             is PlayerEvent.PlayTrack -> handlePlay(event)
+            is PlayerEvent.PlayPriorityQueueItem -> handlePlayPriorityQueueItem(event.index)
+            is PlayerEvent.PlayMainQueueItem -> handlePlayMainQueueItem(event.internalId)
             is PlayerEvent.Pause -> handlePause()
             is PlayerEvent.TogglePlayPause -> handleTogglePlayPause()
             is PlayerEvent.Next -> handleNext()
@@ -580,14 +600,23 @@ class PlaybackOrchestrator(
         saveSnapshot()
     }
 
+    private fun ensurePreparedAndPlay(ctrl: Player) {
+        if (ctrl.playbackState == Player.STATE_IDLE) {
+            ctrl.prepare()
+        }
+        ctrl.play()
+    }
+
     private fun handleNext() {
         val state = queueManager.state.value
         android.util.Log.d("PlaybackOrchestrator", "handleNext: currentTrack=${state.currentTrack?.trackId}, repeatMode=${state.repeatMode}")
         
         if (state.repeatMode == RepeatMode.One) {
             android.util.Log.d("PlaybackOrchestrator", "handleNext: RepeatOne active, seeking to 0")
-            controller?.seekTo(0)
-            controller?.play()
+            controller?.let { ctrl ->
+                ctrl.seekTo(0)
+                ensurePreparedAndPlay(ctrl)
+            }
             return
         }
 
@@ -611,7 +640,7 @@ class PlaybackOrchestrator(
             saveSnapshot()
             syncUiState()
         }
-        ctrl.play()
+        ensurePreparedAndPlay(ctrl)
     }
 
     private fun handlePrevious() {
@@ -624,10 +653,16 @@ class PlaybackOrchestrator(
         if (positionMs > 3000L || historyEmpty) {
             android.util.Log.d("PlaybackOrchestrator", "handlePrevious: restarting current track (seek to 0)")
             ctrl.seekTo(0)
-        } else {
+        } else if (ctrl.hasPreviousMediaItem()) {
             android.util.Log.d("PlaybackOrchestrator", "handlePrevious: delegating transition to ExoPlayer seekToPreviousMediaItem()")
             ctrl.seekToPreviousMediaItem()
+        } else {
+            queueManager.previous(0L)
+            syncExoPlayerPlaylist(0L)
+            saveSnapshot()
+            syncUiState()
         }
+        ensurePreparedAndPlay(ctrl)
     }
 
     private fun handleSeek(positionMs: Long) {
@@ -654,6 +689,18 @@ class PlaybackOrchestrator(
                 catch (_: Exception) { lastPlayerErrorMessage = "La source audio n’a pas pu être préparée."; syncUiState() }
             }
         }
+    }
+
+    private fun handlePlayPriorityQueueItem(index: Int) {
+        val track = queueManager.jumpToPriorityTrack(index) ?: return
+        playTrackOnController(track)
+        saveSnapshot()
+    }
+
+    private fun handlePlayMainQueueItem(internalId: String) {
+        val track = queueManager.jumpToUpcomingContextTrack(internalId) ?: return
+        playTrackOnController(track)
+        saveSnapshot()
     }
 
     private fun handleRemoveFromQueue(index: Int) {
@@ -720,7 +767,7 @@ class PlaybackOrchestrator(
         }
         android.util.Log.d("PlaybackOrchestrator", "playTrackOnController: trackId=${track.trackId}")
         syncExoPlayerPlaylist()
-        ctrl.play()
+        ensurePreparedAndPlay(ctrl)
         syncUiState()
     }
 

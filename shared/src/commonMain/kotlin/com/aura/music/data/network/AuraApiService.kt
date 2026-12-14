@@ -138,7 +138,8 @@ interface AuraApiService {
         durationMs: Long? = null,
         artistId: String? = null,
         albumId: String? = null,
-        coverUri: String? = null
+        coverUri: String? = null,
+        isrc: String? = null
     ): AuraResponse<SyncedFileResponseData>
 
     suspend fun downloadSyncFile(token: String, trackId: String): HttpResponse
