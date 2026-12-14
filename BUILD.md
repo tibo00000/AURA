@@ -1915,3 +1915,7 @@ Client Bureau officiel `desktop-tauri/` enrichi et aligné sur le mobile (versio
 ### 2026-12-14T18:20:00+01:00 — code, docs — DESKTOP-TAURI-DISCOVERY-HOME
 
 Accueil `desktop-tauri/` unifié avec une seule section « Écoutés récemment » sur une seule ligne horizontale de contextes (`Playlists`, `Albums`, `Artistes`, `Titres likés`) via `buildRecentListeningContexts`, et rendu sobre harmonisé des titres hors bibliothèque issus des mix : `MixScreen` épuré (aucune étoile ni étiquette `Hors bibliothèque`, icône `Shuffle` sur « Mélanger aux favoris »), `DiscoveryIndicator` deux étoiles `#FF6B00` seul (sans bordure orange ni badge textuel) dans `PlayerBar` et `QueuePanel`, et marquage `isDiscovery` corrigé en lecture directe. Documentation `desktop/DESIGN.md` actualisée.
+
+### 2026-12-14T18:40:00+01:00 — code, docs — DESKTOP-TAURI-RECENT-CONTEXTS
+
+Correction de la section « Écoutés récemment » dans `desktop-tauri/` : contrainte stricte des pochettes `CoverArt` / `MosaicCover` / `LikedCover` dans leurs conteneurs `1:1` (`176 px` / `154 px` via `.aura-recent-context-art`, `position: absolute; inset: 0`), suppression de toute inférence d'album depuis un titre isolé ou complétion d'albums/artistes non lus, et journal local `recentContexts.ts` (`FAVORITES`, `PLAYLIST`, `ALBUM`, `ARTIST`) mis à jour lors de chaque changement effectif de contexte dans `playFromContext`. Documentation `desktop/DESIGN.md` actualisée.

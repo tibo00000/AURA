@@ -35,9 +35,12 @@ export function CoverArt({
     <div
       className={className}
       style={{
+        position: "relative",
         width: fluid ? "100%" : size,
         height: fluid ? undefined : size,
         aspectRatio: fluid ? "1 / 1" : undefined,
+        minWidth: 0,
+        minHeight: 0,
         borderRadius: round ? "50%" : `${radius}px`,
         background: getDeterministicPalette(effectiveSeed),
         overflow: "hidden",
@@ -59,7 +62,14 @@ export function CoverArt({
           src={src}
           alt={alt}
           loading="lazy"
-          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
           onError={() => setFailedSrc(src)}
         />
       ) : (
@@ -111,14 +121,17 @@ export function MosaicCover({
     <div
       className={className}
       style={{
+        position: "relative",
         width: fluid ? "100%" : size,
         height: fluid ? undefined : size,
         aspectRatio: fluid ? "1 / 1" : undefined,
+        minWidth: 0,
+        minHeight: 0,
         borderRadius: `${radius}px`,
         overflow: "hidden",
         display: "grid",
-        gridTemplateColumns: "1fr 1fr",
-        gridTemplateRows: "1fr 1fr",
+        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+        gridTemplateRows: "repeat(2, minmax(0, 1fr))",
         flexShrink: 0,
         boxShadow: shadow
           ? "0 10px 26px rgba(0, 0, 0, 0.52)"
@@ -129,6 +142,9 @@ export function MosaicCover({
         <div
           key={`${t.id}-${i}`}
           style={{
+            position: "relative",
+            minWidth: 0,
+            minHeight: 0,
             background: getDeterministicPalette(`${t.album_title}-${t.artist_name}`),
             display: "flex",
             alignItems: "center",
@@ -144,7 +160,14 @@ export function MosaicCover({
               src={t.cover_uri}
               alt={t.title}
               loading="lazy"
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                display: "block",
+              }}
             />
           ) : (
             <span aria-hidden="true">{getMonogram(t.title)}</span>
@@ -175,9 +198,12 @@ export function LikedCover({
     <div
       className={className}
       style={{
+        position: "relative",
         width: fluid ? "100%" : size,
         height: fluid ? undefined : size,
         aspectRatio: fluid ? "1 / 1" : undefined,
+        minWidth: 0,
+        minHeight: 0,
         borderRadius: `${radius}px`,
         background: "linear-gradient(135deg, #FF6B00 0%, #9E3D00 100%)",
         display: "flex",

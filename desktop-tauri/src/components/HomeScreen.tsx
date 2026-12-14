@@ -206,7 +206,7 @@ export function HomeScreen({
                           }
                         }}
                       >
-                        <div style={{ marginBottom: 11 }}>
+                        <div className="aura-recent-context-art">
                           {ctx.kind === "favorites" ? (
                             <LikedCover fluid radius={6} shadow />
                           ) : ctx.kind === "playlist" && !ctx.coverUri ? (

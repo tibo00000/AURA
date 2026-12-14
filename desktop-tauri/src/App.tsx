@@ -68,6 +68,11 @@ import {
   buildRecentListeningContexts,
   resolveSnapshotContextTracks,
 } from "./utils/libraryCatalog";
+import {
+  loadRecentContexts,
+  recordRecentContext,
+  type StoredListeningContext,
+} from "./utils/recentContexts";
 
 const SNAPSHOT_DEBOUNCE_MS = 1500;
 
@@ -107,6 +112,9 @@ export function App() {
   const [tracks, setTracks] = useState<CloudTrack[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [listeningHistory, setListeningHistory] = useState<HistoryItem[]>([]);
+  const [recentContextLog, setRecentContextLog] = useState<StoredListeningContext[]>(() =>
+    loadRecentContexts(),
+  );
   const [likedAtByTrackId, setLikedAtByTrackId] = useState<Map<string, string>>(
     () => new Map(),
   );
@@ -185,6 +193,7 @@ export function App() {
     () =>
       buildRecentListeningContexts({
         history: listeningHistory,
+        localContexts: recentContextLog,
         tracks: libraryTracks,
         playlists,
         albums,
@@ -196,6 +205,7 @@ export function App() {
       }),
     [
       listeningHistory,
+      recentContextLog,
       libraryTracks,
       playlists,
       albums,
@@ -620,10 +630,15 @@ export function App() {
       const target = list[index];
       if (!target) return;
       const current = getActiveItem(queueRef.current);
+      const sameContext =
+        queueRef.current.contextType === contextType &&
+        (queueRef.current.contextId ?? null) === (contextId ?? null);
       if (
+        sameContext &&
         current?.track.id === target.id &&
         loadedTrackIdRef.current === target.id
       ) {
+        setRecentContextLog(recordRecentContext(contextType, contextId));
         const audio = audioRef.current;
         if (audio) {
           if (audio.paused) {
@@ -636,6 +651,7 @@ export function App() {
           return;
         }
       }
+      setRecentContextLog(recordRecentContext(contextType, contextId));
       const nextQueue = buildQueueFromContext(
         list,
         index,

@@ -263,6 +263,8 @@ export function formatAddedDate(isoDate: string | null | undefined): string {
   }).format(new Date(parsed));
 }
 
+import type { StoredListeningContext } from "./recentContexts";
+
 export interface RecentListeningContext {
   key: string;
   kind: "favorites" | "playlist" | "album" | "artist";
@@ -277,6 +279,7 @@ export interface RecentListeningContext {
 
 export function buildRecentListeningContexts(params: {
   history: readonly HistoryItem[];
+  localContexts?: readonly StoredListeningContext[];
   tracks: readonly CloudTrack[];
   playlists: readonly Playlist[];
   albums: readonly DerivedAlbum[];
@@ -288,6 +291,7 @@ export function buildRecentListeningContexts(params: {
 }): RecentListeningContext[] {
   const {
     history,
+    localContexts = [],
     tracks,
     playlists,
     albums,
@@ -372,12 +376,11 @@ export function buildRecentListeningContexts(params: {
   const resolveFromContextRef = (
     rawType?: string | null,
     rawId?: string | null,
-    fallbackTrackId?: string,
   ): RecentListeningContext | null => {
     const normType = (rawType ?? "").trim().toUpperCase();
     const trimmedId = rawId?.trim() || null;
 
-    if (normType === "FAVORITES" || normType === "LIKED") {
+    if (normType === "FAVORITES" || normType === "LIKED" || normType === "LIKED_TRACKS") {
       return makeFavorites();
     }
     if (normType === "PLAYLIST" && trimmedId) {
@@ -403,17 +406,6 @@ export function buildRecentListeningContexts(params: {
       if (art) return makeArtist(art);
     }
 
-    if (fallbackTrackId) {
-      const track = trackById.get(fallbackTrackId);
-      if (track && track.library_visible !== false) {
-        const alb = albums.find(
-          (a) =>
-            (track.album_id && (a.id === track.album_id || a.key === track.album_id)) ||
-            a.title.toLowerCase() === track.album_title.trim().toLowerCase(),
-        );
-        if (alb) return makeAlbum(alb);
-      }
-    }
     return null;
   };
 
@@ -421,31 +413,37 @@ export function buildRecentListeningContexts(params: {
     pushUnique(resolveFromContextRef(activeContextType, activeContextId));
   }
 
-  for (const item of history) {
+  const timelineEvents = [
+    ...localContexts.map((c) => ({
+      contextType: c.contextType,
+      contextId: c.contextId,
+      playedAtMs: Date.parse(c.playedAt),
+    })),
+    ...history.map((h) => ({
+      contextType: h.source_context_type ?? null,
+      contextId: h.source_context_id ?? null,
+      playedAtMs: Date.parse(h.played_at),
+    })),
+  ].sort((a, b) => {
+    const va = Number.isNaN(a.playedAtMs) ? 0 : a.playedAtMs;
+    const vb = Number.isNaN(b.playedAtMs) ? 0 : b.playedAtMs;
+    return vb - va;
+  });
+
+  for (const event of timelineEvents) {
     if (result.length >= limit) break;
-    pushUnique(
-      resolveFromContextRef(
-        item.source_context_type,
-        item.source_context_id,
-        item.track_id,
-      ),
-    );
+    pushUnique(resolveFromContextRef(event.contextType, event.contextId));
   }
 
-  if (likedTracks.length > 0) {
-    pushUnique(makeFavorites());
-  }
-  for (const pl of playlists) {
-    if (result.length >= limit) break;
-    pushUnique(makePlaylist(pl));
-  }
-  for (const alb of albums) {
-    if (result.length >= limit) break;
-    pushUnique(makeAlbum(alb));
-  }
-  for (const art of artists) {
-    if (result.length >= limit) break;
-    pushUnique(makeArtist(art));
+  // Only when there is zero explicit context history yet, seed with Favorites & user Playlists (never unplayed albums/artists).
+  if (result.length === 0) {
+    if (likedTracks.length > 0) {
+      pushUnique(makeFavorites());
+    }
+    for (const pl of playlists) {
+      if (result.length >= limit) break;
+      pushUnique(makePlaylist(pl));
+    }
   }
 
   return result;

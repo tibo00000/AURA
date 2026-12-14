@@ -195,7 +195,7 @@ describe("libraryCatalog", () => {
     ]);
   });
 
-  it("builds unified recent listening contexts prioritizing active and history contexts without duplicates", () => {
+  it("builds recent listening contexts strictly from explicit listening contexts without album inference", () => {
     const t1 = sampleTrack({
       id: "t1",
       title: "Alpha",
@@ -212,6 +212,15 @@ describe("libraryCatalog", () => {
       artist_id: "art-2",
       album_title: "Album Beta",
       album_id: "alb-2",
+      is_liked: false,
+    });
+    const t3 = sampleTrack({
+      id: "t3",
+      title: "Gamma",
+      artist_name: "Artist Three",
+      artist_id: "art-3",
+      album_title: "Album Gamma",
+      album_id: "alb-3",
       is_liked: false,
     });
     const pl: Playlist = {
@@ -235,16 +244,18 @@ describe("libraryCatalog", () => {
       ],
     };
 
-    const { albums, artists, trackById } = buildDerivedCatalog([t1, t2]);
-    const contexts = buildRecentListeningContexts({
+    const { albums, artists, trackById } = buildDerivedCatalog([t1, t2, t3]);
+
+    // Playing t2 from LIBRARY/SEARCH/HOME_RECENT or t1 from FAVORITES must NOT infer Album Alpha or Album Beta.
+    const fromFavoritesAndGeneric = buildRecentListeningContexts({
       history: [
         {
           id: "h1",
-          track_id: "t2",
+          track_id: "t1",
           played_at: "2026-12-13T10:00:00Z",
           was_skipped: false,
-          source_context_type: "playlist",
-          source_context_id: "pl-1",
+          source_context_type: "FAVORITES",
+          source_context_id: null,
         },
         {
           id: "h2",
@@ -254,24 +265,78 @@ describe("libraryCatalog", () => {
           source_context_type: "LIBRARY",
           source_context_id: null,
         },
+        {
+          id: "h3",
+          track_id: "t3",
+          played_at: "2026-12-13T08:00:00Z",
+          was_skipped: false,
+          source_context_type: "SEARCH",
+          source_context_id: null,
+        },
       ],
-      tracks: [t1, t2],
+      localContexts: [
+        {
+          contextType: "PLAYLIST",
+          contextId: "pl-1",
+          playedAt: "2026-12-13T11:00:00Z",
+        },
+      ],
+      tracks: [t1, t2, t3],
+      playlists: [pl],
+      albums,
+      artists,
+      trackById,
+      activeContextType: "FAVORITES",
+      activeContextId: null,
+    });
+
+    expect(fromFavoritesAndGeneric.map((c) => c.key)).toEqual([
+      "favorites",
+      "pl-pl-1",
+    ]);
+
+    // Playing explicitly from an Album page DOES add that specific album.
+    const withExplicitAlbum = buildRecentListeningContexts({
+      history: [],
+      localContexts: [
+        {
+          contextType: "ALBUM",
+          contextId: "alb-2",
+          playedAt: "2026-12-14T12:00:00Z",
+        },
+        {
+          contextType: "FAVORITES",
+          contextId: null,
+          playedAt: "2026-12-14T11:00:00Z",
+        },
+      ],
+      tracks: [t1, t2, t3],
       playlists: [pl],
       albums,
       artists,
       trackById,
       activeContextType: "ALBUM",
-      activeContextId: "alb-1",
+      activeContextId: "alb-2",
     });
 
-    // Active album -> history playlist -> history track album fallback -> Favorites -> remaining artists
-    expect(contexts.slice(0, 4).map((c) => c.key)).toEqual([
-      "alb-alb-1",
-      "pl-pl-1",
+    expect(withExplicitAlbum.map((c) => c.key)).toEqual([
       "alb-alb-2",
       "favorites",
     ]);
-    // No duplicates allowed.
-    expect(new Set(contexts.map((c) => c.key)).size).toBe(contexts.length);
+    expect(new Set(withExplicitAlbum.map((c) => c.key)).size).toBe(
+      withExplicitAlbum.length,
+    );
+
+    // Empty history seeds only Favorites + Playlists (never unplayed albums or artists).
+    const emptySeed = buildRecentListeningContexts({
+      history: [],
+      localContexts: [],
+      tracks: [t1, t2, t3],
+      playlists: [pl],
+      albums,
+      artists,
+      trackById,
+    });
+    expect(emptySeed.map((c) => c.key)).toEqual(["favorites", "pl-pl-1"]);
   });
 });

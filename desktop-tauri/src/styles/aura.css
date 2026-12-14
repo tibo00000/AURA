@@ -727,6 +727,7 @@ input:focus-visible,
 }
 
 .aura-media-card {
+  min-width: 0;
   padding: 10px;
   border-radius: 6px;
   background: var(--aura-bg-card);
@@ -1259,8 +1260,20 @@ input:focus-visible,
 
 .aura-recent-context-card {
   flex: 0 0 176px;
+  width: 176px;
+  min-width: 176px;
+  max-width: 176px;
   padding: 12px;
   border-radius: 8px;
+  overflow: hidden;
+}
+
+.aura-recent-context-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  margin-bottom: 11px;
 }
 
 .aura-media-card .aura-card-play.aura-recent-play {
@@ -1828,6 +1841,9 @@ body.aura-grabbing * {
 
   .aura-recent-context-card {
     flex: 0 0 154px;
+    width: 154px;
+    min-width: 154px;
+    max-width: 154px;
   }
 
   .aura-recent-search-grid {
