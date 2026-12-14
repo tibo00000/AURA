@@ -5,6 +5,7 @@ import * as api from "../api/tauriBridge";
 import type { CloudTrack, Playlist, UpdateTrackMetadataInput, YtmCandidate } from "../types";
 import { formatTrackCount } from "../utils/libraryCatalog";
 import { CoverArt } from "./CoverArt";
+import { CandidateRowsSkeleton } from "./Skeletons";
 
 interface AddToPlaylistModalProps {
   track: CloudTrack | null;
@@ -404,11 +405,7 @@ export function ReassignAudioModal({
         {error && <div className="aura-modal-alert error">{error}</div>}
 
         {loading ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-          </div>
+          <CandidateRowsSkeleton count={4} />
         ) : candidates.length === 0 ? (
           <div style={{ fontSize: 13, color: "var(--aura-text-secondary)", padding: "12px 0" }}>
             Aucune source alternative trouvée pour cette recherche.

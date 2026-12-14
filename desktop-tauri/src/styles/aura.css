@@ -1195,9 +1195,8 @@ input:focus-visible,
   }
 }
 
-.aura-skeleton {
-  height: 52px;
-  border-radius: 6px;
+.aura-skeleton,
+.aura-skel {
   background: linear-gradient(
     90deg,
     var(--aura-bg-surface) 25%,
@@ -1206,6 +1205,34 @@ input:focus-visible,
   );
   background-size: 200% 100%;
   animation: aura-shimmer 1.5s infinite linear;
+}
+
+.aura-skeleton {
+  height: 52px;
+  border-radius: 6px;
+}
+
+.aura-skel {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 4px;
+}
+
+.aura-skel-row {
+  pointer-events: none;
+  cursor: default;
+}
+
+.aura-skel-row:hover {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-skeleton,
+  .aura-skel {
+    animation: none;
+    background: var(--aura-bg-surface);
+  }
 }
 
 /* Toast discret en haut de l'îlot central */

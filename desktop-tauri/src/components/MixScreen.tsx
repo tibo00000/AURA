@@ -28,6 +28,7 @@ import {
   getHeroTint,
 } from "../utils/libraryCatalog";
 import { CoverArt, MosaicCover } from "./CoverArt";
+import { ProcedureCardsSkeleton, TrackRowsSkeleton } from "./Skeletons";
 import {
   computeTrackMenuContext,
   TrackContextMenu,
@@ -255,17 +256,8 @@ export function MixScreen({
       </div>
 
       {loading && !mix ? (
-        <div
-          style={{
-            padding: "8px 22px 24px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
-        >
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
+        <div style={{ padding: "8px 22px 24px" }}>
+          <TrackRowsSkeleton count={6} mixColumns />
         </div>
       ) : isPreparing ? (
         <div style={{ padding: "8px 22px 26px", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -300,9 +292,7 @@ export function MixScreen({
               </button>
             </div>
           </div>
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
+          <TrackRowsSkeleton count={4} mixColumns />
         </div>
       ) : !ready ? (
         <div style={{ padding: "8px 22px 26px" }}>
@@ -689,10 +679,7 @@ export function MixProcedureScreen({
         </div>
 
         {loading && !procedure ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-          </div>
+          <ProcedureCardsSkeleton count={2} />
         ) : !procedure?.available && (procedure?.events.length ?? 0) === 0 ? (
           <div className="aura-surface-card">
             <div style={{ fontSize: 14, fontWeight: 700 }}>

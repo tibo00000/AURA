@@ -30,6 +30,7 @@ import {
   sortByStrictAddedDesc,
 } from "../utils/libraryCatalog";
 import { CoverArt, MosaicCover } from "./CoverArt";
+import { CatalogCardsSkeleton, TrackRowsSkeleton } from "./Skeletons";
 import {
   computeTrackMenuContext,
   TrackContextMenu,
@@ -283,17 +284,8 @@ export function HeroDetailScreen({
       </div>
 
       {loading && tracks.length === 0 ? (
-        <div
-          style={{
-            padding: "8px 22px 24px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
-        >
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
-          <div className="aura-skeleton" />
+        <div style={{ padding: "8px 22px 24px" }}>
+          <TrackRowsSkeleton count={6} showDate={showDate} />
         </div>
       ) : tracks.length === 0 ? (
         <div
@@ -389,7 +381,9 @@ export function LibraryScreen({
 }: LibraryScreenProps) {
   const [filterText, setFilterText] = useState("");
   const [artistDetails, setArtistDetails] = useState<ArtistDetailsResponse | null>(null);
+  const [artistDetailsLoading, setArtistDetailsLoading] = useState(false);
   const [albumDetails, setAlbumDetails] = useState<AlbumDetailsResponse | null>(null);
+  const [albumDetailsLoading, setAlbumDetailsLoading] = useState(false);
   const [catalogMenuState, setCatalogMenuState] = useState<TrackContextMenuState | null>(null);
 
   const artistRouteKey = route.kind === "artist" ? route.artistKey : null;
@@ -398,16 +392,21 @@ export function LibraryScreen({
   useEffect(() => {
     if (!artistRouteKey || !artistRouteKey.startsWith("aura:artist:")) {
       setArtistDetails(null);
+      setArtistDetailsLoading(false);
       return;
     }
     let cancelled = false;
     setArtistDetails(null);
+    setArtistDetailsLoading(true);
     void api
       .getArtistDetails(artistRouteKey)
       .then((res) => {
         if (!cancelled) setArtistDetails(res);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setArtistDetailsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -416,16 +415,21 @@ export function LibraryScreen({
   useEffect(() => {
     if (!albumRouteKey || !albumRouteKey.startsWith("aura:album:")) {
       setAlbumDetails(null);
+      setAlbumDetailsLoading(false);
       return;
     }
     let cancelled = false;
     setAlbumDetails(null);
+    setAlbumDetailsLoading(true);
     void api
       .getAlbumDetails(albumRouteKey)
       .then((res) => {
         if (!cancelled) setAlbumDetails(res);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAlbumDetailsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -569,7 +573,14 @@ export function LibraryScreen({
         onRefresh={onRefresh}
         onNavigate={onNavigate}
         extraContent={
-          onlineMissingTracks.length > 0 ? (
+          albumDetailsLoading && !albumDetails ? (
+            <section style={{ padding: "8px 22px 28px" }}>
+              <div className="aura-section-header">
+                <h2 className="aura-section-title">Catalogue en ligne</h2>
+              </div>
+              <TrackRowsSkeleton count={4} showDate={false} />
+            </section>
+          ) : onlineMissingTracks.length > 0 ? (
             <section style={{ padding: "8px 22px 28px" }}>
               <div className="aura-section-header">
                 <h2 className="aura-section-title">Catalogue en ligne</h2>
@@ -771,8 +782,22 @@ export function LibraryScreen({
         onRefresh={onRefresh}
         onNavigate={onNavigate}
         extraContent={
-          artistAlbums.length > 0 || onlineTopTracks.length > 0 || onlineAlbums.length > 0 ? (
+          artistAlbums.length > 0 ||
+          onlineTopTracks.length > 0 ||
+          onlineAlbums.length > 0 ||
+          (artistDetailsLoading && !artistDetails) ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "8px 22px 28px" }}>
+              {artistDetailsLoading && !artistDetails && (
+                <section>
+                  <div className="aura-section-header">
+                    <h2 className="aura-section-title">Catalogue artiste</h2>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    <TrackRowsSkeleton count={3} showDate={false} />
+                    <CatalogCardsSkeleton count={4} />
+                  </div>
+                </section>
+              )}
               {artistAlbums.length > 0 && (
                 <section>
                   <div className="aura-section-header">

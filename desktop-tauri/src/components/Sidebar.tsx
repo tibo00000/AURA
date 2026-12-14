@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import { formatTrackCount, resolvePlaylistTracks } from "../utils/libraryCatalog";
 import { CoverArt, LikedCover, MosaicCover } from "./CoverArt";
+import { SidebarPlaylistsSkeleton, Skel } from "./Skeletons";
 
 interface SidebarProps {
   route: DesktopRoute;
@@ -69,7 +70,7 @@ export function Sidebar({
           onClick={onRefresh}
           disabled={loading}
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={14} className={loading ? "aura-spin" : undefined} />
         </button>
       </div>
 
@@ -91,12 +92,19 @@ export function Sidebar({
             </div>
             <div className="aura-lib-row-sub aura-ellipsis aura-tabular">
               <Pin size={10} color="#FF6B00" fill="#FF6B00" style={{ flexShrink: 0 }} />
-              <span>Favoris • {formatTrackCount(likedCount)}</span>
+              {loading && likedCount === 0 ? (
+                <Skel width={84} height={10} radius={3} />
+              ) : (
+                <span>Favoris • {formatTrackCount(likedCount)}</span>
+              )}
             </div>
           </div>
         </button>
 
-        {[...pinnedPlaylists, ...regularPlaylists].map((playlist) => {
+        {loading && playlists.length === 0 ? (
+          <SidebarPlaylistsSkeleton count={5} />
+        ) : (
+          [...pinnedPlaylists, ...regularPlaylists].map((playlist) => {
           const plTracks = resolvePlaylistTracks(playlist, trackById);
           const selected =
             route.kind === "playlist" && route.playlistId === playlist.id;
@@ -153,7 +161,8 @@ export function Sidebar({
               </div>
             </button>
           );
-        })}
+        })
+        )}
       </div>
     </aside>
   );

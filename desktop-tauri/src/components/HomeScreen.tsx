@@ -17,6 +17,7 @@ import {
 import { CoverArt, LikedCover, MosaicCover } from "./CoverArt";
 import { DiscoveryCoverBadge } from "./DiscoveryIndicator";
 import { getMixStatusLabel } from "./MixScreen";
+import { HomeSkeleton, Skel } from "./Skeletons";
 import type { TrackMenuActions } from "./TrackContextMenu";
 import { TrackTable } from "./TrackRow";
 
@@ -150,12 +151,7 @@ export function HomeScreen({
     >
       <div className="aura-home-body">
         {loading && tracks.length === 0 ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-          </div>
+          <HomeSkeleton />
         ) : (
           <>
             {recentContexts.length > 0 && (
@@ -331,6 +327,8 @@ export function HomeScreen({
                           />
                           <DiscoveryCoverBadge size="sm" />
                         </div>
+                      ) : mixLoading && !card.mix ? (
+                        <Skel width={88} height={88} radius={6} />
                       ) : (
                         <div className="aura-discovery-icon-tile">
                           <Sparkles size={28} color="#FF6B00" />
@@ -340,16 +338,20 @@ export function HomeScreen({
                         <div className="aura-ellipsis" style={{ fontWeight: 700, fontSize: 16.5 }}>
                           {card.title}
                         </div>
-                        <div
-                          className="aura-ellipsis aura-tabular"
-                          style={{
-                            fontSize: 13,
-                            color: "var(--aura-text-secondary)",
-                            marginTop: 5,
-                          }}
-                        >
-                          {getMixStatusLabel(card.mix, mixLoading)}
-                        </div>
+                        {!ready && mixLoading && !card.mix ? (
+                          <Skel width={128} height={13} radius={4} style={{ marginTop: 7 }} />
+                        ) : (
+                          <div
+                            className="aura-ellipsis aura-tabular"
+                            style={{
+                              fontSize: 13,
+                              color: "var(--aura-text-secondary)",
+                              marginTop: 5,
+                            }}
+                          >
+                            {getMixStatusLabel(card.mix, mixLoading)}
+                          </div>
+                        )}
                       </div>
                       {ready && (
                         <button

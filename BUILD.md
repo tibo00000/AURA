@@ -1919,3 +1919,7 @@ Accueil `desktop-tauri/` unifié avec une seule section « Écoutés récemment 
 ### 2026-12-14T18:40:00+01:00 — code, docs — DESKTOP-TAURI-RECENT-CONTEXTS
 
 Correction de la section « Écoutés récemment » dans `desktop-tauri/` : contrainte stricte des pochettes `CoverArt` / `MosaicCover` / `LikedCover` dans leurs conteneurs `1:1` (`176 px` / `154 px` via `.aura-recent-context-art`, `position: absolute; inset: 0`), suppression de toute inférence d'album depuis un titre isolé ou complétion d'albums/artistes non lus, et journal local `recentContexts.ts` (`FAVORITES`, `PLAYLIST`, `ALBUM`, `ARTIST`) mis à jour lors de chaque changement effectif de contexte dans `playFromContext`. Documentation `desktop/DESIGN.md` actualisée.
+
+### 2026-12-14T19:00:00+01:00 — code, docs — DESKTOP-TAURI-SKELETONS
+
+Alignement complet des squelettes shimmer dans `desktop-tauri/` via `Skeletons.tsx` et `.aura-skel` (avec prise en charge de `prefers-reduced-motion: reduce`) : `HomeSkeleton` (rail de cartes contextes + 2 cartes `Découvertes` + 5 lignes `TrackRow`), `SidebarPlaylistsSkeleton` + icône refresh animée, `SearchResultsSkeleton`, `TrackRowsSkeleton` pour Bibliothèque / Mix / Détails catalogue, `CandidateRowsSkeleton` pour la modale version audio et `ProcedureCardsSkeleton` pour le détail de préparation du mix. Documentation `desktop/DESIGN.md` actualisée.

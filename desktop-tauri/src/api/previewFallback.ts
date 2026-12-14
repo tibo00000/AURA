@@ -459,21 +459,26 @@ export const previewBridge = {
   logout: async (): Promise<void> => {
     previewState.isAuthenticated = false;
   },
-  bootstrapLibrary: async (): Promise<LibraryBootstrap> => ({
-    tracks: previewState.tracks.map((t) => ({ ...t })),
-    playlists: previewState.playlists,
-    liked_track_ids: previewState.tracks.filter((t) => t.is_liked).map((t) => t.id),
-    liked_at_by_track_id: {
-      trk_preview_1: "2026-11-16T18:20:00Z",
-      trk_preview_2: "2026-11-15T14:10:00Z",
-      trk_preview_5: "2026-11-12T09:15:00Z",
-      trk_preview_7: "2026-11-06T19:00:00Z",
-      trk_preview_8: "2026-11-02T16:45:00Z",
-    },
-    snapshot: previewState.snapshot,
-    preferences: previewState.preferences,
-    fetched_at_epoch_s: Math.floor(Date.now() / 1000),
-  }),
+  bootstrapLibrary: async (): Promise<LibraryBootstrap> => {
+    if (getQueryParam("previewLoading") === "1") {
+      return new Promise<LibraryBootstrap>(() => {});
+    }
+    return {
+      tracks: previewState.tracks.map((t) => ({ ...t })),
+      playlists: previewState.playlists,
+      liked_track_ids: previewState.tracks.filter((t) => t.is_liked).map((t) => t.id),
+      liked_at_by_track_id: {
+        trk_preview_1: "2026-11-16T18:20:00Z",
+        trk_preview_2: "2026-11-15T14:10:00Z",
+        trk_preview_5: "2026-11-12T09:15:00Z",
+        trk_preview_7: "2026-11-06T19:00:00Z",
+        trk_preview_8: "2026-11-02T16:45:00Z",
+      },
+      snapshot: previewState.snapshot,
+      preferences: previewState.preferences,
+      fetched_at_epoch_s: Math.floor(Date.now() / 1000),
+    };
+  },
   searchOnline: async (query: string): Promise<SearchResponseData> => {
     const q = query.trim().toLowerCase();
     const matches = previewState.tracks
@@ -606,10 +611,15 @@ export const previewBridge = {
     stream_cache_files: previewState.cache.file_count,
     active_tickets: 1,
   }),
-  getDiscoveryMix: async (kind: MixKind): Promise<MixData> => ({
-    ...previewState.mixes[kind],
-    tracks: previewState.mixes[kind].tracks.map((t) => ({ ...t })),
-  }),
+  getDiscoveryMix: async (kind: MixKind): Promise<MixData> => {
+    if (getQueryParam("previewLoading") === "1") {
+      return new Promise<MixData>(() => {});
+    }
+    return {
+      ...previewState.mixes[kind],
+      tracks: previewState.mixes[kind].tracks.map((t) => ({ ...t })),
+    };
+  },
   registerDiscoveryMix: async (
     kind: MixKind,
     _profile: MixProfileRequest,

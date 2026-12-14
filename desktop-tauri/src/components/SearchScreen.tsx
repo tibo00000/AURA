@@ -29,6 +29,7 @@ import {
   saveRecentSearches,
 } from "../utils/recentSearches";
 import { CoverArt } from "./CoverArt";
+import { SearchResultsSkeleton } from "./Skeletons";
 import {
   computeTrackMenuContext,
   TrackContextMenu,
@@ -629,11 +630,7 @@ export function SearchScreen({
             Saisissez au moins 3 caractères dans la barre supérieure pour interroger la recherche en ligne `/search`.
           </div>
         ) : searching && mergedTracks.length === 0 && !bestArtist && !bestAlbum ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-            <div className="aura-skeleton" />
-          </div>
+          <SearchResultsSkeleton />
         ) : mergedTracks.length === 0 && !bestArtist && !bestAlbum ? (
           <div
             style={{
