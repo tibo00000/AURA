@@ -205,7 +205,7 @@ def test_reupload_from_an_old_client_preserves_cloud_credits_and_manual_fields(t
 def test_workflow_publishes_conserved_metadata_without_real_audio_or_provider_calls(tmp_path, monkeypatch, provider, playlist):
     identifier = build_aura_id('track', provider, '10')
     artists = [credit('1', provider=provider), credit('2', 'Guest', provider, 'featured')]
-    hint = dict(title='Song', artist_name='Artist', artists=artists if playlist else artists[:1], resolved_video_id='synthetic')
+    hint = dict(title='Song', artist_name='Artist', artists=artists if playlist else artists[:1], resolved_video_id='synthetic', **(dict(isrc='FRABC2400001') if playlist else {}))
     job = DownloadJob(id='job_synthetic', user_id='owner', track_id=identifier, provider_name='youtube', status='running', playlist_acquisition=playlist)
     attempt = DownloadAttempt(job)
     service = object.__new__(downloads.DownloadService)
