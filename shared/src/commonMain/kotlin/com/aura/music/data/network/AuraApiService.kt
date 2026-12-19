@@ -61,6 +61,15 @@ interface AuraApiService {
         limit: Int = 10
     ): AuraResponse<CandidatesQueryResponseData>
 
+    suspend fun searchSoundCloudCandidates(
+        token: String,
+        artist: String? = null,
+        title: String? = null,
+        query: String? = null,
+        durationMs: Long? = null,
+        limit: Int = 10
+    ): AuraResponse<CandidatesQueryResponseData>
+
     suspend fun reassignAudio(
         token: String,
         request: ReassignAudioRequestDto

@@ -228,7 +228,10 @@ async def resolve_download(
     """
     try:
         job = await download_service.resolve_job(
-            user_id=current_user.id, job_id=job_id, video_id=request.video_id,
+            user_id=current_user.id,
+            job_id=job_id,
+            video_id=request.video_id,
+            provider=request.provider,
         )
 
         data = DownloadCreateResponse(
@@ -283,6 +286,7 @@ async def delete_download_job(
 
 
 _candidates_rate_limits: dict[str, list[float]] = defaultdict(list)
+_sc_candidates_rate_limits: dict[str, list[float]] = defaultdict(list)
 
 
 def _check_candidates_rate_limit(user_id: str, limit: int = 15, window_seconds: float = 60.0) -> bool:
@@ -293,6 +297,17 @@ def _check_candidates_rate_limit(user_id: str, limit: int = 15, window_seconds: 
         return False
     timestamps.append(now)
     _candidates_rate_limits[user_id] = timestamps
+    return True
+
+
+def _check_sc_candidates_rate_limit(user_id: str, limit: int = 15, window_seconds: float = 60.0) -> bool:
+    now = time.time()
+    timestamps = [t for t in _sc_candidates_rate_limits[user_id] if now - t < window_seconds]
+    if len(timestamps) >= limit:
+        _sc_candidates_rate_limits[user_id] = timestamps
+        return False
+    timestamps.append(now)
+    _sc_candidates_rate_limits[user_id] = timestamps
     return True
 
 
@@ -333,6 +348,48 @@ async def get_audio_candidates(
     return ResponseEnvelope(data=CandidatesQueryResponse(items=items))
 
 
+@router.get(
+    "/downloads/soundcloud/candidates",
+    response_model=ResponseEnvelope[CandidatesQueryResponse],
+)
+async def get_soundcloud_candidates(
+    artist: Optional[str] = Query(None),
+    title: Optional[str] = Query(None),
+    query: Optional[str] = Query(None),
+    duration_ms: Optional[int] = Query(None, ge=1),
+    limit: int = Query(10, ge=1, le=20),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """
+    Search SoundCloud fallback candidates for manual audio version selection.
+    Rate limited to 15 requests per minute per user.
+    """
+    if not _check_sc_candidates_rate_limit(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for SoundCloud candidates search (max 15/min).",
+        )
+
+    import asyncio
+    loop = asyncio.get_event_loop()
+    try:
+        candidates = await loop.run_in_executor(
+            None,
+            lambda: download_service.search_soundcloud_candidates(
+                artist=artist or "",
+                title=title or "",
+                query=query,
+                duration_ms=duration_ms,
+                limit=limit,
+            ),
+        )
+    except ProviderUnavailable as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+
+    items = [YtmCandidate(**c) for c in candidates]
+    return ResponseEnvelope(data=CandidatesQueryResponse(items=items))
+
+
 @router.post(
     "/downloads/reassign",
     response_model=ResponseEnvelope[DownloadCreateResponse],
@@ -354,6 +411,7 @@ async def reassign_audio(
             track_id=request.track_id,
             video_id=request.video_id,
             source_hint=hint,
+            provider=request.provider,
         )
 
         data = DownloadCreateResponse(

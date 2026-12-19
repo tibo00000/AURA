@@ -33,6 +33,7 @@ from app.services import download_cache
 import threading
 from app.services.storage_safety import STORAGE_LOCK as _STORAGE_LOCK, reserve_copy, replace_pair, stage_json
 from app.services.replacement_history import ReplacementHistory
+from app.services.soundcloud_search import SoundCloudClient
 
 
 logger = logging.getLogger(__name__)
@@ -391,8 +392,52 @@ def _propagate_reassigned_track_to_all_users(
     return dict(updated=updated, failed=failed)
 
 
-def _build_yt_dlp_opts(output_dir: Path, download_id: str) -> dict:
+def _validate_source_selection(video_id: str, provider: str = "youtube") -> tuple[str, str]:
+    clean_provider = (provider or "youtube").strip().lower()
+    if clean_provider not in ("youtube", "soundcloud"):
+        raise BadRequest("Unsupported audio provider")
+    if not isinstance(video_id, str) or not video_id.strip():
+        raise BadRequest("A valid video_id must be provided")
+    cleaned_id = video_id.strip()
+    if clean_provider == "soundcloud" and not re.fullmatch(r"\d{1,20}", cleaned_id):
+        raise BadRequest("Invalid SoundCloud track ID")
+    return cleaned_id, clean_provider
+
+
+def _build_yt_dlp_opts(output_dir: Path, download_id: str, provider: str = "youtube") -> dict:
     """Build yt-dlp options optimised for VPS bypass."""
+    clean_provider = (provider or "youtube").strip().lower()
+    if clean_provider == "soundcloud":
+        return {
+            "outtmpl": str(output_dir / f"{download_id}.%(ext)s"),
+            "final_ext": "mp3",
+            "format": "bestaudio[format_id!*=preview]/best[format_id!*=preview]",
+            "geo_bypass": True,
+            "nocheckcertificate": True,
+            "socket_timeout": 30,
+            "retries": 3,
+            "fragment_retries": 3,
+            "quiet": True,
+            "no_warnings": False,
+            "logger": logger,
+            "noplaylist": True,
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "320",
+                },
+                {
+                    "key": "FFmpegMetadata",
+                    "add_metadata": True,
+                },
+                {
+                    "key": "EmbedThumbnail",
+                },
+            ],
+            "writethumbnail": True,
+        }
+
     pot_url = os.getenv("POT_PROVIDER_URL", "http://localhost:4416/token")
     
     opts = {
@@ -474,6 +519,7 @@ class DownloadService:
         self.settings = get_settings()
         self._supabase = supabase_client
         self.deezer_client = DeezerClient(self.settings.deezer_api_base_url)
+        self.soundcloud_client = SoundCloudClient()
         self._download_semaphore = asyncio.Semaphore(2)
         # Verrouillage de concurrence par piste pour déploiement mono-processus Uvicorn.
         # NOTE : Si le backend est mis à l'échelle sur plusieurs workers (Gunicorn --workers N),
@@ -481,6 +527,7 @@ class DownloadService:
         self._track_locks: Dict[str, asyncio.Lock] = {}
         self._track_locks_guard = asyncio.Lock()
         self._candidates_cache: Dict[str, Tuple[float, List[dict]]] = {}
+        self._sc_candidates_cache: Dict[str, Tuple[float, List[dict]]] = {}
         self._attempts: Dict[str, DownloadAttempt] = {}
         # Fixed lock pool: unauthorized/nonexistent IDs never grow a lock registry.
         self._job_gates = tuple(asyncio.Lock() for _ in range(64))
@@ -742,6 +789,42 @@ class DownloadService:
             if strict:
                 raise ProviderUnavailable("Audio catalogue temporarily unavailable") from None
             return []
+
+    def search_soundcloud_candidates(
+        self,
+        artist: str = "",
+        title: str = "",
+        query: Optional[str] = None,
+        duration_ms: Optional[int] = None,
+        limit: int = 10,
+    ) -> List[dict]:
+        """Fetch SoundCloud fallback candidates with 5-minute in-memory cache."""
+        clean_artist = (artist or "").strip()
+        clean_title = (title or "").strip()
+        clean_query = (query or "").strip()
+        bounded_limit = min(max(1, limit), 20)
+        target_query = clean_query if clean_query else f"{clean_artist} {clean_title}".strip()
+        if not target_query:
+            return []
+
+        cache_key = (
+            f"sc:{clean_artist.lower()}:{clean_title.lower()}:"
+            f"{clean_query.lower()}:{duration_ms or 0}:{bounded_limit}"
+        )
+        now = time.time()
+        cached = self._sc_candidates_cache.get(cache_key)
+        if cached and (now - cached[0] < 300.0):
+            return cached[1]
+
+        candidates = self.soundcloud_client.search_tracks(
+            query=target_query,
+            limit=bounded_limit,
+            artist=clean_artist,
+            title=clean_title,
+            duration_ms=duration_ms,
+        )
+        self._sc_candidates_cache[cache_key] = (now, candidates)
+        return candidates
 
     def _fetch_5_candidates(self, artist: str, title: str, *, strict: bool = False) -> List[dict]:
         """Fetch 5 candidate songs from YTM search for user choice."""
@@ -1102,7 +1185,10 @@ class DownloadService:
         video_id = (source_hint or {}).get('resolved_video_id')
         if not explicit_resolution or not isinstance(video_id, str) or not video_id.strip():
             raise BadRequest('A shared replacement requires a new explicit video selection; resolve or reassign')
-        return {**source_hint, 'resolved_video_id': video_id.strip()}
+        result = {**source_hint, 'resolved_video_id': video_id.strip()}
+        if 'resolved_provider' in source_hint and source_hint['resolved_provider']:
+            result['resolved_provider'] = source_hint['resolved_provider']
+        return result
 
     async def _restart_locked(self, job, *, increment=False, source_hint=None, explicit_resolution=False, playlist_lease=None):
         if job.playlist_acquisition and playlist_lease is None:
@@ -1111,6 +1197,9 @@ class DownloadService:
         await self._ensure_pair_available(job)
         changes = dict(status='queued', progress_percent=0.0, error_code=None,
                        error_message=None, candidates=[], attempt_count=job.attempt_count + int(increment))
+        resolved_provider = (source_hint or {}).get('resolved_provider')
+        if resolved_provider in ('youtube', 'soundcloud'):
+            changes['provider_name'] = resolved_provider
         expected = DownloadJob.from_dict({**job.to_dict(), **changes})
         if playlist_lease is None:
             updated = await self._write_admission(AdmissionIntent(expected, job, changes, source_hint))
@@ -1143,9 +1232,15 @@ class DownloadService:
                     return await self._restart_locked(current, source_hint=source_hint)
         return await self._command(resume())
 
-    async def resolve_job(self, user_id, job_id, video_id):
+    async def resolve_job(self, user_id, job_id, video_id, provider='youtube'):
+        clean_provider = (provider or 'youtube').strip().lower()
+        if clean_provider not in ('youtube', 'soundcloud'):
+            raise BadRequest('Unsupported audio provider')
+        cleaned_id = video_id.strip() if isinstance(video_id, str) else video_id
+        if isinstance(cleaned_id, str) and cleaned_id:
+            cleaned_id, clean_provider = _validate_source_selection(cleaned_id, clean_provider)
         return await self._command(self._admit_restart(user_id, job_id,
-                                  source_hint={'resolved_video_id': video_id}))
+                                  source_hint={'resolved_video_id': cleaned_id, 'resolved_provider': clean_provider}))
 
     async def _admit_restart(self, user_id, job_id, *, increment=False, source_hint=None):
         snapshot = await blocking(self.get_job, user_id, job_id)
@@ -1174,17 +1269,16 @@ class DownloadService:
                 return await self._restart_locked(job, increment=increment, source_hint=source_hint,
                                                   explicit_resolution=not increment)
 
-    async def reassign_track_audio(self, user_id, track_id, video_id, source_hint=None):
-        return await self._command(self._admit_reassign(user_id, track_id, video_id, source_hint))
+    async def reassign_track_audio(self, user_id, track_id, video_id, source_hint=None, provider='youtube'):
+        return await self._command(self._admit_reassign(user_id, track_id, video_id, source_hint, provider))
 
-    async def _admit_reassign(self, user_id, track_id, video_id, source_hint):
+    async def _admit_reassign(self, user_id, track_id, video_id, source_hint, provider='youtube'):
         # Preserve persisted legacy identities; changing their prefix would target
         # a different audio/cache key and leave the original recording untouched.
         if (not isinstance(track_id, str) or len(track_id) > 250
                 or not re.fullmatch(r'(?:trk_|track[:_])[A-Za-z0-9_:-]+', track_id)):
             raise BadRequest('Invalid track ID format for audio replacement')
-        if not video_id or not video_id.strip():
-            raise BadRequest('A valid video_id must be provided')
+        cleaned_id, clean_provider = _validate_source_selection(video_id, provider)
         async with self._admission(user_id, track_id):
             await self._resume_pending_pair(user_id, track_id)
             try:
@@ -1216,9 +1310,14 @@ class DownloadService:
                 raise Conflict('Previous download has not finished')
             now = datetime.now(timezone.utc)
             job = DownloadJob(id=generate_id('job'), user_id=user_id, track_id=track_id,
-                              provider_name='youtube', operation_type='manual_reassign',
+                              provider_name=clean_provider, operation_type='manual_reassign',
                               status='queued', created_at=now, updated_at=now)
-            hint = {**(source_hint or {}), 'resolved_video_id': video_id.strip(), 'trigger': 'manual_reassign'}
+            hint = {
+                **(source_hint or {}),
+                'resolved_video_id': cleaned_id,
+                'resolved_provider': clean_provider,
+                'trigger': 'manual_reassign',
+            }
             await self._insert_owned_job(job, hint)
             self._start_download_task(job, hint)
             return job
@@ -1577,10 +1676,21 @@ class DownloadService:
                 # Si autre chose échoue, on continue avec le fallback de téléchargement normal par requête
 
         # Build download target
+        raw_provider = (source_hint or {}).get("resolved_provider")
+        resolved_provider = (
+            raw_provider
+            if raw_provider in ("youtube", "soundcloud")
+            else ("soundcloud" if job.provider_name == "soundcloud" else "youtube")
+        )
         if resolved_video_id:
-            download_target = f"https://www.youtube.com/watch?v={resolved_video_id}"
-            logger.info("Targeted search resolved official videoId: %s. Direct target: %s", resolved_video_id, download_target)
+            if resolved_provider == "soundcloud":
+                resolved_video_id, _ = _validate_source_selection(resolved_video_id, "soundcloud")
+                download_target = f"https://api.soundcloud.com/tracks/{resolved_video_id}"
+            else:
+                download_target = f"https://www.youtube.com/watch?v={resolved_video_id}"
+            logger.info("Targeted search resolved %s id=%s. Direct target: %s", resolved_provider, resolved_video_id, download_target)
         else:
+            resolved_provider = "youtube"
             if not query and artist and title:
                 query = f"{artist} {title}".strip()
             elif not query and source_hint and source_hint.get("title"):
@@ -1627,7 +1737,11 @@ class DownloadService:
             # The native worker writes only private artifacts. It never publishes or writes SQL.
             try:
                 check_cancelled()
-                opts = _build_yt_dlp_opts(workspace, 'audio')
+                opts = (
+                    _build_yt_dlp_opts(workspace, 'audio', provider='soundcloud')
+                    if resolved_provider == 'soundcloud'
+                    else _build_yt_dlp_opts(workspace, 'audio')
+                )
                 opts['progress_hooks'] = [progress_hook]
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     info = ydl.extract_info(download_target, download=True)
@@ -1642,7 +1756,9 @@ class DownloadService:
                 # Preserve actionable client categories without persisting provider free text,
                 # URLs, cookies, tokens or credential-bearing exception payloads.
                 diagnostic = str(exc).lower()
-                if any(word in diagnostic for word in ('bot', 'sign in', 'cookie')):
+                if resolved_provider == 'soundcloud' and 'requested format is not available' in diagnostic:
+                    code, message = 'soundcloud_preview_only', 'Extrait 30 s uniquement sur SoundCloud'
+                elif any(word in diagnostic for word in ('bot', 'sign in', 'cookie')):
                     code, message = 'youtube_bot_or_cookies', 'YouTube sign in or cookies required'
                 elif 'po_token' in diagnostic or 'po-token' in diagnostic:
                     code, message = 'po_token_failed', 'YouTube PO-token unavailable'

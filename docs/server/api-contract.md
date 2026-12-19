@@ -955,6 +955,21 @@ Erreur503 si le journal est indisponible. Aucun endpoint de suppression de
 l'historique ou de restauration d'anciens fichiers n'est ajouté. Une interface
 future peut lire cette API et afficher les en-têtes ; aucun client n'est modifié.
 
+## Repli manuel SoundCloud (SND-FALLBACK-001)
+
+YouTube Music reste la source automatique et par défaut. Aucune recherche SoundCloud n'est lancée sans demande explicite de l'utilisateur.
+
+- `GET /downloads/soundcloud/candidates` (JWT requis, limite 15 requêtes/min par utilisateur) :
+  - Paramètres optionnels : `artist`, `title`, `query`, `duration_ms` (`>= 1`), `limit` (`1..20`, défaut `10`).
+  - Utilise `api-v2.soundcloud.com/search/tracks` avec extraction/rafraîchissement automatique du `client_id` public et cache mémoire 5 min.
+  - Exclut les pistes bloquées ou extraits Go+ 30 s (`policy in (SNIP, BLOCK)`, transcodings tous `snipped`, ou `full_duration > 60 s` et `duration <= 35 s`).
+  - Trie les pistes complètes par correspondance métadonnées (titre/artiste/version/durée Deezer si fournie) et bonus logarithmique sur `likes_count`.
+  - Chaque élément de `data.items` ajoute `provider: "soundcloud"`, `likes_count` et `source_url` (en conservant la forme de `YtmCandidate`).
+  - Erreurs : `401` sans JWT valide, `429` au-delà de la limite, `503` si SoundCloud est indisponible.
+- `POST /downloads/{job_id}/resolve` et `POST /downloads/reassign` acceptent un champ optionnel `provider: "youtube" | "soundcloud"` (défaut `"youtube"`).
+  - Pour `provider="soundcloud"`, `video_id` doit être un identifiant numérique SoundCloud (`1..20` chiffres), sinon HTTP `400`.
+  - L'extraction audio utilise `https://api.soundcloud.com/tracks/{id}` avec le sélecteur `bestaudio[format_id!*=preview]/best[format_id!*=preview]` (sans `po_token` ni `ejs:github`). Si seul un extrait 30 s existe, le job échoue avec `error_code = "soundcloud_preview_only"`.
+
 ## Hors perimetre explicite de cette API
 - la bibliotheque locale issue de `MediaStore`
 - la fusion local + online dans `Search`

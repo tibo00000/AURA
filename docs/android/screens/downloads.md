@@ -46,7 +46,8 @@ Suivre les traitements d'acquisition audio et les actions disponibles pour chaqu
   de lien média pendant le transfert interdit sa publication. En cas d'échec,
   l'ancienne copie reste lisible et une Snackbar signale l'échec de récupération.
 - `Reessayer` pour `failed` et `cancelled`
-- `Choisir` pour `requires_resolution`
+- `Choisir` pour `requires_resolution` : dialogue épuré ouvert sur les propositions YouTube Music, avec lien discret `Chercher sur SoundCloud ›` en bas de liste (ou bouton tonal dans l'état vide YouTube). En mode repli SoundCloud, un champ de recherche libre affine la requête, chaque ligne affiche cover, titre, uploadeur, durée, likes monochromes (`♥`), aperçu externe (`↗`) et bouton `Choisir` transmettant `provider="soundcloud"`. Un retour `‹ YouTube` restaure la liste YouTube déjà en mémoire sans requête supplémentaire.
+- `Changer la version audio` : même style sobre et même repli manuel SoundCloud (avec durée de référence locale pour affiner le classement), en conservant le cache YouTube en mémoire lors du retour.
 - `Lire` quand le contenu est disponible
 - rafraichir manuellement les jobs depuis la TopBar
 

@@ -138,19 +138,44 @@ class DownloadsViewModel(
         }
     }
 
-    fun resolveJob(jobId: String, videoId: String) {
+    fun resolveJob(jobId: String, videoId: String, provider: String = "youtube") {
         viewModelScope.launch {
             _errorMessage.value = null
             try {
                 val token = resolveUserToken()
-                downloadRepository.resolveJob(jobId, videoId, token)
-                _candidates.value = _candidates.value.toMutableMap().apply {
-                    remove(jobId)
+                val ok = downloadRepository.resolveJob(jobId, videoId, token, provider)
+                if (ok) {
+                    _candidates.value = _candidates.value.toMutableMap().apply {
+                        remove(jobId)
+                    }
+                } else {
+                    _errorMessage.value = "Impossible de résoudre le téléchargement."
                 }
             } catch (e: Exception) {
                 _errorMessage.value = "Impossible de résoudre le téléchargement."
             }
         }
+    }
+
+    suspend fun searchSoundCloudCandidatesForJob(
+        jobId: String,
+        query: String? = null
+    ): Result<List<com.aura.music.data.network.YtmCandidateDto>> {
+        val jobRow = uiState.value.jobs.firstOrNull { it.jobId == jobId }
+        val localJob = if (jobRow == null) downloadRepository.getJobById(jobId) else null
+        val trackId = jobRow?.trackId ?: localJob?.trackId
+        val durationMs = trackId?.let { downloadRepository.getTrackDurationMs(it) }
+        val artist = jobRow?.artistName?.takeIf { it.isNotBlank() }
+        val title = jobRow?.title?.takeIf { it.isNotBlank() }
+        val token = resolveUserToken()
+        return downloadRepository.searchSoundCloudCandidates(
+            userToken = token,
+            artist = artist,
+            title = title,
+            query = query?.takeIf { it.isNotBlank() },
+            durationMs = durationMs,
+            limit = 10
+        )
     }
 
     fun inspectError(job: DownloadJobRowModel?) {

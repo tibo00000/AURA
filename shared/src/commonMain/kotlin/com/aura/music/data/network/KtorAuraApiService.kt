@@ -168,6 +168,22 @@ class KtorAuraApiService(
         parameter("limit", limit)
     }.audioVersionBody()
 
+    override suspend fun searchSoundCloudCandidates(
+        token: String,
+        artist: String?,
+        title: String?,
+        query: String?,
+        durationMs: Long?,
+        limit: Int
+    ): AuraResponse<CandidatesQueryResponseData> = client.get("$cleanBaseUrl/downloads/soundcloud/candidates") {
+        header("Authorization", token)
+        artist?.let { parameter("artist", it) }
+        title?.let { parameter("title", it) }
+        query?.let { parameter("query", it) }
+        durationMs?.takeIf { it > 0L }?.let { parameter("duration_ms", it) }
+        parameter("limit", limit)
+    }.audioVersionBody()
+
     override suspend fun reassignAudio(
         token: String,
         request: ReassignAudioRequestDto

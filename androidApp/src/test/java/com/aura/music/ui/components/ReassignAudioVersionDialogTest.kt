@@ -168,11 +168,65 @@ class ReassignAudioVersionDialogTest {
         compose.onNodeWithText("Version Artiste Titre").assertExists()
         compose.runOnIdle { assertEquals(3, searchCount) }
     }
+
+    @Test fun soundCloudFallbackShowsLikesReturnsToYouTubeWithoutRefetchAndSubmitsProvider() {
+        var ytCalls = 0
+        var scCalls = 0
+        var chosen: YtmCandidateDto? = null
+        compose.setContent { AuraTheme {
+            ReassignAudioVersionDialogContent(
+                initialTitle = "Autre monde",
+                initialArtist = "PNL",
+                userToken = "fixture",
+                searchCandidates = {
+                    ytCalls++
+                    Result.success(listOf(YtmCandidateDto("yt1", "Autre Monde (Slowed)", "CloudVibes", duration = "5:26")))
+                },
+                searchSoundCloudCandidates = {
+                    scCalls++
+                    Result.success(
+                        listOf(
+                            YtmCandidateDto(
+                                videoId = "726423508",
+                                title = "Autre monde",
+                                artist = "PNL",
+                                duration = "4:41",
+                                provider = "soundcloud",
+                                likesCount = 31622,
+                                sourceUrl = "https://soundcloud.com/pnl/autre-monde"
+                            )
+                        )
+                    )
+                },
+                reassignAudio = { chosen = it; Result.success("job_sc") },
+                onDismiss = {}
+            )
+            FixDialogWindowSize()
+        } }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Autre Monde (Slowed)").assertExists()
+        compose.onNodeWithText("Chercher sur SoundCloud").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Autre monde").assertExists()
+        compose.onNodeWithText("31,6 k").assertExists()
+        compose.onNodeWithText("YouTube").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Autre Monde (Slowed)").assertExists()
+        compose.runOnIdle { assertEquals(1, ytCalls); assertEquals(1, scCalls) }
+        compose.onNodeWithText("Chercher sur SoundCloud").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Choisir").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle {
+            assertEquals("soundcloud", chosen?.provider)
+            assertEquals("726423508", chosen?.videoId)
+        }
+    }
 }
 
 // Robolectric's wrap-content dialog keeps remeasuring a fractional fillMaxHeight.
 // A fixed window reproduces the bounded viewport supplied by Android on a phone.
 @androidx.compose.runtime.Composable
-private fun FixDialogWindowSize() {
+internal fun FixDialogWindowSize() {
     SideEffect { ShadowDialog.getLatestDialog()?.window?.setLayout(800, 1_600) }
 }

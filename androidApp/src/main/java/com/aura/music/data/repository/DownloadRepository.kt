@@ -1007,18 +1007,23 @@ class DownloadRepository(
      * Resolve a pending download job by choosing one of the YouTube Music candidates.
      * Calls the backend resolve route, updates Room to "queued", and restarts polling.
      */
-    suspend fun resolveJob(jobId: String, videoId: String, userToken: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun resolveJob(
+        jobId: String,
+        videoId: String,
+        userToken: String,
+        provider: String = "youtube"
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
             val auth = authSessionManagerProvider()
             val lease = auth.authorize(userToken)
             if (!auth.isCurrent(lease)) return@withContext false
             notifiedResolutionJobIds.remove(jobId)
             jobTrackTitles.remove(jobId)
-            Log.i(TAG, "Resolving job $jobId with videoId $videoId...")
+            Log.i(TAG, "Resolving job $jobId with $provider id $videoId...")
             val response = apiService.resolveDownload(
                 token = lease.bearer,
                 jobId = jobId,
-                request = ResolveDownloadRequestDto(videoId = videoId)
+                request = ResolveDownloadRequestDto(videoId = videoId, provider = provider)
             )
             val createData = response.data
             if (response.error == null && createData != null && auth.isCurrent(lease)) {
@@ -1151,6 +1156,10 @@ class DownloadRepository(
         database.downloadJobDao().getJobById(jobId)
     }
 
+    suspend fun getTrackDurationMs(trackId: String): Long? = withContext(Dispatchers.IO) {
+        database.trackDao().getRawTrackById(trackId)?.durationMs
+    }
+
     /**
      * Fetch candidates for a specific job from the backend.
      */
@@ -1196,8 +1205,39 @@ class DownloadRepository(
         }
     }
 
+    suspend fun searchSoundCloudCandidates(
+        userToken: String,
+        artist: String? = null,
+        title: String? = null,
+        query: String? = null,
+        durationMs: Long? = null,
+        limit: Int = 10
+    ): Result<List<YtmCandidateDto>> = withContext(Dispatchers.IO) {
+        try {
+            val response = apiService.searchSoundCloudCandidates(
+                token = userToken,
+                artist = artist,
+                title = title,
+                query = query,
+                durationMs = durationMs,
+                limit = limit
+            )
+            val data = response.data
+            if (response.error != null || data == null) {
+                return@withContext Result.failure(Exception(response.error?.message
+                    ?: "Impossible de rechercher sur SoundCloud."))
+            }
+            return@withContext Result.success(data.items)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error searching SoundCloud candidates", e)
+            return@withContext Result.failure(e)
+        }
+    }
+
     /**
-     * Manually reassign the audio stream of a track to a chosen videoId.
+     * Manually reassign the audio stream of a track to a chosen videoId/trackId.
      * Ensures TrackEntity exists in Room, submits reassign request to backend,
      * updates Room download jobs, and starts polling.
      */
@@ -1208,7 +1248,8 @@ class DownloadRepository(
         title: String? = null,
         artistName: String? = null,
         albumTitle: String? = null,
-        coverUri: String? = null
+        coverUri: String? = null,
+        provider: String = "youtube"
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             var targetIsrc: String? = null
@@ -1249,9 +1290,10 @@ class DownloadRepository(
                 request = ReassignAudioRequestDto(
                     trackId = trackId,
                     videoId = videoId,
+                    provider = provider,
                     sourceHint = SourceHintDto(
                         isrc = targetIsrc,
-                        providerName = "youtube",
+                        providerName = provider,
                         providerTrackId = trackId,
                         title = title,
                         artistName = artistName,

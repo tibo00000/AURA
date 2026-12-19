@@ -1,5 +1,11 @@
 package com.aura.music.ui.screens
 
+import androidx.compose.foundation.text.KeyboardOptions
+import com.aura.music.ui.components.AudioCandidateRow
+import com.aura.music.ui.components.SoundCloudFallbackTextButton
+import com.aura.music.ui.components.SoundCloudFallbackTonalButton
+import com.aura.music.ui.components.SoundCloudSourceHeader
+import com.aura.music.data.network.YtmCandidateDto
 import com.aura.music.ui.components.AuraCloudIcons
 import java.io.File
 import com.aura.music.ui.utils.rememberTrackLookupIndex
@@ -3340,127 +3346,211 @@ fun YtmProposalsDialog(
     onDismiss: () -> Unit
 ) {
     val candidatesMap by viewModel.candidates.collectAsState()
+    val uiState by viewModel.uiState.collectAsState()
+    val jobRow = remember(uiState.jobs, jobId) { uiState.jobs.firstOrNull { it.jobId == jobId } }
     val candidates = candidatesMap[jobId]
 
+    ResolveAudioVersionDialogContent(
+        trackTitle = jobRow?.title,
+        trackArtist = jobRow?.artistName,
+        ytCandidates = candidates,
+        searchSoundCloudCandidates = { query ->
+            viewModel.searchSoundCloudCandidatesForJob(jobId, query)
+        },
+        onSelectCandidate = { candidate ->
+            viewModel.resolveJob(jobId, candidate.videoId, candidate.provider)
+            onDismiss()
+        },
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+internal fun ResolveAudioVersionDialogContent(
+    trackTitle: String?,
+    trackArtist: String?,
+    ytCandidates: List<YtmCandidateDto>?,
+    searchSoundCloudCandidates: suspend (String) -> Result<List<YtmCandidateDto>>,
+    onSelectCandidate: (YtmCandidateDto) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val currentScSearch by rememberUpdatedState(searchSoundCloudCandidates)
+    val initialQuery = remember(trackArtist, trackTitle) {
+        listOfNotNull(trackArtist?.takeIf { it.isNotBlank() }, trackTitle?.takeIf { it.isNotBlank() })
+            .joinToString(" ")
+            .trim()
+    }
+    var activeSource by remember { mutableStateOf("youtube") }
+    var scQuery by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var scCandidates by remember { mutableStateOf<List<YtmCandidateDto>?>(null) }
+    var scError by remember { mutableStateOf<String?>(null) }
+    var scLoading by remember { mutableStateOf(false) }
+
+    val isSoundCloud = activeSource == "soundcloud"
+
+    LaunchedEffect(activeSource, scQuery) {
+        if (activeSource != "soundcloud") return@LaunchedEffect
+        val trimmed = scQuery.trim()
+        scCandidates = null
+        scError = null
+        if (trimmed.isEmpty()) {
+            scCandidates = emptyList()
+            scLoading = false
+            return@LaunchedEffect
+        }
+        scLoading = true
+        kotlinx.coroutines.delay(400)
+        val result = currentScSearch(trimmed)
+        scCandidates = result.getOrNull()
+            ?.filter { it.videoId.isNotBlank() }
+            ?.distinctBy { "${it.provider}:${it.videoId}" }
+        scError = result.exceptionOrNull()?.message
+            ?: if (result.isFailure) "Impossible de rechercher sur SoundCloud." else null
+        scLoading = false
+    }
+
+    val displayedCandidates = if (isSoundCloud) scCandidates else ytCandidates
+    val displayedLoading = if (isSoundCloud) scLoading else (ytCandidates == null)
+    val subtitle = remember(trackArtist, trackTitle) {
+        listOfNotNull(trackArtist?.takeIf { it.isNotBlank() }, trackTitle?.takeIf { it.isNotBlank() })
+            .joinToString(" · ")
+            .ifBlank { null }
+    }
+
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        androidx.compose.material3.Surface(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.8f),
+                .fillMaxHeight(0.82f),
             shape = RoundedCornerShape(16.dp),
-            color = androidx.compose.ui.graphics.Color(0xFF1E1E1E)
+            color = OffBlack
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header
-                Text(
-                    text = "Choisir la version",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Plusieurs correspondances ont été trouvées. Veuillez sélectionner la version correcte à télécharger.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Choisir la version",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
-                if (candidates == null) {
-                    // Loading State
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.material3.CircularProgressIndicator(color = BlazeOrange)
+                if (isSoundCloud) {
+                    SoundCloudSourceHeader(
+                        enabled = true,
+                        onBackToYouTube = { activeSource = "youtube" }
+                    )
+                    OutlinedTextField(
+                        value = scQuery,
+                        onValueChange = { scQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Rechercher sur SoundCloud…", color = TextMuted) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Rechercher",
+                                tint = TextSecondary
+                            )
+                        },
+                        trailingIcon = {
+                            if (scQuery.isNotEmpty()) {
+                                IconButton(onClick = { scQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Effacer",
+                                        tint = TextSecondary
+                                    )
+                                }
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = BlazeOrange,
+                            unfocusedBorderColor = ElevatedGraphite,
+                            cursorColor = BlazeOrange,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    if (scError != null) {
+                        Text(
+                            text = scError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
                     }
-                } else if (candidates.isEmpty()) {
-                    // Empty State
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "Aucune proposition trouvée.", color = TextSecondary)
-                    }
-                } else {
-                    // Candidates List
-                    androidx.compose.foundation.lazy.LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(candidates) { candidate ->
-                            androidx.compose.material3.Card(
-                                onClick = {
-                                    viewModel.resolveJob(jobId, candidate.videoId)
-                                    onDismiss()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp),
-                                colors = androidx.compose.material3.CardDefaults.cardColors(
-                                    containerColor = androidx.compose.ui.graphics.Color(0xFF2A2A2A)
-                                )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        displayedLoading -> {
+                            CircularProgressIndicator(color = BlazeOrange, strokeWidth = 2.5.dp)
+                        }
+                        displayedCandidates == null -> {
+                            Unit
+                        }
+                        displayedCandidates.isEmpty() -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    // Thumbnail cover
-                                    if (candidate.coverUri != null) {
-                                        AsyncImage(
-                                            model = candidate.coverUri,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                        )
+                                Text(
+                                    text = if (isSoundCloud) {
+                                        "Aucun résultat sur SoundCloud"
                                     } else {
-                                        PlaceholderCover(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = candidate.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = TextPrimary
-                                        )
-                                        Text(
-                                            text = candidate.artist + (candidate.album?.let { " • $it" } ?: ""),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    val duration = candidate.duration
-                                    if (duration != null) {
-                                        Text(
-                                            text = duration,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
+                                        "Aucun résultat sur YouTube"
+                                    },
+                                    color = TextSecondary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (!isSoundCloud) {
+                                    SoundCloudFallbackTonalButton(
+                                        enabled = true,
+                                        onClick = { activeSource = "soundcloud" }
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(displayedCandidates, key = { "${it.provider}:${it.videoId}" }) { candidate ->
+                                    AudioCandidateRow(
+                                        candidate = candidate,
+                                        isSubmitting = false,
+                                        isCurrentSubmitting = false,
+                                        onChoose = { onSelectCandidate(candidate) }
+                                    )
+                                }
+                                if (!isSoundCloud) {
+                                    item(key = "sc_fallback_button") {
+                                        SoundCloudFallbackTextButton(
+                                            enabled = true,
+                                            onClick = { activeSource = "soundcloud" }
                                         )
                                     }
                                 }
@@ -3469,13 +3559,12 @@ fun YtmProposalsDialog(
                     }
                 }
 
-                // Action Footer
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    androidx.compose.material3.TextButton(onClick = onDismiss) {
-                        Text(text = "Annuler", color = BlazeOrange)
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "Annuler", color = TextSecondary, fontWeight = FontWeight.Medium)
                     }
                 }
             }

@@ -22,6 +22,7 @@ class SourceHint(BaseModel):
     album_title: Optional[str] = None
     cover_uri: Optional[str] = None
     resolved_video_id: Optional[str] = None
+    resolved_provider: Optional[Literal["youtube", "soundcloud"]] = None
     artists: list[ArtistCredit] = Field(default_factory=list, max_length=32)
 
 
@@ -39,13 +40,16 @@ class DownloadCreateResponse(BaseModel):
 
 
 class YtmCandidate(BaseModel):
-    """YouTube Music candidate suggestion for user choice."""
+    """YouTube Music or SoundCloud candidate suggestion for user choice."""
     video_id: str
     title: str
     artist: str
     album: Optional[str] = None
     duration: Optional[str] = None
     cover_uri: Optional[str] = None
+    provider: Literal["youtube", "soundcloud"] = "youtube"
+    likes_count: Optional[int] = None
+    source_url: Optional[str] = None
 
 
 class CandidatesQueryResponse(BaseModel):
@@ -106,14 +110,16 @@ class JobStatusResponse(BaseModel):
 
 
 class ResolveDownloadRequest(BaseModel):
-    """Request schema to resolve a pending download with a specific video ID."""
-    video_id: str = Field(..., description="The YTM video ID selected by the user")
+    """Request schema to resolve a pending download with a specific video/track ID."""
+    video_id: str = Field(..., description="The YouTube video ID or SoundCloud track ID selected by the user")
+    provider: Literal["youtube", "soundcloud"] = "youtube"
 
 
 class ReassignAudioRequest(BaseModel):
     """Request schema to reassign the audio version of a track."""
     track_id: str = Field(..., description="Target AURA track ID (trk_{ulid})")
-    video_id: str = Field(..., description="The YTM video ID selected by the user")
+    video_id: str = Field(..., description="The YouTube video ID or SoundCloud track ID selected by the user")
+    provider: Literal["youtube", "soundcloud"] = "youtube"
     source_hint: Optional[SourceHint] = Field(None, description="Optional metadata advice for track re-download")
     reason: Optional[Literal['incorrect_audio', 'quality', 'wrong_version', 'other']] = None
 

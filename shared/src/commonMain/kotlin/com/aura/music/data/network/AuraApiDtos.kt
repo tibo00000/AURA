@@ -284,12 +284,16 @@ data class YtmCandidateDto(
     @SerialName("artist") val artist: String,
     @SerialName("album") val album: String? = null,
     @SerialName("duration") val duration: String? = null,
-    @SerialName("cover_uri") val coverUri: String? = null
+    @SerialName("cover_uri") val coverUri: String? = null,
+    @SerialName("provider") val provider: String = "youtube",
+    @SerialName("likes_count") val likesCount: Int? = null,
+    @SerialName("source_url") val sourceUrl: String? = null
 )
 
 @Serializable
 data class ResolveDownloadRequestDto(
-    @SerialName("video_id") val videoId: String
+    @SerialName("video_id") val videoId: String,
+    @SerialName("provider") val provider: String = "youtube"
 )
 
 @Serializable
@@ -301,6 +305,7 @@ data class CandidatesQueryResponseData(
 data class ReassignAudioRequestDto(
     @SerialName("track_id") val trackId: String,
     @SerialName("video_id") val videoId: String,
+    @SerialName("provider") val provider: String = "youtube",
     @SerialName("source_hint") val sourceHint: SourceHintDto? = null
 )
 

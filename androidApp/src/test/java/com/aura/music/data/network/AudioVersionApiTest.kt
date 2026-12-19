@@ -87,4 +87,52 @@ class AudioVersionApiTest {
             assertEquals("track_legacy", response.data?.trackId)
         } finally { client.close() }
     }
+
+    @Test fun soundCloudCandidatesAndProviderFieldSerializeProperly() = runBlocking {
+        val client = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/downloads/soundcloud/candidates" -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("PNL", request.url.parameters["artist"])
+                    assertEquals("Autre monde", request.url.parameters["title"])
+                    assertEquals("281000", request.url.parameters["duration_ms"])
+                    respond(
+                        """{"data":{"items":[{"video_id":"726423508","title":"Autre monde","artist":"PNL","duration":"4:42","cover_uri":"https://i1.sndcdn.com/artworks-1-t500x500.jpg","provider":"soundcloud","likes_count":31622,"source_url":"https://soundcloud.com/pnl/autre-monde"}]}}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json")
+                    )
+                }
+                "/downloads/job_sc/resolve" -> {
+                    val body = (request.body as io.ktor.http.content.TextContent).text
+                    assertTrue(body.contains("\"video_id\":\"726423508\""))
+                    assertTrue(body.contains("\"provider\":\"soundcloud\""))
+                    respond(
+                        """{"data":{"job_id":"job_sc","track_id":"trk_1","status":"queued"}}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json")
+                    )
+                }
+                "/downloads/reassign" -> {
+                    val body = (request.body as io.ktor.http.content.TextContent).text
+                    assertTrue(body.contains("\"provider\":\"soundcloud\""))
+                    respond(
+                        """{"data":{"job_id":"job_sc2","track_id":"trk_1","status":"queued"}}""",
+                        HttpStatusCode.Created,
+                        headersOf(HttpHeaders.ContentType, "application/json")
+                    )
+                }
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true; encodeDefaults = true }) } }
+        try {
+            val api = KtorAuraApiService(client, "https://api.example.invalid")
+            val sc = api.searchSoundCloudCandidates("Bearer fixture", "PNL", "Autre monde", null, 281_000L, 10)
+            assertEquals("soundcloud", sc.data?.items?.single()?.provider)
+            assertEquals(31622, sc.data?.items?.single()?.likesCount)
+            val resolved = api.resolveDownload("Bearer fixture", "job_sc", ResolveDownloadRequestDto("726423508", "soundcloud"))
+            assertEquals("queued", resolved.data?.status)
+            val reassigned = api.reassignAudio("Bearer fixture", ReassignAudioRequestDto("trk_1", "726423508", "soundcloud"))
+            assertEquals("job_sc2", reassigned.data?.jobId)
+        } finally { client.close() }
+    }
 }
