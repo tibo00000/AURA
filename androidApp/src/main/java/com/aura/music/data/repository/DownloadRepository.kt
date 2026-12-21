@@ -123,12 +123,38 @@ class DownloadRepository(
         val lowerMsg = rawMessage?.lowercase() ?: ""
         val lowerCode = errorCode?.lowercase() ?: ""
         return when {
+            lowerCode == "soundcloud_preview_only" ->
+                "Extrait de 30 s uniquement sur SoundCloud. Choisissez une autre version."
+            lowerCode == "provider_rate_limited" ->
+                "Trop de requêtes vers la source audio (HTTP 429). Réessayez dans un instant."
+            lowerCode == "provider_forbidden" ->
+                "Flux audio refusé par la source (HTTP 403). Réessayez ou changez de version."
+            lowerCode == "provider_network_error" ->
+                "Erreur réseau lors de la récupération audio. Réessayez."
+            lowerCode == "provider_upstream_5xx" ->
+                "La source audio est temporairement indisponible. Réessayez plus tard."
+            lowerCode == "video_geo_restricted" ->
+                "Ce titre est bloqué géographiquement sur la source sélectionnée."
+            lowerCode == "video_age_or_private" ->
+                "Cette vidéo est privée ou restreinte. Essayez une autre version ou SoundCloud."
+            lowerCode == "video_unavailable" ->
+                "Cette vidéo n'est plus disponible. Essayez une autre version ou SoundCloud."
+            lowerCode == "format_unavailable" ->
+                "Aucun format audio exploitable sur cette source. Essayez une autre version."
+            lowerCode == "js_solver_failed" ->
+                "Échec du déchiffrement lecteur YouTube côté serveur."
+            lowerCode == "ffmpeg_postprocess_failed" ->
+                "Erreur de conversion audio (FFmpeg) sur le serveur."
+            lowerCode == "deezer_metadata_failed" ->
+                "Impossible de récupérer les métadonnées Deezer du titre."
+            lowerCode == "empty_audio_output" ->
+                "Le fichier audio généré est vide. Réessayez."
             lowerCode.contains("bot") || lowerMsg.contains("bot") || lowerMsg.contains("sign in") || lowerMsg.contains("cookie") ->
                 "YouTube a bloqué la requête anti-robot. Vos cookies YouTube sont peut-être expirés ou manquants."
             lowerCode.contains("po_token") || lowerMsg.contains("po_token") ->
                 "Le jeton PO-Token YouTube a expiré. Une mise à jour du serveur est nécessaire."
-            lowerCode.contains("timeout") || lowerCode.contains("504") || lowerMsg.contains("timeout") || lowerMsg.contains("504") ->
-                "Délai d'attente dépassé : le serveur VPS n'a pas répondu à temps."
+            lowerCode.contains("timeout") || lowerCode.contains("504") || lowerMsg.contains("timed out") || lowerMsg.contains("timeout") || lowerMsg.contains("504") ->
+                "Délai d'attente dépassé lors du téléchargement audio. Réessayez."
             lowerCode == "polling_failed" ->
                 "Le serveur ne répond pas après plusieurs tentatives. Vérifiez la connexion."
             lowerCode == "fetch_error" || lowerMsg.contains("récupérer le fichier") ->

@@ -186,3 +186,19 @@ clients HTTP, collecteurs Docker et autres chemins métier restent à contrôler
 L'inventaire statique du lot 1 ne montre aucun log de token dans `core/auth.py` ; aucun filtre
 applicatif global n'était configuré dans le runtime audité avant A. Le profil est désormais
 appliqué dans B sur la cible. Ne jamais ajouter l'URL ou le bearer aux messages d'erreur.
+
+### Champs allowlistés `aura_diag` (ERR-DIAG-001)
+
+`SafeFormatter` conserve son interdiction stricte du texte libre, des arguments, des `extra` arbitraires et des messages d'exception, mais accepte désormais le dictionnaire allowlisté `extra={"aura_diag": ...}` pour tracer les tentatives de téléchargement :
+
+- `event` : `download_attempt_failed` ou `download_attempt_succeeded`
+- `job_id` : `^job_[A-Za-z0-9_-]{1,128}$`
+- `provider` : `youtube`, `soundcloud` ou `deezer`
+- `stage` : `metadata`, `resolve`, `extract`, `download_init`, `download_stream`, `postprocess`, `publish`
+- `error_code` : `^[a-z0-9_]{1,64}$`
+- `error_type` : nom de classe d'exception valide (sans message)
+- `http_status` : entier `100..599` (booléens rejetés)
+- `duration_ms` : entier `0..86400000`
+- `progress_percent` : nombre fini `0.0..100.0` (arrondi à 1 décimale)
+
+Toute clé ou valeur hors allowlist est silencieusement ignorée.

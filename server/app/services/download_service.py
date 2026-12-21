@@ -34,6 +34,7 @@ import threading
 from app.services.storage_safety import STORAGE_LOCK as _STORAGE_LOCK, reserve_copy, replace_pair, stage_json
 from app.services.replacement_history import ReplacementHistory
 from app.services.soundcloud_search import SoundCloudClient
+from app.services.download_errors import classify_download_exception
 
 
 logger = logging.getLogger(__name__)
@@ -1635,11 +1636,52 @@ class DownloadService:
             ref = parse_aura_id(job.track_id)
             if ref.provider_name == "deezer" and (not has_intent_metadata or not target_isrc(source_hint)):
                 logger.info("Resolving Deezer metadata for track: %s", ref.provider_id)
+                meta_t0 = time.monotonic()
                 try:
                     track_data = await self.deezer_client.get_track(ref.provider_id)
                 except Exception as exc:
                     if not has_intent_metadata:
-                        raise
+                        diag = classify_download_exception(
+                            exc,
+                            provider="deezer",
+                            stage="metadata",
+                            elapsed_s=time.monotonic() - meta_t0,
+                        )
+                        if diag["error_code"] not in ("provider_timeout", "provider_rate_limited"):
+                            diag["error_code"] = "deezer_metadata_failed"
+                            tags = [
+                                "provider=deezer",
+                                "stage=metadata",
+                                f"exc={diag['error_type']}",
+                            ]
+                            if diag["http_status"] is not None:
+                                tags.append(f"http={diag['http_status']}")
+                            if diag["duration_ms"] is not None:
+                                tags.append(f"dur={int(round(diag['duration_ms'] / 1000.0))}s")
+                            diag["error_message"] = f"Deezer metadata lookup failed [{' '.join(tags)}]"
+                        logger.warning(
+                            "download_attempt_failed",
+                            extra={
+                                "aura_diag": {
+                                    "event": "download_attempt_failed",
+                                    "job_id": job_id,
+                                    "provider": "deezer",
+                                    "stage": "metadata",
+                                    "error_code": diag["error_code"],
+                                    "error_type": diag["error_type"],
+                                    "http_status": diag["http_status"],
+                                    "duration_ms": diag["duration_ms"],
+                                    "progress_percent": 0.0,
+                                }
+                            },
+                        )
+                        await self._update_job_status(
+                            attempt,
+                            status="failed",
+                            error_code=diag["error_code"],
+                            error_message=diag["error_message"],
+                        )
+                        return
                     logger.warning("Optional Deezer ISRC lookup failed for %s: %s", job.track_id, type(exc).__name__)
         except ValueError:
             # Fallback for manual/test IDs (e.g. trk_cloud_...)
@@ -1713,6 +1755,8 @@ class DownloadService:
         loop = asyncio.get_running_loop()
         last_update_time = [0.0]
         last_progress = [0.0]
+        stage = ["extract"]
+        saw_bytes = [False]
 
         class AttemptCancelled(Exception):
             pass
@@ -1724,17 +1768,30 @@ class DownloadService:
         def progress_hook(data):
             check_cancelled()
             if data.get('status') == 'downloading':
+                downloaded = data.get('downloaded_bytes') or 0
+                if downloaded > 0:
+                    saw_bytes[0] = True
+                    stage[0] = 'download_stream'
+                elif not saw_bytes[0]:
+                    stage[0] = 'download_init'
                 total = data.get('total_bytes') or data.get('total_bytes_estimate') or 0
-                progress = round((data.get('downloaded_bytes', 0) / total) * 100, 1) if total else 0.0
+                progress = round((downloaded / total) * 100, 1) if total else 0.0
                 now = time.monotonic()
                 if progress - last_progress[0] >= 3.0 or now - last_update_time[0] >= 2.0:
                     loop.call_soon_threadsafe(self._schedule_progress, attempt, progress)
                     last_progress[0], last_update_time[0] = progress, now
             elif data.get('status') == 'finished':
+                stage[0] = 'postprocess'
                 loop.call_soon_threadsafe(self._schedule_progress, attempt, 99.0)
+
+        def postprocessor_hook(data):
+            check_cancelled()
+            if data.get('status') == 'started':
+                stage[0] = 'postprocess'
 
         def execute_native():
             # The native worker writes only private artifacts. It never publishes or writes SQL.
+            t0 = time.monotonic()
             try:
                 check_cancelled()
                 opts = (
@@ -1743,32 +1800,74 @@ class DownloadService:
                     else _build_yt_dlp_opts(workspace, 'audio')
                 )
                 opts['progress_hooks'] = [progress_hook]
+                opts['postprocessor_hooks'] = [postprocessor_hook]
                 with yt_dlp.YoutubeDL(opts) as ydl:
                     info = ydl.extract_info(download_target, download=True)
                 check_cancelled()
+                elapsed_s = time.monotonic() - t0
                 audio = workspace / 'audio.mp3'
                 if info is None or not regular_file(audio) or audio.stat().st_size == 0:
-                    return dict(status='failed', error_code='job_failed', error_message='No MP3 output')
+                    logger.warning(
+                        "download_attempt_failed",
+                        extra={
+                            "aura_diag": {
+                                "event": "download_attempt_failed",
+                                "job_id": job_id,
+                                "provider": resolved_provider,
+                                "stage": "postprocess",
+                                "error_code": "empty_audio_output",
+                                "duration_ms": int(round(elapsed_s * 1000)),
+                                "progress_percent": last_progress[0],
+                            }
+                        },
+                    )
+                    return dict(
+                        status='failed',
+                        error_code='empty_audio_output',
+                        error_message=f"No MP3 output [provider={resolved_provider} stage=postprocess dur={int(round(elapsed_s))}s]",
+                    )
+                logger.info(
+                    "download_attempt_succeeded",
+                    extra={
+                        "aura_diag": {
+                            "event": "download_attempt_succeeded",
+                            "job_id": job_id,
+                            "provider": resolved_provider,
+                            "stage": "postprocess",
+                            "duration_ms": int(round(elapsed_s * 1000)),
+                            "progress_percent": 100.0,
+                        }
+                    },
+                )
                 return dict(status='succeeded', audio=audio)
             except Exception as exc:
                 if attempt.cancelled.is_set():
                     return dict(status='cancelled', error_code='user_cancelled', error_message='Download stopped')
                 # Preserve actionable client categories without persisting provider free text,
                 # URLs, cookies, tokens or credential-bearing exception payloads.
-                diagnostic = str(exc).lower()
-                if resolved_provider == 'soundcloud' and 'requested format is not available' in diagnostic:
-                    code, message = 'soundcloud_preview_only', 'Extrait 30 s uniquement sur SoundCloud'
-                elif any(word in diagnostic for word in ('bot', 'sign in', 'cookie')):
-                    code, message = 'youtube_bot_or_cookies', 'YouTube sign in or cookies required'
-                elif 'po_token' in diagnostic or 'po-token' in diagnostic:
-                    code, message = 'po_token_failed', 'YouTube PO-token unavailable'
-                elif 'timeout' in diagnostic or '504' in diagnostic or isinstance(exc, TimeoutError):
-                    code, message = 'provider_timeout', 'Audio provider timeout'
-                elif 'not found' in diagnostic or 'no match' in diagnostic:
-                    code, message = 'no_match', 'Audio source not found'
-                else:
-                    code, message = 'job_failed', 'Audio provider failed'
-                return dict(status='failed', error_code=code, error_message=message)
+                diag = classify_download_exception(
+                    exc,
+                    provider=resolved_provider,
+                    stage=stage[0],
+                    elapsed_s=time.monotonic() - t0,
+                )
+                logger.warning(
+                    "download_attempt_failed",
+                    extra={
+                        "aura_diag": {
+                            "event": "download_attempt_failed",
+                            "job_id": job_id,
+                            "provider": diag["provider"],
+                            "stage": diag["stage"],
+                            "error_code": diag["error_code"],
+                            "error_type": diag["error_type"],
+                            "http_status": diag["http_status"],
+                            "duration_ms": diag["duration_ms"],
+                            "progress_percent": last_progress[0],
+                        }
+                    },
+                )
+                return dict(status='failed', error_code=diag['error_code'], error_message=diag['error_message'])
 
         attempt.native_future = loop.run_in_executor(None, execute_native)
         result = await drain(attempt.native_future, on_cancel=attempt.cancelled.set)

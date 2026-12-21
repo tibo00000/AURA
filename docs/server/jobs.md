@@ -232,6 +232,30 @@ HTTP local simulé. Ils ne constituent pas une intégration Supabase réelle.
   Les cookies, jetons et URL signées ne sont pas inclus dans le diagnostic rendu.
 - Source du correctif : https://github.com/yt-dlp/yt-dlp/issues/18123.
 
+## Diagnostic structuré des erreurs de téléchargement (ERR-DIAG-001)
+
+Chaque échec natif ou métadonnées Deezer produit un `error_code` précis et un `error_message` court sans texte libre fournisseur, URL, cookie ni jeton, suivi d'un suffixe structuré `[provider=<p> stage=<s> exc=<cls> (http=<code>) (dur=<n>s)]`.
+
+- **Étapes (`stage`)** : `metadata`, `resolve`, `extract`, `download_init`, `download_stream`, `postprocess`, `publish`.
+- **Codes d'erreur** :
+  - `soundcloud_preview_only` : extrait 30 s uniquement sur SoundCloud
+  - `youtube_bot_or_cookies` : blocage anti-bot / cookies requis
+  - `po_token_failed` : PO-Token indisponible
+  - `provider_rate_limited` : HTTP 429 / limitation de débit
+  - `provider_forbidden` : HTTP 403 / flux refusé
+  - `provider_timeout` : timeout réseau (`TimeoutError`, `timed out`, `timeout`, HTTP 408/504)
+  - `provider_network_error` : erreur réseau/TLS/DNS transitoire
+  - `provider_upstream_5xx` : erreur amont HTTP 500/502/503
+  - `video_geo_restricted` : restriction géographique
+  - `video_age_or_private` : vidéo privée, âge ou membres
+  - `video_unavailable` : vidéo supprimée, indisponible ou HTTP 404/410
+  - `js_solver_failed` : échec solveur JS lecteur YouTube (`nsig`, `ejs`, `deno`)
+  - `ffmpeg_postprocess_failed` : échec transcodage FFmpeg
+  - `format_unavailable` : format audio indisponible
+  - `deezer_metadata_failed` : échec métadonnées Deezer hors timeout/429
+  - `empty_audio_output` : sortie MP3 absente ou vide
+  - `no_match` / `job_failed` : absence de correspondance ou repli inconnu
+
 ## Integration produit
 - L'ecran `Downloads` consomme directement cet etat.
 - Les logs applicatifs lient chaque job a ses erreurs et a son provider source.
